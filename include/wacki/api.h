@@ -310,7 +310,9 @@ void ActorWalkToBlocking(int idx, int16_t tx, int16_t ty);
 
 void LoadSaveStateOrInitialize(void);
 int  LoadSaveSlot(uint16_t slot);
-void WriteSaveFile(void);
+/* 1 = stored on disk, 0 = the write failed. Same for QuickSaveToSlot. */
+int  WriteSaveFile(void);
+void ShowSaveFailedMessage(void);
 /* T53 — F5/F9 helpers. Slot 0 reserved for the quicksave cycle. */
 int  QuickSaveToSlot(uint16_t slot);
 int  QuickLoadFromSlot(uint16_t slot);
@@ -331,8 +333,12 @@ uint16_t    FindKeyInTaggedTable(const char *table, char tag, int16_t key);
 int  InitializeGameSubsystems(void);
 void RunMainGameLoop(void);
 int  RunMenuScene(int transition_mode, SceneDef *scene);
+/* Drop clicks, keys and hotkey requests nobody has consumed yet. */
+void DiscardPendingInput(void);
 void RunGameStageLoop(uint8_t flags);
 int  LoadStage(uint16_t stage);
+/* Create the current stage's actors that do not exist yet. */
+void SpawnMissingActors(void);
 void ProcessGameFrameTick(void);
 void DispatchClickEvent(uint16_t obj_id, uint16_t verb_id);
 int  HasPendingKey(void);
@@ -351,6 +357,9 @@ void ScriptGoToKomnata(uint16_t id);
  * new room's BG/FLD + music into the g_scene_* / g_walk_* globals.
  * Called from ScriptGoToKomnata (op 0x20) and from F9 quickload. */
 void LoadKomnataScene(uint16_t id);
+
+/* Does stage `stage` (1..5) have a komnata `id` (1-based)? Changes nothing. */
+int KomnataExists(uint16_t stage, uint16_t id);
 
 /* Load the komnata identified by `id` (1-based) from the current
  * stage's komnata table:

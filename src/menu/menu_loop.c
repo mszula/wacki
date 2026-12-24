@@ -73,6 +73,9 @@
  * cb can do its one-time setup (palette install, BGM start). */
 #define MENU_INIT_TRIGGER           0
 
+/* g_key_state keeps the latched key in its low byte. */
+#define KEY_STATE_MOD_MASK          0xFF00
+
 /* ---- module state ------------------------------------------------- */
 
 /* Full backbuffer snapshot captured before sub-fullscreen overlay menus
@@ -251,6 +254,25 @@ static int poll_menu_keyboard_quit(SceneDef *scene)
 
 /* ---- public API --------------------------------------------------- */
 
+/* Forget every press that is still waiting for a gameplay frame.
+ *
+ * The original reads F12 straight from the key queue, so a press made
+ * inside a menu is eaten by that menu. The port's hotkeys (F5 / F9 / F12,
+ * pad START / shoulders, Android Back, Tab → RMB) are latches which only
+ * play_demo_scene consumes: without this, a press made in a menu or during
+ * a cinematic fires on the first gameplay frame that follows — it reopens
+ * the quit window the player has just closed, or overwrites the quicksave
+ * with a brand-new game. */
+void DiscardPendingInput(void)
+{
+    g_pause_menu_request = 0;
+    g_quicksave_request  = 0;
+    g_quickload_request  = 0;
+    g_lmb_clicked        = 0;
+    g_rmb_clicked        = 0;
+    g_key_state         &= KEY_STATE_MOD_MASK;
+}
+
 /* Snapshot whatever is currently in the backbuffer so the next overlay
  * RunMenuScene can paint its .pic on top of it (margins stay coherent).
  * Called before opening sub-fullscreen overlay menus (OpenOptionsMenu
@@ -319,5 +341,9 @@ int RunMenuScene(int transition_mode, SceneDef *scene)
     if (buttons) FreeAsset(buttons);
     if (bg_raw)  xfree(bg_raw);
     g_menu_asset_10 = NULL;
+    /* ESC and window-close leave without telling the scene, so a slot name
+     * may still be in the middle of being typed. */
+    PlatformSetTextInput(0);
+    DiscardPendingInput();
     return rc;
 }

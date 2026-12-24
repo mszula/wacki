@@ -273,6 +273,11 @@ int LoadStage(uint16_t stage)
             g_actor[1] = NULL;
         }
     }
+    /* Coming from stage 5 there are no actors. Create them here, before the
+     * first room's enter script places them.
+     * NOTE: the original frees and recreates both on every stage load. The
+     * port keeps the ones it has; LoadKomnataScene resets their state. */
+    SpawnMissingActors();
     /* Clear "HUD visible" bit immediately when the new stage has no
  * panel — needed BEFORE play_demo_scene runs (which clears it again
  * later) because LoadKomnata (called from LoadKomnataScene inside
@@ -457,6 +462,10 @@ static void ensure_stage_va_default(void)
  * any looping per-room SFX. */
 static void run_initial_komnata_scene(uint16_t cur_komnata)
 {
+    /* Anything pressed during the cutscene or loading screen that led here
+     * belongs to that screen, not to the room's first frame. */
+    DiscardPendingInput();
+
     LoadKomnataScene(cur_komnata);
     if (!g_current_scene) {
         LOG_TRACE("scene", "RunGameStageLoop: LoadKomnataScene(%u) yielded no scene", cur_komnata);

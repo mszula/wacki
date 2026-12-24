@@ -30,6 +30,7 @@
 #include <stdio.h>
 
 extern uint32_t       g_stage_va;
+extern uint32_t       g_stage_va_table[5];    /* stage.c — one per etap */
 extern void          *g_scripts_obj;
 extern int            g_persp_band_count;
 extern uint16_t       g_cursor_speed;
@@ -123,18 +124,19 @@ static uint16_t read_u16_le(const uint8_t *p)
     return (uint16_t)(p[0] | (p[1] << 8));
 }
 
-/* Look up the komnata table entry for `id` (1-based). Returns 0 on
- * miss (id past the terminator or stage table unavailable), 1 on hit.
- * On hit, fills the four out-fields from the matching 14-byte slot. */
-static int find_komnata_entry(uint16_t id,
+/* Look up the komnata table entry for `id` (1-based) in the stage whose
+ * descriptor is at `stage_va`. Returns 0 on miss (id past the terminator
+ * or stage table unavailable), 1 on hit. On hit, fills the four
+ * out-fields from the matching 14-byte slot. */
+static int find_komnata_entry(uint32_t stage_va, uint16_t id,
                               uint32_t *out_name_va,
                               uint16_t *out_flags,
                               uint32_t *out_enter_va,
                               uint32_t *out_second_va)
 {
-    if (id == 0 || !g_stage_va) return 0;
+    if (id == 0 || !stage_va) return 0;
 
-    const uint8_t *sd = (const uint8_t *)PeLoaderRead(g_stage_va);
+    const uint8_t *sd = (const uint8_t *)PeLoaderRead(stage_va);
     if (!sd) return 0;
 
     uint32_t komnata_arr_va = read_u32_le(sd);
@@ -273,13 +275,24 @@ static void run_enter_script(uint32_t va)
     }
 }
 
-/* ---- public entry point ------------------------------------------- */
+/* ---- public entry points ------------------------------------------ */
+
+int KomnataExists(uint16_t stage, uint16_t id)
+{
+    uint32_t name_va, enter_va, second_va;
+    uint16_t flags;
+    const int stage_count = sizeof g_stage_va_table / sizeof g_stage_va_table[0];
+    if (stage < 1 || stage > stage_count) return 0;
+    return find_komnata_entry(g_stage_va_table[stage - 1], id,
+                              &name_va, &flags, &enter_va, &second_va);
+}
 
 const char *LoadKomnata(uint16_t id)
 {
     uint32_t name_va, enter_va, second_va;
     uint16_t flags;
-    if (!find_komnata_entry(id, &name_va, &flags, &enter_va, &second_va)) {
+    if (!find_komnata_entry(g_stage_va, id,
+                            &name_va, &flags, &enter_va, &second_va)) {
         LOG_INFO("load-komnata", "id=%u not in stage table", id);
         return NULL;
     }

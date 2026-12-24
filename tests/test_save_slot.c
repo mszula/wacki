@@ -25,6 +25,7 @@
 #include "test.h"
 #include "wacki.h"
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -39,6 +40,67 @@ extern uint16_t g_cur_etap;
 extern uint16_t g_cur_komnata;
 extern uint32_t g_entity_state[0x11C];
 extern uint32_t g_scene_snapshot[0x1E];
+
+/* ---- room tables ---------------------------------------------------- *
+ *
+ * LoadSaveSlot looks the slot's room up in its stage's room table, so map a
+ * minimal PE image that gives every stage the same ROOM_COUNT rooms. */
+
+extern int      PeLoaderInitFromMemory(const uint8_t *file, size_t fsz,
+                                       const char *label);
+extern void     PeLoaderFree(void);
+extern uint32_t g_stage_va_table[5];
+
+#define ROOM_COUNT        12
+#define ROOM_ENTRY_SIZE   14
+#define ROOM_FLAGS_OFF    4
+#define PE_IMAGE_BASE     0x00400000u
+#define PE_SECTION_RVA    0x1000u
+#define PE_SECTION_FILE   0x140u
+#define PE_SECTION_SIZE   0x200u
+#define FAKE_STAGE_VA     (PE_IMAGE_BASE + PE_SECTION_RVA)
+#define FAKE_ROOMS_VA     (FAKE_STAGE_VA + 4)
+
+static void put_u32(uint8_t *p, uint32_t v) { memcpy(p, &v, sizeof v); }
+static void put_u16(uint8_t *p, uint16_t v) { memcpy(p, &v, sizeof v); }
+
+static void map_room_tables(void)
+{
+    static uint8_t pe[PE_SECTION_FILE + PE_SECTION_SIZE];
+    memset(pe, 0, sizeof pe);
+
+    memcpy(pe, "MZ", 2);
+    put_u32(pe + 0x3C, 0x80);                 /* offset of the PE header */
+    memcpy(pe + 0x80, "PE", 2);
+    put_u16(pe + 0x84, 0x014C);               /* machine: i386 */
+    put_u16(pe + 0x86, 1);                    /* one section */
+    put_u16(pe + 0x94, 0x60);                 /* optional header size */
+    put_u16(pe + 0x96, 0x0103);
+    put_u16(pe + 0x98, 0x010B);               /* PE32 */
+    put_u32(pe + 0xB4, PE_IMAGE_BASE);
+    memcpy(pe + 0xF8, ".data", 5);
+    put_u32(pe + 0x100, PE_SECTION_SIZE);
+    put_u32(pe + 0x104, PE_SECTION_RVA);
+    put_u32(pe + 0x108, PE_SECTION_SIZE);
+    put_u32(pe + 0x10C, PE_SECTION_FILE);
+
+    /* Stage descriptor: its first field points at the room table, which a
+     * zeroed entry terminates. */
+    uint8_t *data = pe + PE_SECTION_FILE;
+    put_u32(data, FAKE_ROOMS_VA);
+    for (int i = 0; i < ROOM_COUNT; ++i)
+        put_u16(data + 4 + i * ROOM_ENTRY_SIZE + ROOM_FLAGS_OFF, 0x0007);
+
+    PeLoaderFree();
+    PeLoaderInitFromMemory(pe, sizeof pe, "save-slot-test");
+    for (int i = 0; i < 5; ++i) g_stage_va_table[i] = FAKE_STAGE_VA;
+}
+
+static void unmap_room_tables(void)
+{
+    PeLoaderFree();
+    memset(g_stage_va_table, 0, sizeof g_stage_va_table);
+}
 
 /* ---- LoadSaveSlot field copy ---------------------------------------- */
 
@@ -147,15 +209,40 @@ TEST(load_slot_invalid_etap_returns_zero)
 
     g_script_vars[0]  = 0xDEADBEEFu;
     g_entity_state[0] = 0xCAFEBABEu;
+    g_cur_etap        = 3;
     g_cur_komnata     = 0xAAAA;
 
     int rc = LoadSaveSlot(2);
     ASSERT_EQ(rc, 0);
-    /* memcpy block never ran: live state preserved. g_cur_komnata is set
-     * only after LoadStage succeeds, so it too is untouched. */
+    /* Refused before anything was touched. */
     ASSERT_EQ(g_script_vars[0],  0xDEADBEEFu);
     ASSERT_EQ(g_entity_state[0], 0xCAFEBABEu);
+    ASSERT_EQ(g_cur_etap,        3);
     ASSERT_EQ(g_cur_komnata,     0xAAAAu);
+}
+
+TEST(load_slot_unknown_room_changes_nothing)
+{
+    /* A valid stage with a room past the end of its table: the stage must
+     * not be switched under the room that is still on screen. */
+    memset(&g_save, 0, sizeof g_save);
+    g_save.slots[2].stage_indicator = ROOM_COUNT + 1;
+    g_save.slots[2].etap_id         = 4;
+
+    g_script_vars[0] = 0xDEADBEEFu;
+    g_cur_etap       = 2;
+    g_cur_komnata    = 5;
+
+    ASSERT_EQ(LoadSaveSlot(2), 0);
+    ASSERT_EQ(g_script_vars[0], 0xDEADBEEFu);
+    ASSERT_EQ(g_cur_etap,       2);
+    ASSERT_EQ(g_cur_komnata,    5);
+
+    /* The last room of the table is still fine. */
+    g_save.slots[2].stage_indicator = ROOM_COUNT;
+    ASSERT_EQ(LoadSaveSlot(2), 1);
+    ASSERT_EQ(g_cur_etap,       4);
+    ASSERT_EQ(g_cur_komnata,    ROOM_COUNT);
 }
 
 /* ---- T102 order check (indirect) ----------------------------------- */
@@ -166,13 +253,13 @@ TEST(load_slot_t102_etap_set_before_komnata)
      * matters only when LoadStage is non-trivial — our stub is no-op so
      * we can only confirm both end up correct. */
     memset(&g_save, 0, sizeof g_save);
-    g_save.slots[6].stage_indicator = 99;
+    g_save.slots[6].stage_indicator = 9;
     g_save.slots[6].etap_id         = 3;
 
     g_cur_etap = g_cur_komnata = 0xFFFF;
     ASSERT_EQ(LoadSaveSlot(6), 1);
     ASSERT_EQ(g_cur_etap,    3);
-    ASSERT_EQ(g_cur_komnata, 99);
+    ASSERT_EQ(g_cur_komnata, 9);
 }
 
 /* ---- QuickSaveToSlot / QuickLoadFromSlot --------------------------- */
@@ -212,6 +299,7 @@ TEST(quickload_out_of_range_returns_zero)
 
 SUITE(save_slot)
 {
+    map_room_tables();
     RUN_TEST(load_slot_copies_script_vars);
     RUN_TEST(load_slot_copies_entity_state);
     RUN_TEST(load_slot_copies_scene_snapshot);
@@ -219,9 +307,11 @@ SUITE(save_slot)
     RUN_TEST(load_slot_out_of_range_returns_zero);
     RUN_TEST(load_slot_empty_returns_zero);
     RUN_TEST(load_slot_invalid_etap_returns_zero);
+    RUN_TEST(load_slot_unknown_room_changes_nothing);
     RUN_TEST(load_slot_t102_etap_set_before_komnata);
     RUN_TEST(quicksave_refuses_when_not_in_game);
     RUN_TEST(quicksave_out_of_range_returns_zero);
     RUN_TEST(quickload_empty_slot_returns_zero);
     RUN_TEST(quickload_out_of_range_returns_zero);
+    unmap_room_tables();
 }

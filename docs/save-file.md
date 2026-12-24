@@ -95,12 +95,12 @@ Wymuszane przez `_Static_assert` w `include/wacki/types.h`.
 flowchart TB
     A[WriteSaveFile] --> B[Open 'Wacki.sav.tmp']
     B --> C[fwrite całego g_save]
-    C --> D{Krótki write?}
-    D -- tak --> E[remove tmp + log warning]
-    D -- nie --> F[fflush + fclose]
-    F --> G[atomic_replace<br/>tmp → real file]
+    C --> F[fflush + fsync + fclose]
+    F --> D{Któryś krok zawiódł?}
+    D -- tak --> E[remove tmp + log error,<br/>stary save nietknięty]
+    D -- nie --> G[atomic_replace<br/>tmp → real file]
     G --> H{Rename failure?}
-    H -- tak --> I[Log warning,<br/>tmp zostaje na dysku]
+    H -- tak --> E
     H -- nie --> J[Done]
 ```
 
@@ -110,6 +110,10 @@ Bez tej sztuczki: `fopen("Wacki.sav", "wb")` **truncuje natychmiast**
 resetuje wszystkie sloty. Atomic write via tmp+rename eliminuje to
 race condition.
 
+Liczy się wynik **każdego** kroku, nie tylko `fwrite`: końcówka obrazu
+siedzi w buforze stdio, więc na pełnym dysku `fwrite` zwraca sukces, a
+błąd zgłasza dopiero `fflush` (albo `fclose`).
+
 Cross-platform abstrakcja:
 
 | OS | Implementacja |
@@ -117,10 +121,23 @@ Cross-platform abstrakcja:
 | POSIX (macOS, Linux, Miyoo) | `rename(tmp, real)` — POSIX rename atomically replaces destination |
 | Windows | `MoveFileExA(tmp, real, MOVEFILE_REPLACE_EXISTING)` — Win32 `rename` odmawia overwrite'a, więc używamy `MoveFileEx` |
 
-Wrapper `atomic_replace` w `src/save.c` zawiera `#ifdef _WIN32` switch.
+Wrapper `atomic_replace` w `src/platform/sdl/save_host.c` zawiera `#ifdef _WIN32` switch.
 Implementacja per-platform zachowuje atomicity — między `WriteSaveFile`
 a kolejnym `LoadSaveStateOrInitialize` zawsze widoczna jest dokładnie
 jedna z dwóch wersji pliku.
+
+Gdy zapis się nie uda, `WriteSaveFile` i `QuickSaveToSlot` zwracają 0,
+a F5 i menu Save pokazują graczowi okno błędu (`PlatformShowMessageBox`).
+Slot zostaje wypełniony w pamięci, więc F9 działa do końca sesji, a
+następny udany zapis utrwali go na dysku.
+
+### Uszkodzony save
+
+Plik, którego loader nie przyjął (za krótki albo zły magic), nie jest
+kasowany: `plat_save_write` przed pierwszą podmianą przenosi go do
+`Wacki.sav.bad`. Kopia jest zawsze jedna — następny uszkodzony plik ją
+zastępuje. Dotyczy to implementacji plikowej (`save_host.c`); karta
+pamięci PS2 takiej kopii nie robi.
 
 ## Boot init — `LoadSaveStateOrInitialize`
 
@@ -171,8 +188,9 @@ zachowanie mogą edytować byte 5 `Wacki.sav`.
 **Kolejność operacji ma znaczenie:**
 
 ```c
-g_cur_etap = slot.etap_id;        // 1. Set etap pierwsze
-LoadStage(g_cur_etap);             // 2. Stage init + load assets
+if (!KomnataExists(slot.etap_id, slot.stage_indicator))
+    return 0;                      // 1. Odmowa zanim cokolwiek się zmieni
+LoadStage(slot.etap_id);           // 2. Stage init + load assets (ustawia g_cur_etap)
 g_cur_komnata = slot.stage_indicator;  // 3. Set komnata po LoadStage
 memcpy(g_script_vars,    slot.script_vars,    ...);  // 4. Restore vars
 memcpy(g_entity_state,   slot.entity_state,   ...);
@@ -206,8 +224,7 @@ int QuickSaveToSlot(uint16_t idx) {
     memcpy(slot->entity_state,   g_entity_state,   ...);
     memcpy(slot->scene_snapshot, g_scene_snapshot, ...);
     /* Slot name owned by caller — don't clobber here. */
-    WriteSaveFile();
-    return 1;
+    return WriteSaveFile();   /* 0 = zapis na dysk się nie udał */
 }
 ```
 
@@ -222,13 +239,14 @@ Quickload to po prostu `LoadSaveSlot(idx)` z empty-slot guardem.
 | Sytuacja | Co robi engine |
 |---|---|
 | `Wacki.sav` brak na dysku | Defaults init, nie pisze nic do dyskue dopóki user nie zapisze |
-| `Wacki.sav` ma `magic != 'SAVE'` | Treated as corrupted → defaults init |
-| `Wacki.sav` jest krótszy niż 0x1E0C0 | Treated as corrupted → defaults init |
-| `Wacki.sav.tmp` zostało po crash'u | `WriteSaveFile` overwrite'uje (`fopen(tmp, "wb")` truncuje) — tmp zostaje tylko jeśli rename zawiódł |
+| `Wacki.sav` ma `magic != 'SAVE'` | Treated as corrupted → defaults init, plik trafia do `Wacki.sav.bad` przy pierwszym zapisie |
+| `Wacki.sav` jest krótszy niż 0x1E0C0 | Treated as corrupted → defaults init, plik trafia do `Wacki.sav.bad` przy pierwszym zapisie |
+| `Wacki.sav.tmp` zostało po crash'u | `WriteSaveFile` overwrite'uje (`fopen(tmp, "wb")` truncuje) |
 | `LoadSaveSlot(idx)` na empty slot | Zwraca 0, nie modyfikuje state'u |
 | `LoadSaveSlot(idx)` z `idx >= 10` | Zwraca 0 |
+| Slot ze stage'em lub komnatą, których gra nie ma | `LoadSaveSlot` zwraca 0, nie modyfikuje state'u, loguje ostrzeżenie |
 | `QuickSaveToSlot` przed start'em gry (`cur_etap == 0`) | Zwraca 0, nie zapisuje |
-| Disk full / write error | `fwrite` zwraca short write → tmp jest usuwany, oryginał zostaje nietknięty |
+| Disk full / write error | Dowolny krok zapisu zwraca błąd → tmp jest usuwany, oryginał zostaje nietknięty |
 
 ## Test coverage
 
