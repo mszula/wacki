@@ -226,10 +226,6 @@ int LoadStage(uint16_t stage)
      * held-from-previous-stage items get dropped. */
     ResetInventory();
 
-    /* find Wacky.scr section for "[etap]N" */
-    char buf[2] = { (char)('0' + g_cur_etap), 0 };
-    FindScriptByStageAndRoom(g_scripts_obj, buf, "[komnata]");
-
     /* Load stage panel. The asset has 6 frames (one per button slot)
      * sharing a single (panel_x, panel_y) origin on its 0th frame,
      * used by PanelHitTest to convert cursor coords into panel-local
