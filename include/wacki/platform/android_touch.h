@@ -15,9 +15,10 @@
  *                  click (switch actor)
  *
  * The overlay owns ALL touch (synth is disabled): a touch in the game rect maps
- * window-px → 640×480; a touch in a panel hits a control; empty panel space is
- * ignored. Implementation: src/platform/android/touch_overlay.c. The shared SDL
- * layer calls these under #ifdef __ANDROID__: video_sdl.c sizes + draws,
+ * window-px → 640×480; a touch on a control goes to that control, also where it
+ * overlays the picture (4:3 screens); empty panel space is ignored.
+ * Implementation: src/platform/android/touch_overlay.c. The shared SDL layer
+ * calls these under #ifdef __ANDROID__: video_sdl.c sizes + draws,
  * platform_sdl.c feeds SDL_FINGER* events + ticks the stick each frame. */
 #ifndef WACKI_PLATFORM_ANDROID_TOUCH_H
 #define WACKI_PLATFORM_ANDROID_TOUCH_H
@@ -32,8 +33,8 @@ void wacki_overlay_compute_layout(SDL_Renderer *ren);
  * Valid after wacki_overlay_compute_layout. */
 SDL_Rect wacki_overlay_game_rect(void);
 
-/* Draw the side-panel controls (called after the game texture, before present).
- * No-op when the panels are too narrow to hold controls. */
+/* Draw the controls (called after the game texture, before present). Without
+ * side panels the buttons are drawn over the right edge of the picture. */
 void wacki_overlay_draw(SDL_Renderer *ren);
 
 /* SDL_FINGER* routing. Coordinates are SDL's window-normalized 0..1. */

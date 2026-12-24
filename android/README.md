@@ -72,7 +72,7 @@ Zapisy i `wacki.cfg` lądują w pamięci wewnętrznej aplikacji.
 | Gest / klawisz      | Akcja                                            |
 |---------------------|--------------------------------------------------|
 | Dotknięcie          | klik / chodzenie / interakcja (LPM)              |
-| Dotknięcie 2 palcami| przełączenie aktywnej postaci (Franc ↔ Edek, PPM) |
+| Mniejsze kółko z prawej | przełączenie aktywnej postaci (Franc ↔ Edek, PPM) |
 | Przycisk Wstecz     | menu pauzy (zapis / wczytanie / wyjście)         |
 | **Tab** (klawiatura)| przełączenie postaci — wygodne na emulatorze     |
 
@@ -87,6 +87,11 @@ gałka (lewo — rusza kursorem) + duży LPM / mniejszy PPM (prawo). Działa na
 BlueStacks nie zadziała** — emulator ściska dotyk z pasów do obszaru gry, więc
 kontrolki tam są nieosiągalne (ograniczenie emulatora, nie do obejścia w kodzie).
 Na emulatorze steruj bezpośrednim klikiem + **Tab** (zmiana postaci).
+
+**Ekran 4:3 (tablet, rozłożony telefon).** Pasów nie ma, więc oba przyciski leżą
+na prawym brzegu obrazu, nad panelem ekwipunku. Gałki nie ma — kursor przesuwa się
+palcem po obrazie. Miejsce zasłonięte przyciskiem też da się kliknąć: przeciągnij
+tam kursor, zaczynając obok, i naciśnij duży przycisk.
 
 Pad Bluetooth/USB też działa (przez `SDL_GameController`), tak jak na
 handheldach.

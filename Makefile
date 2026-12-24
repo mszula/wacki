@@ -101,7 +101,8 @@ ENGINE_SRCS = \
 	src/save.c    src/font.c      src/flic.c   src/flic/decoder.c \
 	src/heap.c     src/timer.c     src/stubs.c                    \
 	src/binary_data.c src/pe_loader.c src/log.c                  \
-	src/platform/sdl/platform_sdl.c src/vm/script_obj.c src/vm/parser.c \
+	src/platform/sdl/platform_sdl.c src/platform/sdl/virtual_cursor.c \
+	src/vm/script_obj.c src/vm/parser.c                          \
 	src/util/rng.c                                               \
 	src/hud/panel.c src/hud/inventory.c src/hud/items.c          \
 	src/scene/click_queue.c src/scene/hit_test.c src/scene/mask_list.c \
@@ -225,8 +226,10 @@ TEST_SRCS = \
 	tests/test_ent_ptr_intern.c    tests/test_sampl_parser.c   \
 	tests/test_mixer.c                                         \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
-	tests/test_menu.c                                          \
-	tests/test_engine_stubs.c      tests/fake_audio.c
+	tests/test_menu.c              tests/test_save_pair.c \
+	tests/test_touch_layout.c      tests/test_config.c \
+	tests/test_virtual_cursor.c    tests/test_engine_stubs.c \
+	tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
 	tests/embedded_wacki_pe_stub.c                 \
@@ -250,8 +253,10 @@ TEST_ENGINE_SRCS = \
 	src/actor/list.c src/actor/vm.c \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c src/anim/alpha_blit.c \
-	src/menu/menu_loop.c src/menu/slot_picker.c \
-	src/flic/decoder.c
+	src/menu/menu_loop.c           src/menu/slot_picker.c \
+	src/flic/decoder.c             src/platform/ps2/save_pair.c \
+	src/platform/android/touch_layout.c src/config.c \
+	src/platform/sdl/virtual_cursor.c
 
 # Tests reuse the engine's warnings but use a stub SDL.h (tests/sdl_stub) instead
 # of the system SDL2 headers; -I tests/sdl_stub MUST come first so the stub wins

@@ -15,6 +15,7 @@
 #ifdef __ANDROID__
 #include "wacki/platform/android_saf.h"   /* read-in-place from the SAF tree */
 #endif
+#include "host_path.h"                /* host_fopen: UTF-8 paths on Windows */
 
 #include <stdio.h>   /* + plat_resolve_path_ci (storage.h) for the case fallback */
 
@@ -35,14 +36,14 @@ int plat_flic_open(const char *path)
         s_fp = android_saf_fopen(path);
     if (!s_fp)
 #endif
-    s_fp = fopen(path, "rb");
+    s_fp = host_fopen(path, "rb");
     /* Case-sensitive FS fallback: the cutscene files (Dane_NN.dta) are
      * lower-cased on the original Linux CD, so the literal open misses.
      * Resolve a case-insensitive directory match and retry. */
     if (!s_fp) {
         char real[1024];
         if (plat_resolve_path_ci(path, real, sizeof real))
-            s_fp = fopen(real, "rb");
+            s_fp = host_fopen(real, "rb");
     }
     if (!s_fp) return 0;
     setvbuf(s_fp, NULL, _IOFBF, FLIC_IO_BUFFER_BYTES);

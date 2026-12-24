@@ -79,6 +79,10 @@ extern void run_suite_mixer(int *, int *);
 extern void run_suite_komnata_load(int *, int *);
 extern void run_suite_flic_decoder(int *, int *);
 extern void run_suite_menu(int *, int *);
+extern void run_suite_save_pair(int *, int *);
+extern void run_suite_touch_layout(int *, int *);
+extern void run_suite_config(int *, int *);
+extern void run_suite_virtual_cursor(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -141,6 +145,10 @@ static const struct suite kSuites[] = {
     { "komnata_load",        run_suite_komnata_load },
     { "flic_decoder",        run_suite_flic_decoder },
     { "menu",                run_suite_menu },
+    { "save_pair",           run_suite_save_pair },
+    { "touch_layout",        run_suite_touch_layout },
+    { "config",              run_suite_config },
+    { "virtual_cursor",      run_suite_virtual_cursor },
 };
 
 int main(int argc, char **argv)

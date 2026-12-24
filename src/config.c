@@ -14,10 +14,9 @@
  *   fullscreen=0|1   — start full-screen
  *   scale=N          — window zoom factor when not full-screen (1..8)
  *
- * Precedence is handled by call order in main.c: ConfigLoad runs
- * FIRST (baseline from saved prefs), then the CLI parser and env
- * overrides layer on top, so an explicit --scale / --fullscreen /
- * WACKI_* always wins over the stored preference.
+ * Precedence: command line over WACKI_* environment over wacki.cfg.
+ * ConfigLoad reads the file and then applies the environment; main.c runs
+ * it before the CLI parser, which writes the same globals last.
  *
  * g_config_first_run is set when no wacki.cfg exists — PlatformInit
  * uses it to decide whether to show the one-time display-mode
@@ -33,10 +32,25 @@
 #define WACKI_CFG_PATH      "wacki.cfg"
 #define CFG_SCALE_MAX       8
 
-
 int g_config_first_run = 0;
 
-void ConfigLoad(void)
+/* Display settings from the environment. WACKI_FULLSCREEN=0 counts too: it is
+ * the way to get a window when the file says full-screen. */
+static void apply_display_env(void)
+{
+    const char *env = getenv("WACKI_SCALE");
+    int scale = env ? atoi(env) : 0;
+    if (scale >= 1)
+        g_scale_factor = scale < CFG_SCALE_MAX ? scale : CFG_SCALE_MAX;
+
+    env = getenv("WACKI_FULLSCREEN");
+    if (env && *env) g_fullscreen = (*env != '0');
+
+    env = getenv("WACKI_SCALER");
+    if (env && *env) g_scale_mode = env;
+}
+
+static void load_file(void)
 {
     FILE *fp = fopen(WACKI_CFG_PATH, "r");
     if (!fp) {
@@ -57,6 +71,12 @@ void ConfigLoad(void)
     fclose(fp);
     LOG_INFO("config", "loaded wacki.cfg: fullscreen=%d scale=%d",
              g_fullscreen, g_scale_factor);
+}
+
+void ConfigLoad(void)
+{
+    load_file();
+    apply_display_env();
 }
 
 void ConfigSave(void)

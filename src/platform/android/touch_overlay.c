@@ -12,6 +12,10 @@
  *   - left panel:  virtual joystick → drives the cursor (precise, analog)
  *   - right panel: big circle = left click (walk/use), small = right click
  *
+ * Where there are no side panels (4:3 screens) the two buttons overlay the right
+ * edge of the picture, see touch_layout.h. A spot under them is still reachable:
+ * a drag started elsewhere moves the cursor there, then the big button clicks.
+ *
  * Why full-window instead of controls-in-the-bars: with SDL's logical-size
  * letterbox, the emulator (BlueStacks) maps touch to the rendered 4:3 canvas and
  * saturates anything in the bars to the canvas edge — the bars are unreachable.
@@ -24,16 +28,11 @@
 
 #include "wacki.h"          /* g_mouse_x/y, g_lmb_clicked, g_rmb_clicked, WACKI_SCREEN_* */
 #include "wacki/platform/android_touch.h"
+#include "touch_layout.h"
 
 #include <SDL.h>
 #include <math.h>
 
-/* control sizing/placement as fractions of the panel width / window height,
- * so they scale with the device (wide phone → big panels, 16:9 emu → ~200px). */
-#define STICK_PANEL_FRAC  0.42f
-#define LMB_PANEL_FRAC    0.40f
-#define RMB_PANEL_FRAC    0.26f
-#define BTN_GAP_FRAC      0.12f      /* vertical gap LMB↔RMB, of panel width */
 #define STICK_DEADZONE    0.18f
 #define STICK_SPEED       6.0f      /* logical px / tick at full deflection */
 #define TAP_MS            350u
@@ -43,15 +42,14 @@
 #define A_STICK_KNOB  100
 #define A_LMB         70
 #define A_RMB         54
+#define A_BTN_SHADE   90
+#define BTN_RIM_PX    3
 
 /* ---- layout, recomputed each frame from the renderer output size ---- */
 static int s_have_geom = 0;
 static int s_win_w = 0, s_win_h = 0;
 static SDL_Rect s_game = { 0, 0, 0, 0 };
-static int s_panel_l = 0, s_panel_r = 0;
-static int s_stick_cx, s_stick_cy, s_stick_r, s_knob_r;
-static int s_lmb_cx, s_lmb_cy, s_lmb_r;
-static int s_rmb_cx, s_rmb_cy, s_rmb_r;
+static TouchCircle s_stick, s_lmb, s_rmb;
 static int s_tap_slop = 8;
 
 /* ---- runtime state ---- */
@@ -84,11 +82,11 @@ static Finger *finger_get(SDL_FingerID id, int create)
     return NULL;
 }
 
-static int in_circle(int x, int y, int cx, int cy, int r)
+static int in_circle(int x, int y, const TouchCircle *c)
 {
-    if (r <= 0) return 0;
-    long dx = x - cx, dy = y - cy;
-    return dx * dx + dy * dy <= (long)r * r;
+    if (c->r <= 0) return 0;
+    long dx = x - c->cx, dy = y - c->cy;
+    return dx * dx + dy * dy <= (long)c->r * c->r;
 }
 
 static int in_rect(int x, int y, const SDL_Rect *r)
@@ -103,27 +101,13 @@ void wacki_overlay_compute_layout(SDL_Renderer *ren)
     SDL_GetRendererOutputSize(ren, &s_win_w, &s_win_h);
     if (s_win_w <= 0 || s_win_h <= 0) return;
 
-    /* game = 640×480 (4:3) fitted to full height, centred; clamp to width. */
-    int gh = s_win_h;
-    int gw = (int)((long)gh * WACKI_SCREEN_W / WACKI_SCREEN_H);
-    if (gw > s_win_w) { gw = s_win_w; gh = (int)((long)gw * WACKI_SCREEN_H / WACKI_SCREEN_W); }
-    s_game.w = gw; s_game.h = gh;
-    s_game.x = (s_win_w - gw) / 2;
-    s_game.y = (s_win_h - gh) / 2;
-    s_panel_l = s_game.x;
-    s_panel_r = s_win_w - (s_game.x + gw);
-
-    s_stick_cx = s_panel_l / 2;
-    s_stick_cy = s_win_h / 2;
-    s_stick_r  = (int)(s_panel_l * STICK_PANEL_FRAC);
-    s_knob_r   = s_stick_r / 2;
-
-    /* LMB centred vertically (mirrors the stick on the left); RMB stacked just
-     * above it with a gap so the two never overlap regardless of panel width. */
-    int rcx  = s_game.x + gw + s_panel_r / 2;
-    s_lmb_cx = rcx; s_lmb_r = (int)(s_panel_r * LMB_PANEL_FRAC); s_lmb_cy = s_win_h / 2;
-    s_rmb_cx = rcx; s_rmb_r = (int)(s_panel_r * RMB_PANEL_FRAC);
-    s_rmb_cy = s_lmb_cy - s_lmb_r - s_rmb_r - (int)(s_panel_r * BTN_GAP_FRAC);
+    TouchLayout t;
+    touch_layout_compute(s_win_w, s_win_h, &t);
+    s_game.x = t.game_x; s_game.y = t.game_y;
+    s_game.w = t.game_w; s_game.h = t.game_h;
+    s_stick = t.stick;
+    s_lmb   = t.lmb;
+    s_rmb   = t.rmb;
 
     s_tap_slop = (int)(s_win_w * TAP_SLOP_FRAC);
     s_have_geom = 1;
@@ -133,23 +117,34 @@ SDL_Rect wacki_overlay_game_rect(void) { return s_game; }
 
 static void stick_set(int px, int py)
 {
-    if (s_stick_r <= 0) return;
-    float dx = (float)(px - s_stick_cx) / s_stick_r;
-    float dy = (float)(py - s_stick_cy) / s_stick_r;
+    if (s_stick.r <= 0) return;
+    float dx = (float)(px - s_stick.cx) / s_stick.r;
+    float dy = (float)(py - s_stick.cy) / s_stick.r;
     float m  = sqrtf(dx * dx + dy * dy);
     if (m > 1.0f) { dx /= m; dy /= m; }
     s_def_x = dx; s_def_y = dy;
 }
 
 /* ---- drawing (window px) ---- */
-static void fill_circle(SDL_Renderer *ren, int cx, int cy, int r, Uint8 A)
+static void fill_circle(SDL_Renderer *ren, int cx, int cy, int r,
+                        Uint8 grey, Uint8 A)
 {
     if (r <= 0) return;
-    SDL_SetRenderDrawColor(ren, 255, 255, 255, A);
+    SDL_SetRenderDrawColor(ren, grey, grey, grey, A);
     for (int dy = -r; dy <= r; ++dy) {
         int dx = (int)floor(sqrt((double)r * r - (double)dy * dy));
         SDL_RenderDrawLine(ren, cx - dx, cy + dy, cx + dx, cy + dy);
     }
+}
+
+/* A button: white over a slightly bigger dark disc. The dark one cannot be
+ * seen on the black side panel; over the picture it keeps the button visible on
+ * a bright background. */
+static void draw_button(SDL_Renderer *ren, const TouchCircle *c, Uint8 A)
+{
+    if (c->r <= 0) return;
+    fill_circle(ren, c->cx, c->cy, c->r + BTN_RIM_PX, 0, A_BTN_SHADE);
+    fill_circle(ren, c->cx, c->cy, c->r, 255, A);
 }
 
 void wacki_overlay_draw(SDL_Renderer *ren)
@@ -162,11 +157,12 @@ void wacki_overlay_draw(SDL_Renderer *ren)
     Uint8 pr, pg, pb, pa;
     SDL_GetRenderDrawColor(ren, &pr, &pg, &pb, &pa);
 
-    fill_circle(ren, s_stick_cx, s_stick_cy, s_stick_r, A_STICK_BASE);
-    fill_circle(ren, s_stick_cx + (int)(s_def_x * s_stick_r),
-                     s_stick_cy + (int)(s_def_y * s_stick_r), s_knob_r, A_STICK_KNOB);
-    fill_circle(ren, s_lmb_cx, s_lmb_cy, s_lmb_r, A_LMB);
-    fill_circle(ren, s_rmb_cx, s_rmb_cy, s_rmb_r, A_RMB);
+    fill_circle(ren, s_stick.cx, s_stick.cy, s_stick.r, 255, A_STICK_BASE);
+    fill_circle(ren, s_stick.cx + (int)(s_def_x * s_stick.r),
+                     s_stick.cy + (int)(s_def_y * s_stick.r), s_stick.r / 2,
+                     255, A_STICK_KNOB);
+    draw_button(ren, &s_lmb, A_LMB);
+    draw_button(ren, &s_rmb, A_RMB);
 
     SDL_SetRenderDrawColor(ren, pr, pg, pb, pa);
     SDL_SetRenderDrawBlendMode(ren, prev_bm);
@@ -191,14 +187,14 @@ void wacki_overlay_finger_down(SDL_FingerID id, float nx, float ny)
     Finger *f = finger_get(id, 1);
     if (!f) return;
 
-    if (in_circle(px, py, s_stick_cx, s_stick_cy, s_stick_r)) {
+    if (in_circle(px, py, &s_stick)) {
         f->role = ROLE_STICK;
         if (!s_stick_on) { s_cur_x = g_mouse_x; s_cur_y = g_mouse_y; }
         s_stick_on = 1;
         stick_set(px, py);
-    } else if (in_circle(px, py, s_lmb_cx, s_lmb_cy, s_lmb_r)) {
+    } else if (in_circle(px, py, &s_lmb)) {
         f->role = ROLE_LMB; g_lmb_clicked = 1;
-    } else if (in_circle(px, py, s_rmb_cx, s_rmb_cy, s_rmb_r)) {
+    } else if (in_circle(px, py, &s_rmb)) {
         f->role = ROLE_RMB; g_rmb_clicked = 1;
     } else if (in_rect(px, py, &s_game)) {
         f->role = ROLE_GAME; f->t0 = SDL_GetTicks();
