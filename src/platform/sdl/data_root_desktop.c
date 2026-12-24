@@ -235,13 +235,17 @@ int plat_prompt_data_folder(int (*probe)(const char *root))
 
 #elif defined(_WIN32)
     /* PowerShell FolderBrowserDialog — ships with every Windows. STA
-     * threading required for the Forms dialog. */
+     * threading required for the Forms dialog. The path is written as raw
+     * UTF-8 bytes, the encoding of every path in the engine: printing it as
+     * text would convert it to the console code page and lose letters. */
     const char *cmd =
         "powershell -NoProfile -STA -Command "
         "\"Add-Type -AssemblyName System.Windows.Forms; "
         "$f=New-Object System.Windows.Forms.FolderBrowserDialog; "
         "$f.Description='Wybierz folder z plikami Dane_*.dta'; "
-        "if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }\" 2>nul";
+        "if ($f.ShowDialog() -eq 'OK') { "
+        "$b=[Text.Encoding]::UTF8.GetBytes($f.SelectedPath); "
+        "[Console]::OpenStandardOutput().Write($b,0,$b.Length) }\" 2>nul";
     if (!run_picker_command(cmd, picked, sizeof picked)) return 0;
 
 #elif defined(__linux__)
