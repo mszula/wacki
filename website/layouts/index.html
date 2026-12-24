@@ -153,11 +153,12 @@
       <div class="callout callout--save">
         <div class="callout__icon">💾</div>
         <div>
-          <h3>Zapisy w formacie oryginału</h3>
+          <h3>Zapisy zgodne z oryginałem co do bajta</h3>
           <p>
-            Plik <code>Wacki.sav</code> ma ten sam rozmiar i układ co w grze z
-            1998 r. Ten sam plik działa na PC, Miyoo i w PortMasterze, więc
-            możesz zacząć etap na komputerze, a dokończyć na handheldzie.
+            Plik <code>Wacki.sav</code> jest byte-identyczny z oryginałem z
+            1998 r. Stan zapisany w porcie wczytasz w oryginalnym
+            <code>WACKI.EXE</code> i odwrotnie — możesz zacząć etap na PC, a
+            dokończyć na handheldzie.
           </p>
         </div>
       </div>
@@ -350,15 +351,15 @@
       <details class="faq">
         <summary>Mam stary zapis z oryginalnej gry — zadziała?</summary>
         <p>
-          Powinien. <code>Wacki.sav</code> ma w porcie ten sam rozmiar i
-          układ co w grze z 1998 r., więc wystarczy podłożyć stary plik w
-          miejsce zapisu. Inaczej czytane są tylko cztery bajty ustawień
-          dźwięku i grafiki —
+          Tak! Format <code>Wacki.sav</code> jest byte-identyczny z
+          oryginałem z 1998 r. Zapisy działają w obie strony — z oryginału
+          do portu i z portu z powrotem do <code>WACKI.EXE</code>.
+          Szczegóły formatu są
           <a
             href="https://github.com/{{ site.Params.repo }}/blob/master/docs/save-file.md"
             target="_blank"
             rel="noopener"
-            >szczegóły w dokumentacji</a
+            >w dokumentacji</a
           >.
         </p>
       </details>

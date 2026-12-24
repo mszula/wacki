@@ -23,7 +23,6 @@ params:
     - { action: "Pełny ekran", input: "F11" }
     - { action: "Powrót do menu, bez pytania i bez zapisu", input: "Esc" }
   logPath: "stderr w terminalu"
-  savePath: "w `~/Library/Application Support/Wacki/`"
 ---
 
 ## Instalacja

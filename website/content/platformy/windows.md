@@ -24,7 +24,6 @@ params:
     - { action: "Pełny ekran", input: "F11" }
     - { action: "Powrót do menu, bez pytania i bez zapisu", input: "Esc" }
   logPath: "`wacki.log` — automatycznie obok `wacki.exe`"
-  savePath: "w katalogu, z którego uruchamiasz grę (przy dwukliku: obok `wacki.exe`)"
 ---
 
 ## Instalacja

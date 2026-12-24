@@ -158,18 +158,19 @@
       <div class="callout callout--save">
         <div class="callout__icon">💾</div>
         <div>
-          {{- with .Params.savePath }}
           <h3>Zacznij tu, dokończ gdzie indziej</h3>
           <p>
-            Zapis to jeden plik, <code>Wacki.sav</code>, tutaj trzymany
-            {{ . | markdownify }}. Jest taki sam na Windowsie, macOS, Linuksie,
-            Miyoo i w PortMasterze: kopiujesz go w miejsce zapisu na drugim
-            sprzęcie i grasz dalej.
+            Twój zapis działa wszędzie — możesz zacząć etap na {{ .Title }}, a
+            dokończyć na telefonie, handheldzie czy innym pececie. Plik
+            <code>Wacki.sav</code> jest zgodny nawet z oryginałem z 1998 r.
+            Szczegóły formatu są
+            <a
+              href="https://github.com/{{ site.Params.repo }}/blob/master/docs/save-file.md"
+              target="_blank"
+              rel="noopener"
+              >w dokumentacji</a
+            >.
           </p>
-          {{- else }}
-          <h3>Zapis zostaje na tym sprzęcie</h3>
-          <p>{{ .Params.saveNote }}</p>
-          {{- end }}
         </div>
       </div>
 

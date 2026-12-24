@@ -22,7 +22,6 @@ params:
     - { action: "Precyzyjny kursor i klik", input: "gałka + duży przycisk" }
     - { action: "Pytanie o wyjście do menu", input: "Wstecz" }
   logPath: "`adb logcat -s wacki`"
-  saveNote: "Android trzyma zapisy w pamięci wewnętrznej aplikacji. Na inny sprzęt nie skopiujesz ich tak po prostu, a odinstalowanie gry zwykle je kasuje."
 ---
 
 ## Instalacja

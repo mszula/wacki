@@ -26,7 +26,6 @@ params:
     - { action: "Quick-load", input: "L1 / L2" }
     - { action: "Wyjście z gry", input: "MENU" }
   logPath: "`Roms/PORTS/Games/Wacki/wacki.log`"
-  savePath: "w `Roms/PORTS/Games/Wacki/`"
 ---
 
 ## Instalacja
