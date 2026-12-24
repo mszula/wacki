@@ -3,7 +3,7 @@
  *
  * src/vm/opcodes.h — main script VM opcode constants.
  *
- * The Wacki bytecode VM (RunScriptInterpreter) handles 78 opcodes in
+ * The Wacki bytecode VM (RunScriptInterpreter) handles 84 opcodes in
  * the range 0x00..0x57. Names match the engine's documented behaviour
  * of each instruction.
  *

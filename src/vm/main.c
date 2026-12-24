@@ -9,7 +9,7 @@
  *   word2.. = additional operand dwords (4 bytes each)
  * Total instruction size = len * 4 bytes (len is in DWORDS).
  *
- * The opcode table covers all 78 opcodes the engine emits. Where an
+ * The opcode table covers all 84 opcodes the engine emits. Where an
  * opcode calls into a subsystem we haven't ported (entity walker,
  * DirectSound mixer, palette fader), we trace via [script] log and
  * pc-advance so the VM keeps running deterministically.
@@ -114,7 +114,7 @@ extern void ScriptCallDialogRelease(struct DialogStack **owner);
 #define skip_to_endif  vm_skip_to_endif
 #define find_label     vm_find_label
 
-/* ---- RunScriptInterpreter — 78 opcodes --------------------------- */
+/* ---- RunScriptInterpreter — 84 opcodes --------------------------- */
 #define VM_CALL_STACK_DEPTH  10
 #define VM_LOOP_SLOTS        10
 

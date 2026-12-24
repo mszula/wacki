@@ -3,7 +3,7 @@
  *
  * tests/test_vm_more_ops.c — VM opcodes not covered by earlier suites.
  *
- * Picks up the rest of the 78-opcode table:
+ * Picks up the rest of the 84-opcode table:
  *   TIMER_SET (0x0B)            entity timer write
  *   IS_SOUND_PLAYING (0x2A)     → calls WackiRand(a0), returns in [0, a0)
  *   SET_VERB (0x2B)             g_held_item write with reg_id range check
