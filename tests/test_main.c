@@ -75,6 +75,7 @@ extern void run_suite_click_queue(int *, int *);
 extern void run_suite_update_registration(int *, int *);
 extern void run_suite_ent_ptr_intern(int *, int *);
 extern void run_suite_sampl_parser(int *, int *);
+extern void run_suite_mixer(int *, int *);
 extern void run_suite_komnata_load(int *, int *);
 extern void run_suite_flic_decoder(int *, int *);
 extern void run_suite_menu(int *, int *);
@@ -136,6 +137,7 @@ static const struct suite kSuites[] = {
     { "update_registration", run_suite_update_registration },
     { "ent_ptr_intern",      run_suite_ent_ptr_intern },
     { "sampl_parser",        run_suite_sampl_parser },
+    { "mixer",               run_suite_mixer },
     { "komnata_load",        run_suite_komnata_load },
     { "flic_decoder",        run_suite_flic_decoder },
     { "menu",                run_suite_menu },

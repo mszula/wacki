@@ -222,10 +222,8 @@ static void reset_actor_walker_state(void)
  *   2. [etap] N [komnata] <name>   — per-room block with prop-specific
  *                                    sampls (kioskarz, ptak, etc.)
  *
- * Both populate the same g_dynamic_sfx table — the init pass runs
- * first so room-specific entries can override identical (asset,
- * frame_start) triples if needed (no shipped script does, but the
- * order keeps it well-defined). */
+ * Both feed the same [sampl] tables. The init pass runs first, so an asset
+ * listed in both would keep its init entries (no shipped script has one). */
 static void parse_komnata_sampl_tags(const char *name)
 {
     if (!g_scripts_obj || !name) return;

@@ -95,7 +95,9 @@ static void mixer_pull(void *stream, int len)
         if (!ch->active || !ch->buf || ch->len == 0) continue;
         int16_t *src           = (int16_t *)ch->buf;
         Uint32   src_frame     = ch->pos / MIX_OUT_SAMPLE_BYTES;
-        Uint32   src_frame_end = ch->len / MIX_OUT_SAMPLE_BYTES;
+        Uint32   src_frame_end = (ch->loop ? ch->loop_end : ch->len)
+                                 / MIX_OUT_SAMPLE_BYTES;
+        Uint32   loop_frame    = ch->loop_start / MIX_OUT_SAMPLE_BYTES;
         /* T36: per-channel gain. MIX_GAIN_IDENTITY = no attenuation;
          * anything else multiplies each sample. Cast to int so the
          * intermediate (src * gain) doesn't overflow at gain=255. */
@@ -104,7 +106,8 @@ static void mixer_pull(void *stream, int len)
         for (int f = 0; f < n_frames; ++f) {
             if (src_frame >= src_frame_end) {
                 if (ch->loop) {
-                    src_frame = 0;
+                    src_frame   = loop_frame;
+                    ch->wrapped = 1;
                 } else {
                     ch->active = 0;
                     break;
@@ -200,18 +203,34 @@ void mixer_release(void)
  * after audio callback no longer references it). */
 int mixer_load_wav(const char *name, Uint8 **out_buf, Uint32 *out_len);
 
-/* Lock device, assign to channel `idx`, unlock, unpause. Frees previous
- * buf if any. */
 void mixer_assign(int idx, Uint8 *buf, Uint32 len, int loop,
                          const char *name)
 {
+    struct MixLoop whole = { 0, len };
+    mixer_assign_region(idx, buf, len, loop ? &whole : NULL, 0, name);
+}
+
+/* Lock device, assign to channel `idx`, unlock, unpause. Frees previous
+ * buf if any. */
+void mixer_assign_region(int idx, Uint8 *buf, Uint32 len,
+                         const struct MixLoop *loop, Uint32 pos,
+                         const char *name)
+{
+    static uint32_t s_last_serial;
+
     if (idx < 0 || idx >= MIX_CHANNEL_COUNT) return;
+    if (++s_last_serial == 0) ++s_last_serial;     /* 0 = "no sound" */
     MIX_DEV_LOCK();
     if (s_mix[idx].buf) SDL_free(s_mix[idx].buf);
     s_mix[idx].buf    = buf;
     s_mix[idx].len    = len;
-    s_mix[idx].pos    = 0;
-    s_mix[idx].loop   = loop;
+    s_mix[idx].pos    = pos < len ? pos : 0;
+    /* At least one whole frame, or the callback would never advance. */
+    s_mix[idx].loop   = loop && loop->end <= len &&
+                        loop->start + MIX_OUT_SAMPLE_BYTES <= loop->end;
+    s_mix[idx].loop_start = s_mix[idx].loop ? loop->start : 0;
+    s_mix[idx].loop_end   = s_mix[idx].loop ? loop->end   : 0;
+    s_mix[idx].wrapped    = 0;
     s_mix[idx].active = (buf && len > 0) ? 1 : 0;
     /* Default to identity gain (no pan). Callers can override after
      * the channel is loaded. */
@@ -219,6 +238,7 @@ void mixer_assign(int idx, Uint8 *buf, Uint32 len, int loop,
     s_mix[idx].gain_r = MIX_GAIN_IDENTITY;
     extern uint32_t g_tick_counter;
     s_mix[idx].start_tick = g_tick_counter;
+    s_mix[idx].serial     = s_last_serial;
     if (name) {
         size_t n = strlen(name);
         if (n >= sizeof s_mix[idx].name) n = sizeof s_mix[idx].name - 1;
@@ -261,8 +281,79 @@ void mixer_stop_channel(int idx)
  * is safe on the PS2's 32 MB RAM yet never clips a real asset. */
 #define STANDALONE_WAV_MAX_BYTES  (4 * 1024 * 1024)
 
+/* Loop points of a WAV file in its own sample frames, `end` exclusive;
+ * both 0 when the file does not loop. */
+struct WavLoop {
+    uint32_t start;
+    uint32_t end;
+};
+
+#define RIFF_HEADER_BYTES    12      /* "RIFF" size "WAVE" */
+#define RIFF_CHUNK_HDR_BYTES 8       /* id size */
+#define SMPL_LOOP_START_OFF  0x2C    /* first loop entry inside `smpl` */
+#define SMPL_LOOP_END_OFF    0x30
+#define SMPL_MIN_BYTES       0x34    /* up to and including that entry's end */
+
+static uint32_t wav_u32(const uint8_t *p)
+{
+    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+/* Read the first loop of the `smpl` chunk of the RIFF file in `raw`. That
+ * chunk alone decides whether the original loops a sound. Like it, ignore
+ * the chunk's loop count, accept swapped points, and take start == end as
+ * "no loop". A chunk that is too short for a loop entry, or cut off by the
+ * end of the file, counts as absent. */
+static void wav_read_loop(const uint8_t *raw, uint32_t size,
+                          struct WavLoop *out)
+{
+    uint64_t p = RIFF_HEADER_BYTES;
+
+    out->start = out->end = 0;
+    while (p + RIFF_CHUNK_HDR_BYTES <= size) {
+        const uint8_t *body = raw + p + RIFF_CHUNK_HDR_BYTES;
+        uint32_t       sz   = wav_u32(raw + p + 4);
+        if (memcmp(raw + p, "smpl", 4) == 0) {
+            if (sz < SMPL_MIN_BYTES ||
+                p + RIFF_CHUNK_HDR_BYTES + SMPL_MIN_BYTES > size) return;
+            uint32_t a = wav_u32(body + SMPL_LOOP_START_OFF);
+            uint32_t b = wav_u32(body + SMPL_LOOP_END_OFF);
+            if (a == b) return;
+            out->start = a < b ? a : b;
+            out->end   = a < b ? b : a;
+            /* The file names the last sample played, we want one past it. */
+            if (out->end != UINT32_MAX) ++out->end;
+            return;
+        }
+        p += RIFF_CHUNK_HDR_BYTES + (uint64_t)sz + (sz & 1);
+    }
+}
+
+/* Convert loop points from `native_frames` source frames to the converted
+ * buffer of `out_len` bytes. Points past the end of the data are clamped;
+ * nothing left between them means no loop. */
+static void wav_scale_loop(const struct WavLoop *in, uint32_t native_frames,
+                           int native_freq, Uint32 out_len,
+                           struct MixLoop *out)
+{
+    uint32_t out_frames = out_len / MIX_OUT_SAMPLE_BYTES;
+
+    out->start = out->end = 0;
+    if (in->end == 0 || in->start >= native_frames || native_freq <= 0) return;
+
+    uint64_t start = (uint64_t)in->start * MIX_OUT_FREQ / (uint32_t)native_freq;
+    uint64_t end   = (uint64_t)in->end   * MIX_OUT_FREQ / (uint32_t)native_freq;
+    /* A loop to the end of the file must not drop the resampler's last
+     * frames, which would click on every pass. */
+    if (in->end >= native_frames || end > out_frames) end = out_frames;
+    if (start >= end) return;
+    out->start = (Uint32)(start * MIX_OUT_SAMPLE_BYTES);
+    out->end   = (Uint32)(end   * MIX_OUT_SAMPLE_BYTES);
+}
+
 static int load_wav_file(const char *path, SDL_AudioSpec *spec,
-                         Uint8 **buf, Uint32 *len)
+                         Uint8 **buf, Uint32 *len, struct WavLoop *loop)
 {
     CygFile *f = fopen_cyg(path, "rb");
     if (!f) return 0;
@@ -277,31 +368,33 @@ static int load_wav_file(const char *path, SDL_AudioSpec *spec,
     if (got != (uint32_t)sz) { SDL_free(raw); return 0; }
     SDL_RWops *rw = SDL_RWFromConstMem(raw, (int)sz);
     int ok = SDL_LoadWAV_RW(rw, 1, spec, buf, len) != NULL;
+    if (ok) wav_read_loop(raw, (uint32_t)sz, loop);
     SDL_free(raw);
     return ok;
 }
 
 static int try_load_wav_at(const char *root, const char *name,
                            SDL_AudioSpec *out_spec, Uint8 **out_buf,
-                           Uint32 *out_len)
+                           Uint32 *out_len, struct WavLoop *out_loop)
 {
     char p[1024];
     if (root && *root) snprintf(p, sizeof p, "%s/%s", root, name);
     else               snprintf(p, sizeof p, "%s", name);
-    if (load_wav_file(p, out_spec, out_buf, out_len)) return 1;
+    if (load_wav_file(p, out_spec, out_buf, out_len, out_loop)) return 1;
     /* Retry with the basename upper-cased (DOS-conventional CD layout, or a
      * case-sensitive FS). Harmless extra probe on case-insensitive devices. */
     size_t l = strlen(p), i = l;
     while (i > 0 && p[i-1] != '/' && p[i-1] != '\\') --i;
     for (size_t j = i; j < l; ++j)
         if (p[j] >= 'a' && p[j] <= 'z') p[j] &= 0xDF;
-    return load_wav_file(p, out_spec, out_buf, out_len);
+    return load_wav_file(p, out_spec, out_buf, out_len, out_loop);
 }
 
 /* Try to load the WAV as an entry inside the currently mounted .dta
  * archive (wybuch.wav, items.wav, etc. live there — not on disk). */
 static int try_load_wav_from_dta(const char *name, SDL_AudioSpec *out_spec,
-                                 Uint8 **out_buf, Uint32 *out_len)
+                                 Uint8 **out_buf, Uint32 *out_len,
+                                 struct WavLoop *out_loop)
 {
     void    *raw = NULL;
     uint32_t sz  = 0;
@@ -314,6 +407,7 @@ static int try_load_wav_from_dta(const char *name, SDL_AudioSpec *out_spec,
     }
     SDL_RWops *rw = SDL_RWFromConstMem(raw, (int)sz);
     int ok = SDL_LoadWAV_RW(rw, 1, out_spec, out_buf, out_len) != NULL;
+    if (ok) wav_read_loop(raw, sz, out_loop);
     xfree(raw);
     return ok;
 }
@@ -323,9 +417,19 @@ static int try_load_wav_from_dta(const char *name, SDL_AudioSpec *out_spec,
  * caller, free via SDL_free) + *out_len. */
 int mixer_load_wav(const char *name, Uint8 **out_buf, Uint32 *out_len)
 {
+    struct MixLoop ignored;
+    return mixer_load_wav_loop(name, out_buf, out_len, &ignored);
+}
+
+int mixer_load_wav_loop(const char *name, Uint8 **out_buf, Uint32 *out_len,
+                        struct MixLoop *out_loop)
+{
     SDL_AudioSpec native;
     Uint8 *native_buf = NULL;
     Uint32 native_len = 0;
+    struct WavLoop loop = { 0, 0 };
+
+    out_loop->start = out_loop->end = 0;
 
     /* Try the mounted DTA archive FIRST. Every WAV the game references
      * lives there — falling through the filesystem paths first means
@@ -336,14 +440,19 @@ int mixer_load_wav(const char *name, Uint8 **out_buf, Uint32 *out_len)
      * overrides — drop a custom WAV next to the binary or in ./data/
      * and it'll be picked up if the archive misses. */
     int ok = 0;
-    if (!ok) ok = try_load_wav_from_dta(name, &native, &native_buf, &native_len);
-    if (!ok) ok = try_load_wav_at(NULL,      name, &native, &native_buf, &native_len);
-    if (!ok) ok = try_load_wav_at(g_data_root, name, &native, &native_buf, &native_len);
-    if (!ok) ok = try_load_wav_at("./data",  name, &native, &native_buf, &native_len);
+    if (!ok) ok = try_load_wav_from_dta(name, &native, &native_buf, &native_len, &loop);
+    if (!ok) ok = try_load_wav_at(NULL,      name, &native, &native_buf, &native_len, &loop);
+    if (!ok) ok = try_load_wav_at(g_data_root, name, &native, &native_buf, &native_len, &loop);
+    if (!ok) ok = try_load_wav_at("./data",  name, &native, &native_buf, &native_len, &loop);
     if (!ok) {
         *out_buf = NULL; *out_len = 0;
         return 0;
     }
+
+    uint32_t native_frame_bytes =
+        (uint32_t)SDL_AUDIO_BITSIZE(native.format) / 8 * native.channels;
+    uint32_t native_frames =
+        native_frame_bytes ? native_len / native_frame_bytes : 0;
 
     /* Already in target format? Just transfer ownership. */
     if (native.freq == MIX_OUT_FREQ &&
@@ -361,6 +470,7 @@ int mixer_load_wav(const char *name, Uint8 **out_buf, Uint32 *out_len)
         SDL_FreeWAV(native_buf);
         *out_buf = copy;
         *out_len = native_len;
+        wav_scale_loop(&loop, native_frames, native.freq, native_len, out_loop);
         return 1;
     }
 
@@ -392,6 +502,7 @@ int mixer_load_wav(const char *name, Uint8 **out_buf, Uint32 *out_len)
     }
     *out_buf = buf;
     *out_len = (Uint32)cvt.len_cvt;
+    wav_scale_loop(&loop, native_frames, native.freq, *out_len, out_loop);
     return 1;
 }
 

@@ -89,24 +89,26 @@ void UnregisterEntityForUpdate(uint16_t kind, uint16_t id)
     g_update_table_count = w;
 }
 
-/* Single-entry removal (oldest match wins). Returns 1 if removed.
+/* Single-entry removal (oldest match wins). Returns the entry removed, or
+ * NULL if there was none.
  *
  * Used by ScriptCallDestroyEnt's kind=1 asset unregister to preserve a
  * freshly-loaded asset when the destroy targets an older load of the
  * same id (e.g. liana state replacement: load Liana_b → load Liana.wyc
  * → destroy id=5 must drop Liana_b, leave Liana.wyc for spawn). */
-int UnregisterFirstKindIdMatch(uint16_t kind, uint16_t id)
+Entity *UnregisterFirstKindIdMatch(uint16_t kind, uint16_t id)
 {
     for (int i = 0; i < g_update_table_count; ++i) {
         if (g_update_table[i].kind == kind && g_update_table[i].id == id) {
+            Entity *removed = g_update_table[i].e;
             for (int j = i; j < g_update_table_count - 1; ++j) {
                 g_update_table[j] = g_update_table[j + 1];
             }
             --g_update_table_count;
-            return 1;
+            return removed;
         }
     }
-    return 0;
+    return NULL;
 }
 
 /* Remove a specific entity pointer (only the first match) from the table.

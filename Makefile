@@ -223,9 +223,10 @@ TEST_SRCS = \
 	tests/test_per_entity_vm_real.c                            \
 	tests/test_click_queue.c       tests/test_update_registration.c \
 	tests/test_ent_ptr_intern.c    tests/test_sampl_parser.c   \
+	tests/test_mixer.c                                         \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
 	tests/test_menu.c                                          \
-	tests/test_engine_stubs.c
+	tests/test_engine_stubs.c      tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
 	tests/embedded_wacki_pe_stub.c                 \
@@ -241,6 +242,7 @@ TEST_ENGINE_SRCS = \
 	src/scene/navigation.c src/scene/actor_walk.c src/scene/stage.c \
 	src/scene/bg_mask.c src/scene/spawn.c src/scene/komnata.c     \
 	src/audio/sound_queue.c   src/audio/sfx.c                    \
+	src/audio.c   src/audio/music_stream.c                        \
 	src/script_bridge/palette.c src/script_bridge/entity.c        \
 	src/text/balloon.c src/text/dialog.c                          \
 	src/anim/resolver.c                                           \

@@ -37,7 +37,7 @@ extern void    LinkEntityToList(Entity **head, Entity *e, int position);
 extern void    UnlinkEntity(Entity *e);
 extern void    RegisterEntityForUpdate(Entity *e, uint16_t kind, uint16_t id);
 extern void    UnregisterEntityForUpdate(uint16_t kind, uint16_t id);
-extern int     UnregisterFirstKindIdMatch(uint16_t kind, uint16_t id);
+extern Entity *UnregisterFirstKindIdMatch(uint16_t kind, uint16_t id);
 extern int     UnregisterEntityByPtr(Entity *e);
 extern void   *FindUpdateRegistration(uint16_t kind, uint16_t id);
 extern void   *FindUpdateRegistrationExcept(uint16_t kind, uint16_t id,
@@ -142,9 +142,15 @@ void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset)
     /* Op 0x31 (also_unreg_asset=1) drops the OLDEST kind=1 registration
      * matching id, not all matches. Scripts that do
      *   load id=N (asset_A) → load id=N (asset_B) → destroy id=N (unreg=1)
-     * expect asset_A to go and asset_B to remain for subsequent spawns. */
+     * expect asset_A to go and asset_B to remain for subsequent spawns.
+     *
+     * The original frees the asset here, and with it its sounds. The entity
+     * walk below does not cover that: an actor that borrows the asset for a
+     * gesture has an id of its own. */
     if (also_unreg_asset) {
-        UnregisterFirstKindIdMatch(ASSET_KIND, id);
+        AnimAsset *asset =
+            (AnimAsset *)UnregisterFirstKindIdMatch(ASSET_KIND, id);
+        if (asset) StopAllSfxForAsset(asset->name);
     }
 
     /* NOTE: scripts collide actor ids (1=Ebek, 2=Fjej) with regular
@@ -174,9 +180,9 @@ void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset)
 
             /* Stop any looping [sampl] SFX this entity's atlas owns
              * before freeing the entity. Without this, the wav keeps
-             * playing forever — sfx_handle_end_frames only fires on
-             * the entity's own frame ticks, and once the entity is
-             * gone nothing ever increments past frame_end. Triggered
+             * playing forever — a stop frame only counts on the entity's
+             * own frame ticks, and once the entity is gone nothing
+             * reaches it. Triggered
              * by the user-reported "skateboard skid sound kept
              * looping after the boy crashed". */
             AnimAsset *atlas = (AnimAsset *)ent_ptr_resolve(
