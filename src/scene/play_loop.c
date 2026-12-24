@@ -64,8 +64,8 @@
 /* F12 Pytanie return code: TAK ("Yes" → confirm quit). */
 #define PYTANIE_RC_TAK              3
 
-/* QuickSave / QuickLoad slot + the marker name persist_audio_opts
- * writes so the user can tell quicksaves apart in the Load menu. */
+/* QuickSave / QuickLoad slot + the slot name a quicksave gets,
+ * so the user can tell quicksaves apart in the Load menu. */
 #define QUICK_SAVE_SLOT             0
 #define QUICK_SAVE_DISPLAY_NAME     "Quick"
 
