@@ -21,6 +21,7 @@
 #include "wacki.h"
 
 #include <stdint.h>
+#include <string.h>
 
 extern void DispatchClickEvent(uint16_t obj_id, uint16_t verb_id);
 
@@ -44,9 +45,14 @@ void EnqueueClickEvent(uint16_t obj, uint16_t verb)
 
 void FlushQueuedClicks(void)
 {
-    int n = s_click_queue_count;
+    /* Work on a copy: a dispatched script pumps frame ticks, and those
+     * queue and flush clicks of their own in the shared array. */
+    ClickQueueEntry batch[CLICK_QUEUE_MAX];
+    int             n = s_click_queue_count;
+    memcpy(batch, s_click_queue, sizeof batch);
     s_click_queue_count = 0;
+
     for (int i = 0; i < n; ++i) {
-        DispatchClickEvent(s_click_queue[i].obj, s_click_queue[i].verb);
+        DispatchClickEvent(batch[i].obj, batch[i].verb);
     }
 }

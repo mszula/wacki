@@ -35,6 +35,7 @@ extern void FlushQueuedClicks(void);
 extern uint16_t g_stub_dispatch_obj [DISPATCH_CAPTURE_MAX];
 extern uint16_t g_stub_dispatch_verb[DISPATCH_CAPTURE_MAX];
 extern int      g_stub_dispatch_count;
+extern void   (*g_stub_dispatch_hook)(uint16_t obj_id, uint16_t verb_id);
 
 static void reset_capture(void)
 {
@@ -161,6 +162,35 @@ TEST(queue_overflow_then_new_frame_works)
     ASSERT_EQ(g_stub_dispatch_verb[0], 0x55);
 }
 
+/* ---- a dispatched script queues and flushes clicks itself ------------ */
+
+/* Stands in for a script: its frame ticks run entity scripts (which queue
+ * clicks) and flush them, while the outer flush is still in its loop. */
+static void queue_two_and_flush(uint16_t obj, uint16_t verb)
+{
+    (void)verb;
+    if (obj != 0x01) return;
+    EnqueueClickEvent(0x11, 1);
+    EnqueueClickEvent(0x12, 1);
+    FlushQueuedClicks();
+}
+
+TEST(queue_survives_nested_flush)
+{
+    reset_capture();
+    g_stub_dispatch_hook = queue_two_and_flush;
+    EnqueueClickEvent(0x01, 1);
+    EnqueueClickEvent(0x02, 1);
+    FlushQueuedClicks();
+    g_stub_dispatch_hook = NULL;
+
+    ASSERT_EQ(g_stub_dispatch_count, 4);
+    ASSERT_EQ(g_stub_dispatch_obj[0], 0x01);
+    ASSERT_EQ(g_stub_dispatch_obj[1], 0x11);
+    ASSERT_EQ(g_stub_dispatch_obj[2], 0x12);
+    ASSERT_EQ(g_stub_dispatch_obj[3], 0x02);
+}
+
 /* ---- enqueue does NOT call DispatchClickEvent ----------------------- */
 
 TEST(queue_enqueue_alone_does_not_dispatch)
@@ -188,5 +218,6 @@ SUITE(click_queue)
     RUN_TEST(queue_reusable_across_frames);
     RUN_TEST(queue_caps_at_10_slots_extras_dropped);
     RUN_TEST(queue_overflow_then_new_frame_works);
+    RUN_TEST(queue_survives_nested_flush);
     RUN_TEST(queue_enqueue_alone_does_not_dispatch);
 }

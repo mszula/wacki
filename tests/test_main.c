@@ -79,6 +79,7 @@ extern void run_suite_komnata_load(int *, int *);
 extern void run_suite_flic_decoder(int *, int *);
 extern void run_suite_actor_walk(int *, int *);
 extern void run_suite_dialog_stack(int *, int *);
+extern void run_suite_scene_input(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -141,6 +142,7 @@ static const struct suite kSuites[] = {
     { "flic_decoder",        run_suite_flic_decoder },
     { "actor_walk",          run_suite_actor_walk },
     { "dialog_stack",        run_suite_dialog_stack },
+    { "scene_input",         run_suite_scene_input },
 };
 
 int main(int argc, char **argv)

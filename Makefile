@@ -225,6 +225,7 @@ TEST_SRCS = \
 	tests/test_ent_ptr_intern.c    tests/test_sampl_parser.c   \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
 	tests/test_actor_walk.c        tests/test_dialog_stack.c   \
+	tests/test_scene_input.c                                   \
 	tests/test_engine_stubs.c
 
 TEST_ENGINE_SRCS = \
@@ -240,6 +241,7 @@ TEST_ENGINE_SRCS = \
 	src/scene/click_queue.c src/scene/hit_test.c src/scene/mask_list.c \
 	src/scene/navigation.c src/scene/actor_walk.c src/scene/stage.c \
 	src/scene/bg_mask.c src/scene/spawn.c src/scene/komnata.c     \
+	src/scene/scene_input.c                                       \
 	src/audio/sound_queue.c   src/audio/sfx.c                    \
 	src/script_bridge/palette.c src/script_bridge/entity.c        \
 	src/text/balloon.c src/text/dialog.c                          \

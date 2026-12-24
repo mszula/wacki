@@ -17,10 +17,12 @@
  * the verb-script wired to (this, that) decides whether the actor
  * needs to walk first (op 0x10/0x11/0x12 walk-to + blocking wait).
  *
- * Re-entry guard: DispatchClickEvent can fire scripts that hit blocking
- * waits (op 0x09 SHOW_TEXT, op 0x52 DIALOG_BEGIN). Those waits pump
- * ProcessGameFrameTickInner which calls back here. Without the guard
- * the same click re-fires repeatedly. */
+ * Player input waits while a script runs or a room loads. Both pump
+ * ProcessGameFrameTickInner, which calls back here; a click handled then
+ * would start a second script, or change the room, underneath the first.
+ * It does not matter who started the script (a click, a queued click or a
+ * room's enter script). The original gets the same effect by handling
+ * player clicks only in its main loop. */
 
 #include "wacki.h"
 #include "wacki/log.h"
@@ -32,6 +34,8 @@
 
 extern uint8_t  g_dialog_active;
 extern const DemoScene *g_current_scene;
+extern int      g_script_running;                 /* vm/main.c */
+extern int      g_scene_loading;                  /* komnata_scene.c */
 
 extern int  is_walkable_at(int sx, int sy);
 extern int  ClickHitTest(int16_t mouse_x, int16_t mouse_y, uint16_t *out_verb);
@@ -292,14 +296,15 @@ static void handle_free_walk_click(int active_actor)
  * press event. A previous port had an `s_last_lmb` static which could
  * deadlock: if a walk-loop consumed g_lmb_clicked mid-walk and the user
  * clicked again, the new click would set g_lmb_clicked=1 but the outer
- * HandleSceneInput end set s_last_lmb=1, locking future clicks. */
+ * HandleSceneInput end set s_last_lmb=1, locking future clicks.
+ *
+ * While input is closed the click flags are left alone: the script's own
+ * wait loops read them (skipping a line or a picture), and a click nobody
+ * took is handled here on the first tick after the script. */
 void HandleSceneInput(void)
 {
-    static int s_reentry_depth = 0;
-
     if (!g_current_scene) return;
-    if (s_reentry_depth > 0) return;
-    ++s_reentry_depth;
+    if (g_script_running || g_scene_loading) return;
 
     /* RMB → toggle active actor. */
     if (g_rmb_clicked) {
@@ -338,6 +343,9 @@ void HandleSceneInput(void)
         } else {
             handle_free_walk_click(active_actor);
         }
+
+        /* Drop a click made while this one was being handled (during its
+         * script or in the options menu), as the original does. */
+        g_lmb_clicked = 0;
     }
-    --s_reentry_depth;
 }
