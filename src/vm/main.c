@@ -916,12 +916,16 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             ScriptCallBgMaskSetup(name);
             break;
         }
+        /* The ops that register or destroy things by id (0x2D..0x32) take
+         * the id as written. 0x27 and 0x28 are ordinary asset ids there,
+         * not "that" and "this": a script loads its prop as 0x28 and
+         * attaches it as 0x28. */
         case OP_LOAD_ASSET: {                            /* LOAD_ASSET */
             const char *name = NULL;
             if (PeLoaderContainsVA(i32_at4))
                 name = xlat_asset_name(i32_at4);
             else name = (const char *)(pc + 2);
-            ScriptCallLoadAsset(name, reg_id);
+            ScriptCallLoadAsset(name, a0);
             break;
         }
         case OP_REG_MASK_LIST: {                            /* REGISTER_MASK_E6D8 — per
@@ -932,7 +936,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * Asset must already be
  * loaded via op 0x2D. */
             uint32_t click_addr = i32_at4;
-            ScriptCallRegMaskList(reg_id, click_addr, 0);
+            ScriptCallRegMaskList(a0, click_addr, 0);
             break;
         }
         case OP_REG_VERB_MASK: {                            /* REGISTER_MASK_E700 — same
@@ -940,7 +944,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * &verb_mask_list_head (the verb-list
  * mask table). */
             uint32_t click_addr = i32_at4;
-            ScriptCallRegMaskList(reg_id, click_addr, 1);
+            ScriptCallRegMaskList(a0, click_addr, 1);
             break;
         }
         case OP_SPAWN_ENTITY: {                            /* SPAWN_ENTITY (16 bytes) */
@@ -950,7 +954,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             uint32_t click_addr = 0, script_addr = 0;
             if (len >= 3) memcpy(&click_addr,  ((const uint8_t *)pc) + 4, 4);
             if (len >= 4) memcpy(&script_addr, ((const uint8_t *)pc) + 8, 4);
-            ScriptCallSpawnEntity(reg_id, flags2, click_addr, script_addr);
+            ScriptCallSpawnEntity(a0, flags2, click_addr, script_addr);
             break;
         }
         /*/0x32:
@@ -960,9 +964,9 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * `1` arg only controls whether the kind=1 asset slot is also
  * cleared. Use the proper-named call. */
         case OP_DESTROY_ENT_A: { extern void ScriptCallDestroyEnt(uint16_t, int);
-                     ScriptCallDestroyEnt(reg_id, 1); break; }
+                     ScriptCallDestroyEnt(a0, 1); break; }
         case OP_DESTROY_ENT_B: { extern void ScriptCallDestroyEnt(uint16_t, int);
-                     ScriptCallDestroyEnt(reg_id, 0); break; }
+                     ScriptCallDestroyEnt(a0, 0); break; }
 
         /* ---- walk / actor positioning -------------------------------- */
         case OP_WALK_MODE_A: ScriptCallWalkMode(reg_id, 1); break;
