@@ -32,15 +32,16 @@
 
         <!-- The game itself: SDLActivity subclass. Landscape (the engine canvas
              is 640×480 4:3, letterboxed by SDL_RenderSetLogicalSize). The
-             configChanges list is SDL's recommended set so rotation / keyboard
-             dock don't restart the native thread. -->
+             configChanges list is the one in SDL's own android-project manifest
+             (keep them equal when the submodule moves): any change missing here
+             destroys the activity, and with it the running game. -->
         <activity
             android:name=".WackiActivity"
             android:exported="false"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleInstance"
-            android:configChanges="keyboardHidden|orientation|screenSize|keyboard|navigation|uiMode">
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
             <meta-data android:name="android.app.lib_name" android:value="main" />
         </activity>
     </application>

@@ -117,6 +117,11 @@ void PlatformSetTextInput(int on)
 
 int PlatformInit(int w, int h, const char *title)
 {
+    /* Android starts the game again in the same process, where statics keep
+     * their values: a quit latched by the previous run would end this one
+     * before its first frame. */
+    s_quit = 0;
+
     /* App identity for SDL subsystems that surface a name — audio
      * device label, screensaver-inhibit reason, and (when running as a
      * bare binary outside the .app) the macOS menu-bar title. Inside
