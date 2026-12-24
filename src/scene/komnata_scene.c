@@ -209,7 +209,12 @@ static void load_scene_walkability_fallback(const DemoScene *s)
 
 void LoadKomnataScene(uint16_t id)
 {
-    if (id == 0) return;
+    /* No such room: the player stays where he is, so nothing of this room
+     * may be freed or reset. */
+    if (!KomnataExists(g_cur_etap, id)) {
+        LOG_INFO("scene", "LoadKomnataScene(%u): no such room in etap %u", id, g_cur_etap);
+        return;
+    }
 
     /* Hold the screen on the last good frame for the whole load: LoadKomnata's
      * settling ticks (Step 3) paint the new room's entities while the shadow
