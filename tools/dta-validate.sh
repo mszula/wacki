@@ -18,7 +18,7 @@
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-EXTRACTOR="$REPO_ROOT/dta-extract"
+EXTRACTOR="$REPO_ROOT/dist/dta-extract"
 BASELINE="$REPO_ROOT/tools/dta-baseline.sha256"
 ARCHIVE="${1:-$REPO_ROOT/data/DANE_02.DTA}"
 
@@ -41,9 +41,15 @@ trap 'rm -rf "$TMP"' EXIT
 echo "[validate] extracting $ARCHIVE → $TMP"
 log="$TMP/_extract.log"
 "$EXTRACTOR" "$ARCHIVE" "$TMP" >"$log" 2>&1
+extract_rc=$?
 if grep -qE "depack|underflow|bail|runaway|skip " "$log"; then
   echo "[validate] depack reported warnings:" >&2
   grep -E "depack|underflow|bail|runaway|skip " "$log" >&2
+  exit 2
+fi
+if [[ "$extract_rc" -ne 0 ]]; then
+  echo "[validate] extractor failed (rc=$extract_rc):" >&2
+  tail -5 "$log" >&2
   exit 2
 fi
 
@@ -55,7 +61,7 @@ if [[ "$n_extracted" != "$n_baseline" ]]; then
 fi
 
 echo "[validate] checking $n_extracted file checksums against baseline"
-cd "$TMP"
+cd "$TMP" || exit 2
 rm -f _extract.log
 if shasum -a 256 -c "$BASELINE" --quiet >"$TMP/check.log" 2>&1; then
   echo "[validate] PASS — all $n_extracted files match baseline"
@@ -63,5 +69,5 @@ if shasum -a 256 -c "$BASELINE" --quiet >"$TMP/check.log" 2>&1; then
 fi
 
 echo "[validate] FAIL — checksum mismatches:" >&2
-cat "$TMP/check.log" >&2 | head -20
+head -20 "$TMP/check.log" >&2
 exit 3
