@@ -40,13 +40,27 @@ typedef struct ScriptObj {
     uint8_t       *buf;
 } ScriptObj;
 
+/* Compare `n` characters, ignoring case (ASCII only). The files and the
+ * EXE do not agree on case: the EXE's room `LewyBrz.pic` is
+ * `[komnata] lewybrz.pic` in Wacky.scr. */
+static int same_text(const uint8_t *text, const char *want, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) {
+        uint8_t a = text[i], b = (uint8_t)want[i];
+        if (a >= 'A' && a <= 'Z') a = (uint8_t)(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = (uint8_t)(b + ('a' - 'A'));
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
 /* First occurrence of `tag` in [from..to), or NULL. */
 static const uint8_t *scan_text_tag(const uint8_t *from, const uint8_t *to,
                                     const char *tag)
 {
     size_t tlen = strlen(tag);
     for (const uint8_t *p = from; (size_t)(to - p) >= tlen; ++p) {
-        if (memcmp(p, tag, tlen) == 0) return p;
+        if (same_text(p, tag, tlen)) return p;
     }
     return NULL;
 }
@@ -96,7 +110,7 @@ static int find_tag_in_script(ScriptObj *self,
          p = scan_text_tag(p, to, tag)) {
         p += tlen;
         while (p < to && isspace(*p)) ++p;
-        if ((size_t)(to - p) < plen || memcmp(p, param, plen) != 0) continue;
+        if ((size_t)(to - p) < plen || !same_text(p, param, plen)) continue;
 
         self->start = p + plen;
         const uint8_t *next = scan_text_tag(self->start, to, tag);

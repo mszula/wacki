@@ -159,6 +159,20 @@ TEST(find_room_stays_inside_its_stage)
     cleanup_fixture();
 }
 
+/* The EXE names the room LewyBrz.pic, Wacky.scr has lewybrz.pic. */
+TEST(find_room_ignores_case)
+{
+    write_fixture("[ETAP] 4\n[komnata] lewybrz.pic\nBODY\n[Komnata] x\n");
+
+    uint8_t obj[SCRIPT_OBJ_BYTES] = { 0 };
+    ASSERT_EQ(LoadScriptFile(obj, kTmpScr), 1);
+    ASSERT_EQ(FindScriptByStageAndRoom(obj, "4", "LewyBrz.pic"), 1);
+    ASSERT_TRUE(memcmp(ScriptObjGetSectionStart(obj), "\nBODY\n", 6) == 0);
+    ASSERT_EQ((int)(ScriptObjGetSectionEnd(obj) - ScriptObjGetSectionStart(obj)), 6);
+
+    cleanup_fixture();
+}
+
 TEST(find_stage_and_room_unknown_room_returns_zero)
 {
     const char *body = "[etap]1\n[komnata]A\nABC";
@@ -307,6 +321,7 @@ SUITE(vm_script_parser)
     RUN_TEST(load_from_nonexistent_path_returns_zero);
     RUN_TEST(find_stage_and_room_returns_section);
     RUN_TEST(find_room_stays_inside_its_stage);
+    RUN_TEST(find_room_ignores_case);
     RUN_TEST(find_stage_and_room_unknown_room_returns_zero);
     RUN_TEST(find_stage_and_room_unknown_stage_returns_zero);
     RUN_TEST(find_section_with_altparam_terminator);
