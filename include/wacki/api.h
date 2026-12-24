@@ -331,6 +331,8 @@ uint16_t    FindKeyInTaggedTable(const char *table, char tag, int16_t key);
 int  InitializeGameSubsystems(void);
 void RunMainGameLoop(void);
 int  RunMenuScene(int transition_mode, SceneDef *scene);
+/* Drop clicks, keys and hotkey requests nobody has consumed yet. */
+void DiscardPendingInput(void);
 void RunGameStageLoop(uint8_t flags);
 int  LoadStage(uint16_t stage);
 void ProcessGameFrameTick(void);

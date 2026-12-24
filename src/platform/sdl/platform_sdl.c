@@ -219,6 +219,16 @@ void PlatformMenuScreenshot(void)
 static void handle_keydown(const SDL_Event *ev)
 {
     SDL_Keycode sym = ev->key.keysym.sym;
+
+    /* Auto-repeat is for text editing only. Everything else here is a
+     * one-shot command: a held F12 would reopen the quit window as soon as
+     * it closes, and a held ESC would close that window and then — on the
+     * next repeat — drop the game to the title without confirmation. */
+    if (ev->key.repeat) {
+        if (sym == SDLK_BACKSPACE) PlatformPushTypedChar(ASCII_BACKSPACE);
+        return;
+    }
+
     /* Latch only real character keys in the low byte. SDL's non-character
      * keys (arrows, F-keys, keypad, …) carry SDLK_SCANCODE_MASK (1<<30);
      * masking them to 8 bits ALIASES letters — SDLK_LEFT (0x40000050) →
