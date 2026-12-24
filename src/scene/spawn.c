@@ -130,7 +130,11 @@ Entity *SpawnActorEntity(uint16_t id, AnimAsset *atlas, uint16_t init_frame,
     EOFF(e, ENT_OFF_ANCHOR_X,      uint16_t) = (uint16_t)init_x;
     EOFF(e, ENT_OFF_ANCHOR_Y,      uint16_t) = (uint16_t)init_y;
     EOFF8(e, ENT_OFF_STATE_FLAGS) |= STATE_ANIM_ACTIVE_BIT;
-    EOFF(e, ENT_OFF_FLAGS1,        uint16_t) |= EFLAG_CUT_BY_MASKS;
+    /* NOTE: the original adds EFLAG_PERSPECTIVE as well. The port scales the
+     * heroes by their scale alone; with that flag the walker would also
+     * shorten their steps in the distance. */
+    EOFF(e, ENT_OFF_FLAGS1,        uint16_t) |=
+        EFLAG_CUT_BY_MASKS | EFLAG_ALPHA_PLANE | EFLAG_LIT;
 
     preset_actor_drawn_position(e, atlas, init_x, init_y, init_frame);
 

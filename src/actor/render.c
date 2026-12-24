@@ -24,8 +24,8 @@
  * and recompute drawn position from anchor + scaled atlas hot-spot
  * so the foot stays put across scale changes.
  *
- * - Alpha-plane sprites (flags 0x100): use the dedicated alpha-plane
- * blit path with tint blending.
+ * - Lit sprites (flag 0x10) take the colour of the room's light sources
+ * before they are drawn (see "positional light" below).
  */
 
 #include "wacki.h"
@@ -45,8 +45,10 @@
 /* ---- z-sort settings ------------------------------------------------ */
 #define MAX_RENDER_ENTITIES   128
 
-/* AnimAsset.kind of .msk / .fld assets: a 1bpp shape, nothing to draw. */
+/* AnimAsset.kind: a .msk / .fld is a 1bpp shape with nothing to draw, the
+ * frames of an RLE sprite are packed. */
 #define ATLAS_KIND_SHAPE        0
+#define ATLAS_KIND_RLE          3
 
 /* ---- viewport off-screen guard (generous on every edge so mid-
  * flight off-screen sprites still render their tail). The left/top
@@ -240,24 +242,39 @@ static void cut_sprite_by_masks(Entity *const *masks, int n_masks,
     }
 }
 
-/* ---- alpha-plane positional tint (dynamic lighting) ---------------- *
+/* ---- positional light ---------------------------------------------- *
  *
- * Mirrors the original entity render: when the Grafika "video_mode"
- * option is on AND the entity carries EFLAG_LIT, blend the
- * scene's tint sources (VM op 0x41) at the entity anchor and install the
- * result as the alpha-tint; otherwise install identity. Drives the
- * "dark room + light spot" mood in the two scenes that place tint
- * sources — every other scene has an empty queue, so AlphaTintForListener
- * returns identity and nothing changes. */
-static void apply_entity_alpha_tint(Entity *e, uint16_t flags)
+ * Two rooms are dark with one bright spot: op 0x41 places light sources
+ * there, and every sprite with EFLAG_LIT is recoloured with their blend at
+ * the point where it stands. The "Grafika" option switches this off.
+ *
+ * NOTE: the original runs its heroes through the same colour tables in
+ * every room, light sources or not, and averages the pixels when it scales
+ * them. The port draws them with their exact colours and nearest-pixel
+ * scaling, so it leaves a room without light sources alone. */
+
+/* Only a sprite with pixels of its own can be recoloured: one unpacked from
+ * RLE, or one with an alpha plane. Raw frames belong to the atlas. */
+static int is_lit(const AnimAsset *atlas, uint16_t flags)
 {
-    if (GraphicsAlphaFxEnabled() && (flags & EFLAG_LIT)) {
-        int16_t ax = EOFF(e, ENT_OFF_ANCHOR_X, int16_t);
-        int16_t ay = EOFF(e, ENT_OFF_ANCHOR_Y, int16_t);
-        SetAlphaTint(AlphaTintForListener(ax, ay));
+    if (!(flags & EFLAG_LIT) || !AlphaTintSourceCount()) return 0;
+    if (atlas->kind != ATLAS_KIND_RLE && !(flags & EFLAG_ALPHA_PLANE)) return 0;
+    return GraphicsAlphaFxEnabled();
+}
+
+/* Recolour the current frame in place. The light is taken at the feet: the
+ * anchor, or the middle of the bottom edge for a sprite without one. */
+static void light_sprite(const Entity *e, uint8_t *px, int x, int y, int w, int h)
+{
+    if (EOFF(e, ENT_OFF_STATE_FLAGS, uint16_t) & ESTATE_FOOT_ANCHORED) {
+        x = EOFF(e, ENT_OFF_ANCHOR_X, int16_t);
+        y = EOFF(e, ENT_OFF_ANCHOR_Y, int16_t);
     } else {
-        SetAlphaTint(0x808080u);   /* identity */
+        x += w / 2;
+        y += h;
     }
+    SetAlphaTint(AlphaTintForListener((int16_t)x, (int16_t)y));
+    TintPixels(px, w * h);
 }
 
 /* ---- main render walk ---------------------------------------------- */
@@ -353,8 +370,10 @@ void EntityRenderAll(Entity *head)
 
         uint16_t scale = EOFF(e, ENT_OFF_SCALE_PCT, uint16_t);
 
-        /* RLE-decode kind=3 frames into per-call scratch. */
-        if (atlas->kind == 3) {
+        /* Packed frames are unpacked into a scratch buffer, and lit ones
+         * recoloured there. */
+        int lit = is_lit(atlas, flags);
+        if (atlas->kind == ATLAS_KIND_RLE || lit) {
             int need = (int)fw * (int)fh;
             static uint8_t *s_scratch    = NULL;
             static int      s_scratch_sz = 0;
@@ -364,7 +383,11 @@ void EntityRenderAll(Entity *head)
                 s_scratch_sz = s_scratch ? need : 0;
             }
             if (!s_scratch) continue;
-            DepackRleFrame(px, AnimFrameRleSrcLen(atlas, px), s_scratch, need);
+            if (atlas->kind == ATLAS_KIND_RLE)
+                DepackRleFrame(px, AnimFrameRleSrcLen(atlas, px), s_scratch, need);
+            else
+                memcpy(s_scratch, px, (size_t)need);
+            if (lit) light_sprite(e, s_scratch, dx, dy, fw, fh);
             px = s_scratch;
         }
 
@@ -405,11 +428,7 @@ void EntityRenderAll(Entity *head)
         int        is_cut = (flags & EFLAG_CUT_BY_MASKS) && !rect_is_empty(area) &&
                             save_behind_sprite(masks, n_masks, depth, area);
 
-        if (scaled && (flags & EFLAG_ALPHA_PLANE) && !(flags & EFLAG_DOUBLED)) {
-            apply_entity_alpha_tint(e, flags);
-            BlitAlphaScaledToBackbuffer(dx, dy, fw, fh,
-                                        (uint16_t)blit_w, (uint16_t)blit_h, px, 2);
-        } else if (scaled) {
+        if (scaled) {
             BlitSpriteScaledColorKeyFlip(dx, dy, fw, fh,
                                          (uint16_t)blit_w, (uint16_t)blit_h, px,
                                          (flags & EFLAG_DOUBLED) ? 1 : 0);

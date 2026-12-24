@@ -68,6 +68,8 @@ void SoundQueueEnqueue(int16_t x, int16_t y, uint32_t rgb, uint16_t radius)
     e->rgb[2] = (uint8_t)(rgb >> 16);
 }
 
+int AlphaTintSourceCount(void) { return s_tint_count; }
+
 /* ---- positional tint blend ----------------------------------------- */
 
 /* Identity tint: every channel at 0x80 (Q1.7 1.0 in the alpha blit). */

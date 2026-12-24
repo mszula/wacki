@@ -224,7 +224,7 @@ TEST_SRCS = \
 	tests/test_click_queue.c       tests/test_update_registration.c \
 	tests/test_ent_ptr_intern.c    tests/test_sampl_parser.c   \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
-	tests/test_walkbehind_masks.c                              \
+	tests/test_walkbehind_masks.c  tests/test_sprite_light.c  \
 	tests/test_engine_stubs.c
 
 TEST_ENGINE_SRCS = \

@@ -78,6 +78,7 @@ extern void run_suite_sampl_parser(int *, int *);
 extern void run_suite_komnata_load(int *, int *);
 extern void run_suite_flic_decoder(int *, int *);
 extern void run_suite_walkbehind_masks(int *, int *);
+extern void run_suite_sprite_light(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -139,6 +140,7 @@ static const struct suite kSuites[] = {
     { "komnata_load",        run_suite_komnata_load },
     { "flic_decoder",        run_suite_flic_decoder },
     { "walkbehind_masks",    run_suite_walkbehind_masks },
+    { "sprite_light",        run_suite_sprite_light },
 };
 
 int main(int argc, char **argv)
