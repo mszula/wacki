@@ -60,7 +60,10 @@ wacki_data_dir() {
 # workspace mount). Usage:
 #
 #   wacki_data_mount
-#   docker run ... "${WACKI_DATA_MOUNT[@]}" ...
+#   docker run ... ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} ...
+#
+# The ${x[@]+...} form is needed for the empty case: bash 3.2, the macOS
+# /bin/bash, calls a plain "${x[@]}" of an empty array unbound under `set -u`.
 #
 # Prints a one-line note to stderr when it adds a mount, mirroring the old
 # per-script "[tag] data/ is a symlink — mounting …" messages.

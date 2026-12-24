@@ -66,7 +66,7 @@ echo "[ps2] version: $WACKI_VERSION"
 # builds embed-pe-data, which runs on the build host, not the PS2).
 docker run --rm --platform linux/amd64 \
     -v "$(pwd):/work" -w /work \
-    "${WACKI_DATA_MOUNT[@]}" \
+    ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} \
     "$IMAGE" \
     sh -c "
         set -e

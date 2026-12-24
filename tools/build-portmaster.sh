@@ -65,7 +65,7 @@ build_one() {
         -e "ARCH=$arch" \
         -e "TRIPLET=$triplet" \
         -e "DPKG_ARCH=$dpkg_arch" \
-        "${WACKI_DATA_MOUNT[@]}" \
+        ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} \
         -v "$PWD":/src -w /src \
         debian:bullseye-slim sh -euc '
             export DEBIAN_FRONTEND=noninteractive

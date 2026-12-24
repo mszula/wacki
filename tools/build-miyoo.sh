@@ -45,7 +45,7 @@ docker run --rm --platform linux/amd64 \
     -e "WACKI_STRIP=${WACKI_STRIP:-0}" \
     -v "$(pwd):/root/workspace" \
     -w /root/workspace \
-    "${WACKI_DATA_MOUNT[@]}" \
+    ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} \
     "$IMAGE" \
     bash -c '
         set -euo pipefail
