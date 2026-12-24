@@ -36,6 +36,7 @@
 #include <string.h>
 
 extern void EntityWalkerTick(Entity *head);
+extern void UnregisterEntityForUpdate(uint16_t kind, uint16_t id);
 
 extern Entity *g_render_list_head;
 extern void    EntityListClearAll(void);
@@ -64,6 +65,7 @@ extern uint16_t g_frame_delta_ticks;
 #define PVM_STOP_RESET         0x1F
 #define PVM_STOP_KEEP_PC       0x20
 #define PVM_END                0x21
+#define PVM_SWAP_ATLAS         0x23
 #define PVM_SET_FADE           0x24
 
 /* Test entity buffer (256 bytes), bytecode buffer, atlas buffer. */
@@ -675,6 +677,44 @@ TEST(pvm_scaled_depth_is_the_drawn_bottom_edge)
     EntityListClearAll();
 }
 
+/* ---- SWAP_ATLAS: the new picture brings its own place and size ------ */
+
+TEST(pvm_swap_atlas_places_the_new_picture)
+{
+    /* The cook in Kociol swaps heads like this; the two heads have
+     * different hot-spots, and the script then waits for half a second. */
+    enum { HEAD_ID = 24 };
+    reset();
+    int p = 0;
+    p = emit_p(s_bytecode, p, PVM_SWAP_ATLAS,         2, HEAD_ID, 0, 0);
+    p = emit_p(s_bytecode, p, PVM_SET_FRAME,          2, 0, 0, 0);
+    p = emit_p(s_bytecode, p, PVM_SET_POS_FROM_FRAME, 1, 0, 0, 0);
+    p = emit_p(s_bytecode, p, PVM_STOP_TICK,          1, 0, 0, 0);
+    p = emit_p(s_bytecode, p, PVM_END,                1, 0, 0, 0);
+    (void)p;
+
+    uint16_t hot_x[4] = { 40 }, hot_y[4] = { 180 };
+    uint16_t w[4]     = { 103 }, h[4]    = { 107 };
+    AnimAsset head = s_atlas;
+    head.off_drawX  = hot_x;
+    head.off_drawY  = hot_y;
+    head.off_widths = w;
+    head.off_heights = h;
+
+    Entity *e = make_entity_with_bytecode(s_bytecode);   /* clears the lists */
+    RegisterEntityForUpdate((Entity *)&head, 1, HEAD_ID);
+    EntityWalkerTick(NULL);
+
+    ASSERT_EQ(ent_ptr_resolve(EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t)) == &head, 1);
+    ASSERT_EQ(EOFF(e, ENT_OFF_DRAWN_X, int16_t),  40);
+    ASSERT_EQ(EOFF(e, ENT_OFF_DRAWN_Y, int16_t),  180);
+    ASSERT_EQ(EOFF(e, ENT_OFF_WIDTH,   uint16_t), 103);
+    ASSERT_EQ(EOFF(e, ENT_OFF_HEIGHT,  uint16_t), 107);
+    ASSERT_EQ(EOFF(e, ENT_OFF_FOOT_Y,  int16_t),  287);
+    EntityListClearAll();
+    UnregisterEntityForUpdate(1, HEAD_ID);
+}
+
 /* ---- EntityWalkerTick: entities without atlas slot are skipped ------ */
 
 TEST(pvm_entity_without_atlas_is_skipped)
@@ -758,6 +798,7 @@ SUITE(per_entity_vm_real)
     RUN_TEST(pvm_post_exec_writes_width_height_from_atlas);
     RUN_TEST(pvm_post_exec_clamps_scale_to_0xA0);
     RUN_TEST(pvm_scaled_depth_is_the_drawn_bottom_edge);
+    RUN_TEST(pvm_swap_atlas_places_the_new_picture);
     RUN_TEST(pvm_entity_without_atlas_is_skipped);
     RUN_TEST(pvm_pc_carries_between_ticks);
 }

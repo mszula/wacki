@@ -626,6 +626,11 @@ static void ExecEntityScript(Entity *e)
                 EOFF(e, ENT_OFF_PC,         uint16_t) = 0;
                 EOFF(e, ENT_OFF_LOOP_B,     uint16_t) = 0;
                 EOFF(e, ENT_OFF_DELAY,      uint16_t) = 0;
+                /* NOTE: the original finishes the tick on the old atlas and
+                 * shows its picture for one more step. The port draws from
+                 * the atlas slot, so the new picture appears at once and
+                 * must also take its position and size from the new atlas. */
+                atlas = new_atlas;
             }
             reset_entity_walker_state(e);
             break;
