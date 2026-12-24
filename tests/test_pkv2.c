@@ -9,12 +9,11 @@
  * UNIT-level contract: header parsing + literal-mode fast path + sanity
  * checks (bad magic, undersize input).
  *
- * Why "literal mode" is enough for unit tests:
- *   The PKv2 format has two modes — literal (last byte == 0, payload
- *   is raw bytes after the 12-byte header) and compressed (LZ77 stream
- *   read backwards). Constructing a valid compressed-mode fixture by
- *   hand is impractical — that's what dta-validate.sh covers via real
- *   archive data. Literal mode catches all the header / sanity logic.
+ * The PKv2 format has two modes — literal (last byte == 0, payload is raw
+ * bytes after the 12-byte header) and compressed (LZ77 stream read
+ * backwards). Literal mode covers the header / sanity logic; compressed
+ * mode is pinned by one minimal hand-made stream plus damaged variants of
+ * it, and by dta-validate.sh over the real archive.
  *
  * Reference: src/depack.c DepackPkv2Buffer + docs/asset-format.md §2.
  */
@@ -133,6 +132,108 @@ TEST(progress_callback_fires_at_100)
     ASSERT_EQ(g_progress_last, 100);
 }
 
+/* ---- compressed mode: a hand-made stream -------------------------------- *
+ *
+ * All twelve offset and length widths are zero, so a token of three 0 bits
+ * means "two bytes from offset 1, no literals". The stream is LZ_LITERALS
+ * literal bytes for the tail of the output plus one such token, which
+ * repeats the first literal twice in front of it. The 12 header bytes sit on
+ * top of the first literals; the trailer's scratch area carries those. */
+
+#define LZ_LITERALS     16
+#define LZ_TRAILER      31      /* init_lit .. mode marker */
+#define LZ_COMP         (LZ_LITERALS + LZ_TRAILER)
+#define LZ_UNP          (LZ_LITERALS + 2)
+#define LZ_TOKEN_BITS   3
+
+/* Field offsets from the start of the fixture. */
+#define LZ_OFF_INIT_LIT LZ_LITERALS
+#define LZ_OFF_BIT_CNT  (LZ_LITERALS + 5)
+#define LZ_OFF_WIDTHS   (LZ_LITERALS + 6)
+#define LZ_OFF_SCRATCH  (LZ_LITERALS + 18)
+
+static const char kLzOutput[LZ_UNP + 1] = "aaabcdefghijklmnop";
+
+/* Exact-size heap block, so the sanitizer leg sees any stray access. */
+static uint8_t *build_lz_pkv2(uint32_t unp, uint32_t init_lit)
+{
+    uint8_t *b = (uint8_t *)calloc(1, LZ_COMP);
+    memcpy(b, kLzOutput + 2, LZ_LITERALS);
+    memcpy(b + LZ_OFF_SCRATCH, b, 12);
+    memcpy(b + LZ_OFF_INIT_LIT, &init_lit, 4);
+    b[LZ_OFF_BIT_CNT] = LZ_TOKEN_BITS;
+    b[LZ_COMP - 1]    = 1;                      /* mode marker: compressed */
+    Pkv2Header h = { PKV2_MAGIC, LZ_COMP, unp };
+    memcpy(b, &h, sizeof h);
+    return b;
+}
+
+TEST(compressed_mode_in_place_roundtrip)
+{
+    uint8_t *b = build_lz_pkv2(LZ_UNP, LZ_LITERALS);
+    ASSERT_EQ(DepackPkv2Buffer(b, b, NULL), 1);
+    ASSERT_MEMEQ(b, kLzOutput, LZ_UNP);
+    free(b);
+}
+
+/* ---- damaged streams ----------------------------------------------------- */
+
+TEST(raw_size_larger_than_stored_is_rejected)
+{
+    /* Used to memmove past the end of the source. */
+    uint8_t payload[24] = "raw, twenty four bytes ";
+    uint8_t *src = (uint8_t *)malloc(12 + 24);
+    uint8_t *dst = (uint8_t *)malloc(4096);
+    build_literal_pkv2(src, payload, 24);
+    uint32_t unp = 4096;
+    memcpy(src + 8, &unp, 4);
+    ASSERT_EQ(DepackPkv2Buffer(src, dst, NULL), 0);
+    free(src);
+    free(dst);
+}
+
+TEST(initial_run_longer_than_stream_is_rejected)
+{
+    /* unp allows the run, the stream does not hold it: used to read below
+     * the start of the buffer. */
+    uint8_t *b   = build_lz_pkv2(4096, 2048);
+    uint8_t *dst = (uint8_t *)malloc(4096);
+    ASSERT_EQ(DepackPkv2Buffer(b, dst, NULL), 0);
+    free(b);
+    free(dst);
+}
+
+TEST(negative_bit_width_is_rejected)
+{
+    uint8_t *b = build_lz_pkv2(LZ_UNP, LZ_LITERALS);
+    b[LZ_OFF_WIDTHS] = 0x80;                    /* carry nibble = -8 */
+    ASSERT_EQ(DepackPkv2Buffer(b, b, NULL), 0);
+    free(b);
+}
+
+TEST(initial_bit_count_above_eight_is_rejected)
+{
+    uint8_t *b = build_lz_pkv2(LZ_UNP, LZ_LITERALS);
+    b[LZ_OFF_BIT_CNT] = 200;
+    ASSERT_EQ(DepackPkv2Buffer(b, b, NULL), 0);
+    free(b);
+}
+
+TEST(stream_that_ends_too_early_is_rejected)
+{
+    /* The header asks for one more token than the stream holds. */
+    uint8_t *b = build_lz_pkv2(LZ_UNP + 2, LZ_LITERALS);
+    ASSERT_EQ(DepackPkv2Buffer(b, b, NULL), 0);
+    free(b);
+}
+
+TEST(stream_with_input_left_over_is_rejected)
+{
+    uint8_t *b = build_lz_pkv2(LZ_UNP, LZ_LITERALS - 2);
+    ASSERT_EQ(DepackPkv2Buffer(b, b, NULL), 0);
+    free(b);
+}
+
 /* ---- defensive: bad magic, undersized input ---------------------------- */
 
 TEST(bad_magic_does_not_write_output)
@@ -198,6 +299,13 @@ SUITE(pkv2)
     RUN_TEST(literal_mode_minimum_size);
     RUN_TEST(literal_mode_writes_full_unpacked_size);
     RUN_TEST(progress_callback_fires_at_100);
+    RUN_TEST(compressed_mode_in_place_roundtrip);
+    RUN_TEST(raw_size_larger_than_stored_is_rejected);
+    RUN_TEST(initial_run_longer_than_stream_is_rejected);
+    RUN_TEST(negative_bit_width_is_rejected);
+    RUN_TEST(initial_bit_count_above_eight_is_rejected);
+    RUN_TEST(stream_that_ends_too_early_is_rejected);
+    RUN_TEST(stream_with_input_left_over_is_rejected);
     RUN_TEST(bad_magic_does_not_write_output);
     RUN_TEST(undersize_input_does_not_write_output);
     RUN_TEST(zero_unpacked_size_does_not_write_output);

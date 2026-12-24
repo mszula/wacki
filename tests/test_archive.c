@@ -235,6 +235,18 @@ TEST(entry_with_absurd_size_is_a_failure)
     assert_entry_load_fails(blob, n);
 }
 
+TEST(entry_smaller_than_its_own_header_is_a_failure)
+{
+    /* Both sizes below 12: the buffer would not even hold the PKv2 header
+     * the decoder reads first. */
+    uint8_t payload[20] = "tiny sizes         ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    uint32_t tiny[2] = { 5, 5 };
+    memcpy(blob + 4 + 4, tiny, sizeof tiny);
+    assert_entry_load_fails(blob, n);
+}
+
 TEST(open_rejects_damaged_index)
 {
     /* SPIS magic intact, the index stream behind it is not. */
@@ -273,6 +285,7 @@ SUITE(archive)
     RUN_TEST(entry_with_damaged_magic_is_a_failure_and_not_cached);
     RUN_TEST(entry_with_stream_past_eof_is_a_failure);
     RUN_TEST(entry_with_absurd_size_is_a_failure);
+    RUN_TEST(entry_smaller_than_its_own_header_is_a_failure);
     RUN_TEST(open_rejects_damaged_index);
     RUN_TEST(open_rejects_absurd_index_offset);
 }

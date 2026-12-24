@@ -185,7 +185,7 @@ int OpenDtaArchiveFile(const char *path)
         return 0;
     }
     uint32_t cap = comp > unp ? comp : unp;
-    if (!cap || cap > SPIS_MAX_SIZE_BYTES) {
+    if (comp < sizeof(Pkv2Header) || cap > SPIS_MAX_SIZE_BYTES) {
         LOG_INFO("log", "%s: SPIS size %u/%u out of range", path, comp, unp);
         fclose_cyg(f);
         return 0;
@@ -313,7 +313,8 @@ static void *dta_read_entry(CygFile *f, int32_t off, uint32_t *out_size)
 
     uint32_t cap = hdr.compressed_size > hdr.unpacked_size
                  ? hdr.compressed_size : hdr.unpacked_size;
-    if (hdr.magic != PKV2_MAGIC || cap > DTA_ENTRY_MAX_SIZE_BYTES) return NULL;
+    if (hdr.magic != PKV2_MAGIC || hdr.compressed_size < sizeof hdr ||
+        cap > DTA_ENTRY_MAX_SIZE_BYTES) return NULL;
     void *buf = xmalloc(cap);
     if (!buf) return NULL;
 
