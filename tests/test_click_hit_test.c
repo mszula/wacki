@@ -12,7 +12,8 @@
  *   - kind=2 (mask payload) first match → IMMEDIATE return (kind=2
  *     short-circuits the search — used for walk-behind scenery overlays).
  *   - kind=1 (sprite payload) matches → accumulate; deepest foot_y wins
- *     (foot_y at owner+0x12; higher = closer to camera).
+ *     (higher = closer to camera). Sprites keep foot_y at owner+0x26,
+ *     masks at owner+0x12.
  *   - No hits → out_verb = 0x26 (neutral sentinel).
  *
  * Per-pixel test dispatch:
@@ -103,6 +104,11 @@ static Entity *make_click_kind1(int slot, Entity *owner,
     uint8_t *ob = (uint8_t *)owner;
     *(uint32_t *)(ob + 0x28) = ent_ptr_intern(atlas);
     *(uint16_t *)(ob + 0x30) = frame;
+
+    /* A sprite's foot_y lives at +0x26; +0x12 is the mask-only field and
+     * stays 0 on every sprite in the game. */
+    *(int16_t *)(ob + 0x26) = *(int16_t *)(ob + 0x12);
+    *(int16_t *)(ob + 0x12) = 0;
     return (Entity *)cb;
 }
 
@@ -464,6 +470,40 @@ TEST(click_kind2_short_circuits_even_with_deeper_kind1)
     ASSERT_EQ(out, 0xEE);                          /* kind=2 wins */
 }
 
+/* ---- sprite vs. mask: both depths land on the same scale ------------- */
+
+/* Sprite (verb 0xDD) and bbox mask (verb 0xEE) over the same pixel, sprite
+ * walked first so the mask only wins if it is closer to the camera. */
+static uint16_t hit_sprite_then_mask(int16_t sprite_foot_y, int16_t mask_foot_y)
+{
+    static uint8_t pixels[1] = { 1 };
+    static uint8_t *pixel_ptrs[1] = { pixels };
+    static AnimAsset atlas = { .frame_count = 1, .pixel_ptrs = pixel_ptrs };
+    static uint16_t verb_sprite[2] = { 1, 0xDD };
+
+    reset_clicks();
+    Entity *o1 = make_owner(0, 50, 50, 1, 1, sprite_foot_y);
+    Entity *o2 = make_owner(1, 50, 50, 1, 1, mask_foot_y);
+    Entity *c1 = make_click_kind1(0, o1, verb_sprite, 0, &atlas);
+    Entity *c2 = make_click_kind2(1, o2, /*verb=*/0xEE, 0x8004);
+    Entity *list[2] = { c2, c1 };                  /* head = sprite */
+    install_clicks(list, 2);
+
+    uint16_t out = 0;
+    ASSERT_EQ(ClickHitTest(50, 50, &out), 1);
+    return out;
+}
+
+TEST(click_sprite_in_front_of_mask_wins)
+{
+    ASSERT_EQ(hit_sprite_then_mask(/*sprite=*/200, /*mask=*/100), 0xDD);
+}
+
+TEST(click_mask_in_front_of_sprite_wins)
+{
+    ASSERT_EQ(hit_sprite_then_mask(/*sprite=*/100, /*mask=*/200), 0xEE);
+}
+
 /* ---- cached verb mirror on kind=1 hit ------------------------------- */
 
 TEST(click_kind1_caches_verb_at_descriptor_plus_12)
@@ -530,6 +570,8 @@ SUITE(click_hit_test)
     RUN_TEST(click_kind1_deeper_foot_y_wins);
     RUN_TEST(click_kind1_list_order_does_not_change_winner);
     RUN_TEST(click_kind2_short_circuits_even_with_deeper_kind1);
+    RUN_TEST(click_sprite_in_front_of_mask_wins);
+    RUN_TEST(click_mask_in_front_of_sprite_wins);
     RUN_TEST(click_kind1_caches_verb_at_descriptor_plus_12);
     RUN_TEST(click_kind1_outside_bbox_skips_pixel_test);
 }

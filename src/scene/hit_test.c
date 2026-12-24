@@ -200,6 +200,18 @@ Entity *FindEntityByVerbId(uint16_t target_verb)
     return NULL;
 }
 
+/* Depth used to rank overlapping hits: larger = closer to the camera.
+ *
+ * Sprites and masks keep it in different fields. The per-entity VM bakes
+ * a sprite's depth into its z-sort key; +0x12 stays 0 on sprites. Masks
+ * carry theirs at +0x12, where a script can also override it. */
+static int16_t hit_depth(Entity *owner, uint16_t kind)
+{
+    return (kind == CLICK_KIND_SPRITE)
+           ? EOFF(owner, ENT_OFF_FOOT_Y,       int16_t)
+           : EOFF(owner, ENT_OFF_CLICK_FOOT_Y, int16_t);
+}
+
 /* ---- ClickHitTest -------------------------------------------------- *
  *
  * The mouse → verb_id pipeline:
@@ -249,7 +261,7 @@ int ClickHitTest(int16_t mouse_x, int16_t mouse_y, uint16_t *out_verb)
 
         /* Resolve the verb and pick depth winner. */
         uint16_t verb   = resolve_hit_verb(c, kind, cur_frame);
-        int16_t  foot_y = EOFF(owner, ENT_OFF_CLICK_FOOT_Y, int16_t);
+        int16_t  foot_y = hit_depth(owner, kind);
         any_hit = 1;
 
         if (hit_verb == 0) {
