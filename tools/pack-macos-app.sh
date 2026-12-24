@@ -14,6 +14,7 @@
 #       └── Resources/
 #           ├── data/              — user drops Dane_*.dta here
 #           │   └── README.txt
+#           ├── LICENSE, THIRD-PARTY.md, licenses/
 #           └── wacki.icns         — Finder + Dock icon
 #
 # The Mach-O lives directly in MacOS/ as CFBundleExecutable. That's
@@ -62,6 +63,9 @@ chmod +x "$APP/Contents/MacOS/Wacki"
 # ---- Icon ----------------------------------------------------------------
 cp assets/icons/wacki.icns "$APP/Contents/Resources/wacki.icns"
 
+# ---- Licence texts -------------------------------------------------------
+cp -R LICENSE THIRD-PARTY.md licenses "$APP/Contents/Resources/"
+
 # ---- Info.plist ---------------------------------------------------------
 #
 # CFBundleExecutable = "Wacki"  → the launcher script above
@@ -69,7 +73,8 @@ cp assets/icons/wacki.icns "$APP/Contents/Resources/wacki.icns"
 # LSMinimumSystemVersion        → arm64 macOS started at 11.0 (Big Sur)
 # NSHighResolutionCapable       → use the @2x icons in the .icns
 # LSApplicationCategoryType     → Adventure Games — Launchpad grouping
-WACKI_VERSION="${WACKI_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+# --match: engine tags only, never the Explorer's assets-explorer-v* ones.
+WACKI_VERSION="${WACKI_VERSION:-$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)}"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"

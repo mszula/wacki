@@ -66,7 +66,7 @@ echo "[ps2] version: $WACKI_VERSION"
 # builds embed-pe-data, which runs on the build host, not the PS2).
 docker run --rm --platform linux/amd64 \
     -v "$(pwd):/work" -w /work \
-    "${WACKI_DATA_MOUNT[@]}" \
+    ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} \
     "$IMAGE" \
     sh -c "
         set -e
@@ -98,6 +98,8 @@ docker run --rm --platform linux/amd64 \
              SDL_CFG='$SDL_CFLAGS' \
              SDL_LIB='$SDL_LIBS' \
              engine
+        # Built for this container; left behind, it breaks the next host make.
+        rm -f dist/embed-pe-data
     "
 
 bin=dist/wacki-ps2.elf

@@ -8,6 +8,7 @@
 #
 #   wacki-ps2.zip
 #   ├── README.txt              how to run (real HW via uLaunchELF, or PCSX2)
+#   ├── LICENSE, THIRD-PARTY.md, licenses/
 #   └── wacki/
 #       ├── wacki-ps2.elf       the boot ELF
 #       └── data/
@@ -37,6 +38,7 @@ trap 'rm -rf "$stage"' EXIT
 game="$stage/wacki"
 mkdir -p "$game/data"
 cp "$elf" "$game/wacki-ps2.elf"
+cp -R LICENSE THIRD-PARTY.md licenses "$stage/"
 
 # ---- data drop-off note -------------------------------------------------
 cat > "$game/data/README.txt" <<'EOF'

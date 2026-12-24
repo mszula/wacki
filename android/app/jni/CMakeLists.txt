@@ -166,8 +166,9 @@ add_library(main SHARED ${WACKI_SRCS})
 target_include_directories(main PRIVATE ${WACKI_ROOT}/include)
 
 # Version string baked into the startup banner (git describe, or "android").
+# --match: engine tags only, never the Explorer's assets-explorer-v* ones.
 execute_process(
-    COMMAND git -C ${WACKI_ROOT} describe --tags --always --dirty
+    COMMAND git -C ${WACKI_ROOT} describe --tags --match "v[0-9]*" --always --dirty
     OUTPUT_VARIABLE WACKI_VERSION
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET

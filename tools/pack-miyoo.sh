@@ -9,7 +9,8 @@
 #       ├── Games/Wacki/
 #       │   ├── wacki                      cross-built engine binary
 #       │   ├── data/                      user drops Dane_*.dta here
-#       │   └── _required_files.txt        what the user must provide
+#       │   ├── _required_files.txt        what the user must provide
+#       │   └── LICENSE, THIRD-PARTY.md, licenses/
 #       ├── Imgs/Wacki.png                 launcher icon (optional)
 #       └── Shortcuts/Adventure/Wacki.notfound   menu entry → calls launch_standalone.sh
 #
@@ -59,6 +60,7 @@ mkdir -p "$games_dir/data" "$imgs_dir" "$shortcuts_dir"
 # before invoking GameExecutable, so the wrapper finds ./wacki + ./data/.
 cp "$bin" "$games_dir/wacki"
 chmod +x "$games_dir/wacki"
+cp -R LICENSE THIRD-PARTY.md licenses "$games_dir/"
 
 # ---- launch wrapper: select the mmiyoo SDL backend ----
 # The engine MUST run under SDL's mmiyoo video+audio driver; the mmiyoo

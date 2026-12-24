@@ -83,6 +83,10 @@ THIRDPARTY_SRCS = third_party/tinyfd/tinyfiledialogs.c
 
 SRCS = $(VIEWER_SRCS) $(ENGINE_SRCS) $(THIRDPARTY_SRCS)
 
+# Compiled in one call, so there are no per-object .d files: the binary depends
+# on all of our own + the engine's headers (same as the root Makefile).
+HDRS := $(shell find src ../include ../src -name '*.h' -o -name '*.inc')
+
 # Built single-shot with relaxed flags: Nuklear is a 30k-line public-domain
 # header that doesn't survive the engine's -Wextra -Wpedantic, so we drop to
 # -Wall + a few targeted suppressions. -fno-strict-aliasing matches the engine
@@ -113,7 +117,7 @@ deps:
 # fetched files (tinyfiledialogs.c + the headers) are deliberately NOT normal
 # prerequisites — listing a not-yet-fetched file there would make `make` fail
 # with "no rule to make target" before deps ever runs.
-$(DIST)/wacki-viewer$(EXE): $(VIEWER_SRCS) $(ENGINE_SRCS) $(WIN_RES) | $(DIST) deps
+$(DIST)/wacki-viewer$(EXE): $(VIEWER_SRCS) $(ENGINE_SRCS) $(HDRS) $(WIN_RES) | $(DIST) deps
 	$(CC) $(CFLAGS) $(SDL_CFG) -o $@ $(SRCS) $(WIN_RES) $(SDL_LIB) $(PLATFORM_LIBS)
 
 # Windows icon resource — only built when WIN_RES is non-empty (i.e. on Windows).
