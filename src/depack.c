@@ -179,7 +179,9 @@ static void precompute_bases(void)
 
 /* ---- main decode loop -------------------------------------------- */
 
-void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
+/* Returns 1 when the whole output was produced, 0 when the stream is
+ * damaged (dst then holds garbage). */
+int DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
 {
     uint8_t    *src = (uint8_t *)src_;
     uint8_t    *dst = (uint8_t *)dst_;
@@ -187,13 +189,13 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
 
     if (h->magic != PKV2_MAGIC) {
         LOG_TRACE("depack", "bad PKv2 magic 0x%08X", h->magic);
-        return;
+        return 0;
     }
     uint32_t comp = h->compressed_size;
     uint32_t unp  = h->unpacked_size;
     if (comp < MIN_COMP_SIZE || unp == 0) {
         LOG_TRACE("depack", "sanity: comp=%u unp=%u — bail", comp, unp);
-        return;
+        return 0;
     }
 
     uint8_t *eot = src + comp - 1;   /* last byte of compressed payload */
@@ -206,7 +208,7 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
          * overlap (ASan traps it); memmove copies forward correctly. */
         memmove(dst, src + sizeof *h, unp);
         if (progress) progress(100);
-        return;
+        return 1;
     }
 
     /* In-place callers: the encoder stashed 12 B of "scratch" at the
@@ -230,7 +232,7 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
     memcpy(&init_lit, bs_ptr, INIT_LIT_RUN_LEN_BYTES);   /* avoid misaligned load */
     if (init_lit > unp) {
         LOG_TRACE("depack", "init_lit=%u > unp=%u — bail", init_lit, unp);
-        return;
+        return 0;
     }
 
     /* The initial literal run sits just before the init_lit DWORD —
@@ -279,9 +281,9 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
          * fires it's data corruption, so bail. */
         if (mlen > (uint32_t)(out - dst)) {
             LOG_TRACE("depack", "iter %u: mlen=%u overshoots remaining %u — bail", iters, mlen, (uint32_t)(out - dst));
-            return;
+            return 0;
         }
-        if (mlen == 0) break;
+        if (mlen == 0) return 0;
         /* Back-reference source must stay inside the output buffer. The
          * copy reads DOWN from out+moff to out, so the highest byte read
          * is at out+moff-1 and must be below the buffer top (dst+unp).
@@ -290,7 +292,7 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
          * the mlen/llen write-side clamps above. Dead for valid data. */
         if (moff > (uint32_t)((dst + unp) - out)) {
             LOG_TRACE("depack", "iter %u: moff=%u reads past output top — bail", iters, moff);
-            return;
+            return 0;
         }
         uint8_t *back = out + moff;
         for (uint32_t i = 0; i < mlen; ++i) {
@@ -300,13 +302,13 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
         /* 7. Literal copy from the bit-stream pointer. */
         if (llen > (uint32_t)(out - dst)) {
             LOG_TRACE("depack", "iter %u: llen=%u overshoots remaining %u — bail", iters, llen, (uint32_t)(out - dst));
-            return;
+            return 0;
         }
         out    -= llen;
         bs_ptr -= llen;
         if (bs_ptr < bs_floor) {
             LOG_TRACE("depack", "iter %u: bs_ptr underflow — bail", iters);
-            return;
+            return 0;
         }
         /* In-place src/dst: bs_ptr and out can overlap near the end —
          * use memmove for defined behaviour. */
@@ -323,8 +325,9 @@ void DepackPkv2Buffer(void *src_, void *dst_, void (*progress)(int))
 
         if (++iters > MAX_DECODE_ITERS) {
             LOG_TRACE("depack", "runaway after %u iters — bail", iters);
-            return;
+            return 0;
         }
     }
     if (progress) progress(100);
+    return 1;
 }

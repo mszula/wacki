@@ -233,7 +233,8 @@ int  OpenDtaArchiveFile(const char *path);
 int  LoadFileFromDta(const char *name, void **out_buf, uint32_t *out_size);
 int  DtaPreload(const char *name);   /* load + pin in the RAM cache (any size) */
 void DtaClearPreloads(void);         /* free pinned entries, keep the LRU */
-void DepackPkv2Buffer(void *src, void *dst, void (*progress)(int));
+/* 1 = whole output produced, 0 = damaged stream (dst holds garbage). */
+int  DepackPkv2Buffer(void *src, void *dst, void (*progress)(int));
 
 /* ---- pe_loader.c ------------------------------------------------- *
  *

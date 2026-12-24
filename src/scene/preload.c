@@ -113,13 +113,14 @@ int PreloadCommonAssets(void)
         { "drzwi1l.wyc",  &g_cursor_atlas[4]  },  /* state 4: exit-left */
         { "drzwi1p.wyc",  &g_cursor_atlas[5]  },  /* state 5: exit-right */
     };
+    int ok = 1;
     for (size_t i = 0; i < sizeof resident / sizeof resident[0]; ++i) {
         AnimAsset *a = LoadAssetFromDtaBase(resident[i].name);
-        if (!a) return 0;
+        if (!a) { ok = 0; continue; }     /* one bad atlas must not cost the rest */
         if (resident[i].slot) *resident[i].slot = a;
     }
 
     preload_default_font();
     seed_item_entity_state();
-    return 1;
+    return ok;
 }

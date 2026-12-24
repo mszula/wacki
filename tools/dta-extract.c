@@ -36,13 +36,16 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot open %s\n", argv[1]); return 1;
     }
     printf("opened %s, %d entries\n", argv[1], s_dir_count);
+    int failed = 0;
     for (int i = 0; i < s_dir_count; ++i) {
         char nm[16]; memcpy(nm, s_dir[i].name, 12); nm[12] = 0;
         for (int j = 0; nm[j]; ++j) nm[j] = (char)tolower((unsigned char)nm[j]);
 
         void *buf = NULL; uint32_t sz = 0;
         if (!LoadFileFromDta(nm, &buf, &sz)) {
-            fprintf(stderr, "  skip %s (decompress failed)\n", nm); continue;
+            fprintf(stderr, "  skip %s (decompress failed)\n", nm);
+            ++failed;
+            continue;
         }
         char path[512];
         snprintf(path, sizeof path, "%s/%s", out, nm);
@@ -51,5 +54,6 @@ int main(int argc, char **argv)
         printf("  %s  (%u bytes)\n", nm, sz);
         xfree(buf);
     }
-    return 0;
+    if (failed) fprintf(stderr, "%d entries could not be extracted\n", failed);
+    return failed ? 1 : 0;
 }
