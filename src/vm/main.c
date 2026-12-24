@@ -277,39 +277,22 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * skipping this opcode. */
             break;
         }
-        case OP_LOOP_COUNTED: {                            /* LOOP_COUNTED
- * Ghidra case OP_LOOP_COUNTED: counter slot = number of 0x18 opcodes
- * appearing BEFORE the current pc in this script. Up to 10
- * slots. Each increment compares against arg=a0 (limit); if
- * still under, jump to op 0x16 LABEL with matching index
- * (a2 = pc[2]); if reached, reset counter and fall through.
- *
- * Original walks param_3 → local_158 counting bytes 0x18,
- * we replicate exactly by walking the bytecode forward from
- * base to pc, counting opcode==0x18 bytes (each instruction
- * is `dlt * 2` bytes wide where dlt = bytecode[1]).
- *
- * Earlier port used `(pc-base) & 15` as slot index — was
- * not Now matches. */
+        case OP_LOOP_COUNTED: {        /* [limit, label] */
+            /* Each LOOP of a script has its own pass counter; its number is
+             * how many LOOPs stand before it. Below the limit the script goes
+             * back to the label, at the limit the counter starts over. */
             int slot = 0;
-            if (base && base != pc) {
-                const uint16_t *p = base;
-                while (p && p < pc) {
-                    uint8_t op_at  = ((const uint8_t *)p)[0];
-                    uint8_t dlt_at = ((const uint8_t *)p)[1];
-                    if (op_at == 0x18) ++slot;
-                    if (dlt_at == 0) break;          /* malformed → bail */
-                    p += dlt_at;                     /* uint16_t* +=
- * dlt = byte +=
- * dlt*2 */
-                }
+            for (const uint16_t *p = base; p && p < pc; ) {
+                uint8_t op_at  = ((const uint8_t *)p)[0];
+                uint8_t len_at = ((const uint8_t *)p)[1];
+                if (op_at == OP_LOOP_COUNTED) ++slot;
+                if (len_at == 0) break;                  /* malformed */
+                p += len_at * 2;                         /* len counts dwords */
             }
-            if (slot < 10) {
+            if (slot < VM_LOOP_SLOTS) {
                 ++loop_counters[slot];
                 if (loop_counters[slot] < a0) {
-                    /* Original reads `local_158[2]` (= a2, the operand
- * at +4) as the label index to jump to. */
-                    const uint16_t *t = find_label(base, a2);
+                    const uint16_t *t = find_label(base, a1);
                     if (t) { pc = t; advanced = 1; }
                 } else {
                     loop_counters[slot] = 0;

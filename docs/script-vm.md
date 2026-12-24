@@ -63,7 +63,7 @@ Status legenda:
 | 0x15 | WAIT_ENT_IDLE     | a0:id            | tick until `entity[a0]` has no step left to walk                       | 🟡   |
 | 0x16 | LABEL             | a0:n             | target of 0x17 / 0x18                                                  | ▫    |
 | 0x17 | GOTO              | a0:label         | jump to that LABEL in the current block                                | ✅   |
-| 0x18 | LOOP              | a0:limit, a1:label | count a pass; while below `limit` → GOTO label, then reset the count | 🟡   |
+| 0x18 | LOOP              | a0:limit, a1:label | count a pass; while below `limit` → GOTO label, then reset the count | ▫    |
 | 0x19 | QUEUE_TALK        | a0:speaker, ptr:script, ptr@+8:script | for 0x09: script of the speaker while the balloon is up, and the one after it (max 6 speakers) | ✅ |
 | 0x1A | INV_ADD           | a0:item          | put an item into the inventory and show the page it landed on          | ✅   |
 | 0x1B | INV_REMOVE        | a0:item          | take an item out of the inventory                                      | ✅   |
@@ -170,7 +170,6 @@ wspólnego.
 |---|---|
 | 0x0E | Port przerywa resztę trasy bohatera (oryginał ją zostawiał, więc następny tick wracał do marszu), a ukrytego bohatera na pierwszym planie pokazuje i zamraża jego skalę |
 | 0x10-0x12, 0x15, 0x26, 0x3D | Port kończy czekanie najpóźniej po 1024-2048 klatkach, żeby skrypt nie zawisł |
-| 0x18 | Oryginał bierze numer etykiety z `a1`, port z `a2`. Skrypty gry mają w `a2` zero, więc port nie znajduje etykiety i pętla wykonuje się raz |
 | 0x21, 0x2B | Port porównuje id ze znakiem, więc id mniejsze niż 0x29 też uchodzą za przedmioty |
 | 0x2C | Port skipuje exit-reachability graph step + 3502 B scene snapshot |
 | 0x3E | Port nie ukrywa nieaktywnego bohatera |

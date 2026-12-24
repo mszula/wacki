@@ -376,8 +376,8 @@ TEST(goto_unknown_label_falls_through)
 
 TEST(loop_iterates_n_times)
 {
-    /* LABEL 1; var[0]++; LOOP slot=0 limit=3 label=1 → after 3 iterations
-     * counter resets, falls through to next op. */
+    /* LABEL 1; var[0]++; LOOP limit=3 label=1. Encoded like the shipped
+     * script at 0x0042DA90: two dwords, label right after the limit. */
     reset_vm();
     g_script_vars[0] = 0;
 
@@ -385,22 +385,39 @@ TEST(loop_iterates_n_times)
     size_t p = 0;
     p = emit(prog, p, 0x16, 2, 1, 0, 0);        /* LABEL 1 */
     p = emit_imm32(prog, p, 0x4D, 2, 0, 1);     /* var[0] += 1 */
-    /* LOOP — len=3 so we can fit a2 at the +4 word. a0=3 limit, a2=1 (label id) */
-    prog[p + 0] = (uint16_t)0x18 | (3 << 8);
-    prog[p + 1] = 3;     /* a0 = limit */
-    prog[p + 2] = 1;     /* a1 (unused but still in operand zone) */
-    prog[p + 3] = 1;     /* a2 = label id */
-    prog[p + 4] = 0;
-    prog[p + 5] = 0;
-    p += 3 * 2;
+    p = emit(prog, p, 0x18, 2, 3, 1, 0);        /* LOOP 3 passes to label 1 */
     p = emit_imm32(prog, p, 0x0D, 2, 4, 99);    /* post-loop sentinel */
     p = emit(prog, p, 0x55, 1, 0, 0, 0);
     (void)p;
 
     RunScriptInterpreter(0, 0, (uint8_t *)prog);
-    /* var[0] should = 3 (3 iterations). Post-loop sentinel should fire. */
     ASSERT_EQ(g_script_vars[0], 3);
     ASSERT_EQ(g_script_vars[4], 99);
+}
+
+/* The operands of the ADD below look like a LOOP opcode (0x18) when the
+ * script is read with the wrong instruction size. */
+TEST(nested_loops_count_separately)
+{
+    enum { LOOK_ALIKE = 0x0118 };
+    reset_vm();
+    g_script_vars[0] = 0;
+    g_script_vars[1] = 0;
+
+    uint16_t prog[48] = { 0 };
+    size_t p = 0;
+    p = emit(prog, p, 0x16, 2, 1, 0, 0);                    /* LABEL 1 */
+    p = emit_imm32(prog, p, 0x4D, 2, 1, LOOK_ALIKE);        /* var[1] += n */
+    p = emit(prog, p, 0x16, 2, 2, 0, 0);                    /* LABEL 2 */
+    p = emit_imm32(prog, p, 0x4D, 2, 0, 1);                 /* var[0] += 1 */
+    p = emit(prog, p, 0x18, 2, 4, 2, 0);                    /* inner: 4 passes */
+    p = emit(prog, p, 0x18, 2, 3, 1, 0);                    /* outer: 3 passes */
+    p = emit(prog, p, 0x55, 1, 0, 0, 0);
+    (void)p;
+
+    RunScriptInterpreter(0, 0, (uint8_t *)prog);
+    ASSERT_EQ(g_script_vars[0], 3 * 4);
+    ASSERT_EQ(g_script_vars[1], 3 * LOOK_ALIKE);
 }
 
 /* ---- skip_to_endif depth: closing ENDIF when depth>0 doesn't return -- */
@@ -506,6 +523,7 @@ SUITE(vm_control_flow)
     RUN_TEST(goto_jumps_forward_to_label);
     RUN_TEST(goto_unknown_label_falls_through);
     RUN_TEST(loop_iterates_n_times);
+    RUN_TEST(nested_loops_count_separately);
     RUN_TEST(skip_endif_at_depth_one_decreases_depth_does_not_return);
     RUN_TEST(find_label_steps_over_END_FORCE);
 }
