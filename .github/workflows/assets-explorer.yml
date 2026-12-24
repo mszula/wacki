@@ -55,7 +55,7 @@ jobs:
         shell: bash
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # ---- SDL2 (the only external build dependency) ------------------
       - name: Install SDL2 (Linux)
@@ -174,7 +174,7 @@ jobs:
           (cd staging && zip -ry "../${{ matrix.artifact }}.zip" .)
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.${{ matrix.archive_ext }}
@@ -193,7 +193,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: wacki-assets-explorer-*
@@ -208,7 +208,7 @@ jobs:
       - name: Version from tag
         run: echo "AE_VERSION=${GITHUB_REF_NAME#assets-explorer-}" >> "$GITHUB_ENV"
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           name: Wacki Assets Explorer ${{ env.AE_VERSION }}
           make_latest: 'false'
