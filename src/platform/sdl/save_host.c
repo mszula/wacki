@@ -12,6 +12,7 @@
 #include "wacki/log.h"
 #include "wacki/platform/storage.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -36,13 +37,20 @@ static int atomic_replace(const char *from, const char *to)
  * tmp+rename gives atomicity against a crash; fsync adds durability
  * against POWER LOSS — on ext4/f2fs (handhelds) the rename can otherwise
  * commit while the file's bytes are still only in the page cache, so a
- * hard power cut leaves a zero/garbage save that the loader then resets. */
+ * hard power cut leaves a zero/garbage save that the loader then resets.
+ * Returns 1 on success, 0 when the data did not reach the disk. */
 #ifdef _WIN32
 #  include <io.h>
-static void sync_file(FILE *fp) { _commit(_fileno(fp)); }
+static int sync_file(FILE *fp) { return _commit(_fileno(fp)) == 0; }
 #else
 #  include <unistd.h>
-static void sync_file(FILE *fp) { int fd = fileno(fp); if (fd >= 0) fsync(fd); }
+static int sync_file(FILE *fp)
+{
+    if (fsync(fileno(fp)) == 0) return 1;
+    /* "This filesystem cannot sync" says nothing about the data — some
+     * SD-card and network mounts answer so to every fsync. */
+    return errno == EINVAL || errno == ENOTSUP || errno == ENOSYS;
+}
 #endif
 
 int plat_save_read(void *buf, int size)
@@ -54,27 +62,42 @@ int plat_save_read(void *buf, int size)
     return (int)n;
 }
 
+/* Write `size` bytes to a new file at `path`. Returns 1 only if every byte
+ * is known to be stored: stdio keeps the tail of the image in its buffer,
+ * so on a full disk fwrite succeeds and only fflush (or, on network mounts
+ * and quotas, fclose) reports the failure. */
+static int write_file(const char *path, const void *buf, int size)
+{
+    FILE *fp = fopen(path, "wb");
+    if (!fp) return 0;
+
+    int ok = fwrite(buf, 1, (size_t)size, fp) == (size_t)size
+          && fflush(fp) == 0
+          && sync_file(fp);
+    int write_errno = errno;
+
+    if (fclose(fp) != 0) {
+        if (ok) write_errno = errno;
+        ok = 0;
+    }
+    errno = write_errno;
+    return ok;
+}
+
 int plat_save_write(const void *buf, int size)
 {
     const char *tmp_path = WACKI_SAVE_FILE ".tmp";
-    FILE *fp = fopen(tmp_path, "wb");
-    if (!fp) return 0;
 
-    size_t written = fwrite(buf, 1, (size_t)size, fp);
-    if (written != (size_t)size) {
-        fclose(fp);
+    if (!write_file(tmp_path, buf, size)) {
+        LOG_ERROR("save", "writing %s failed (%s) — keeping the previous save",
+                  tmp_path, strerror(errno));
         remove(tmp_path);
-        LOG_INFO("save", "short write (%lu/%d) — keeping previous save",
-                 (unsigned long)written, size);
         return 0;
     }
-    fflush(fp);
-    sync_file(fp);          /* durability before the rename (see sync_file) */
-    fclose(fp);
-
     if (atomic_replace(tmp_path, WACKI_SAVE_FILE) != 0) {
-        LOG_INFO("save", "rename(%s → %s) failed — keeping tmp",
-                 tmp_path, WACKI_SAVE_FILE);
+        LOG_ERROR("save", "replacing %s failed — keeping the previous save",
+                  WACKI_SAVE_FILE);
+        remove(tmp_path);
         return 0;
     }
     return 1;

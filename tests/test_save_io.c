@@ -15,6 +15,8 @@
  *   - "Pusty" name on every slot
  *   - WriteSaveFile + LoadSaveStateOrInitialize roundtrip preserves bytes
  *   - Atomic write: Wacki.sav.tmp doesn't leak on success
+ *   - Failed write (disk full, target not replaceable): reported, the old
+ *     save stays byte-identical, no Wacki.sav.tmp left behind
  *   - Existing valid file is loaded (magic check)
  *
  * Reference: src/save.c.
@@ -22,12 +24,17 @@
 
 #include "test.h"
 #include "wacki.h"
+#include "wacki/platform/storage.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>           /* chdir, getcwd */
 #include <sys/stat.h>         /* mkdir */
+#ifndef _WIN32
+#  include <signal.h>
+#  include <sys/resource.h>   /* RLIMIT_FSIZE — a disk that fills up */
+#endif
 
 /* Externs from save.c — these are not in wacki.h. */
 extern WackiSaveFile g_save;
@@ -224,6 +231,79 @@ TEST(write_produces_exactly_save_size_bytes)
     restore_test_cwd();
 }
 
+static int file_exists(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    if (fp) fclose(fp);
+    return fp != NULL;
+}
+
+/* Fill g_save with `fill` as a loadable image. */
+static void fill_save_image(uint8_t fill)
+{
+    memset(&g_save, fill, sizeof g_save);
+    g_save.magic = WACKI_SAVE_MAGIC;
+}
+
+#ifndef _WIN32
+/* Try to write a save while no file may grow past `max_bytes`, which fails
+ * just like a disk that fills up. Returns plat_save_write's result. */
+static int write_save_with_file_limit(rlim_t max_bytes)
+{
+    struct rlimit old, low;
+    getrlimit(RLIMIT_FSIZE, &old);
+    low          = old;
+    low.rlim_cur = max_bytes;
+
+    void (*old_handler)(int) = signal(SIGXFSZ, SIG_IGN);
+    setrlimit(RLIMIT_FSIZE, &low);
+    int ok = plat_save_write(&g_save, (int)sizeof g_save);
+    setrlimit(RLIMIT_FSIZE, &old);
+    signal(SIGXFSZ, old_handler);
+    return ok;
+}
+
+TEST(full_disk_fails_the_write_and_keeps_the_old_save)
+{
+    /* Out of space early, and only for the last buffered bytes: in the
+     * second case fwrite succeeds and the flush is what fails. */
+    static const rlim_t kLimits[] = { 4096, WACKI_SAVE_SIZE - 172 };
+    static WackiSaveFile on_disk;
+
+    for (size_t i = 0; i < sizeof kLimits / sizeof kLimits[0]; ++i) {
+        set_test_cwd();
+        fill_save_image(0x11);
+        ASSERT_EQ(plat_save_write(&g_save, (int)sizeof g_save), 1);
+
+        fill_save_image(0x22);
+        ASSERT_EQ(write_save_with_file_limit(kLimits[i]), 0);
+        ASSERT_FALSE(file_exists("Wacki.sav.tmp"));
+
+        fill_save_image(0x11);
+        ASSERT_EQ(plat_save_read(&on_disk, (int)sizeof on_disk),
+                  (int)sizeof on_disk);
+        ASSERT_MEMEQ(&on_disk, &g_save, sizeof on_disk);
+        restore_test_cwd();
+    }
+}
+#endif
+
+TEST(failed_replace_is_reported_and_leaves_no_tmp)
+{
+    set_test_cwd();
+    /* A directory in the save's place can be neither opened nor replaced. */
+    test_mkdir("Wacki.sav");
+
+    fill_save_image(0x33);
+    int ok = plat_save_write(&g_save, (int)sizeof g_save);
+    int tmp_left = file_exists("Wacki.sav.tmp");
+    rmdir("Wacki.sav");
+
+    ASSERT_EQ(ok, 0);
+    ASSERT_FALSE(tmp_left);
+    restore_test_cwd();
+}
+
 SUITE(save_io)
 {
     RUN_TEST(load_with_no_file_zeroes_then_sets_defaults);
@@ -232,4 +312,8 @@ SUITE(save_io)
     RUN_TEST(loading_corrupt_magic_falls_back_to_defaults);
     RUN_TEST(loading_short_file_falls_back);
     RUN_TEST(write_produces_exactly_save_size_bytes);
+#ifndef _WIN32
+    RUN_TEST(full_disk_fails_the_write_and_keeps_the_old_save);
+#endif
+    RUN_TEST(failed_replace_is_reported_and_leaves_no_tmp);
 }
