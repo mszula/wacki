@@ -74,6 +74,11 @@ void PumpEvents(void) {}
  * loop never runs under tests (and no frames are presented anyway). */
 int g_headless = 1;
 
+/* Display preferences, defined in main.c; written by src/config.c. */
+int         g_scale_factor = 0;
+int         g_fullscreen   = 0;
+const char *g_scale_mode   = "nearest";
+
 /* Settable: PlatformShouldQuit return value. Wait loops in script.c
  * (op 0x14/0x15/0x26/0x3D) check this each iteration and break if
  * non-zero. */

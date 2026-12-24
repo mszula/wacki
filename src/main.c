@@ -259,7 +259,8 @@ static void parse_cli_args(int argc, char **argv, CliArgs *out)
 
 /* Apply env-var fallbacks for the flags the CLI didn't touch. Lets CI
  * runners that can't easily change argv use WACKI_HEADLESS / WACKI_
- * START_STAGE / etc. instead. */
+ * START_STAGE / etc. instead. The display variables (WACKI_SCALE, _SCALER,
+ * _FULLSCREEN) are not here: ConfigLoad applies them over wacki.cfg. */
 static void apply_env_overrides(CliArgs *args)
 {
     const char *env;
@@ -278,24 +279,6 @@ static void apply_env_overrides(CliArgs *args)
                 n <= DEV_START_STAGE_CLAMP_MAX)
                 args->start_stage = n;
         }
-    }
-
-    if (g_scale_factor == 0)
-    {
-        env = getenv("WACKI_SCALE");
-        if (env && *env)
-            g_scale_factor = atoi(env);
-    }
-
-    env = getenv("WACKI_SCALER");
-    if (env && *env)
-        g_scale_mode = env;
-
-    if (!g_fullscreen)
-    {
-        env = getenv("WACKI_FULLSCREEN");
-        if (env && *env && *env != '0')
-            g_fullscreen = 1;
     }
 
     /* WACKI_LOG_LEVEL=trace|debug|info|warn|error — raise/lower verbosity on
@@ -403,9 +386,9 @@ int WackiMain(int argc, char **argv)
     /* SIGINT first so it covers init failures too. */
     signal(SIGINT, sigint_handler);
 
-    /* Load persisted display prefs FIRST so they form the baseline;
-     * the CLI parser + env overrides below then layer on top (an
-     * explicit --scale / --fullscreen always wins over wacki.cfg).
+    /* Load persisted display prefs and the WACKI_* display variables FIRST so
+     * they form the baseline; the CLI parser below then layers on top (an
+     * explicit --scale / --fullscreen always wins).
      * Also sets g_config_first_run when no wacki.cfg exists, which
      * PlatformInit reads to decide whether to show the one-time
      * display-mode picker. */

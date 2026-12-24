@@ -50,7 +50,7 @@ void    PlatformPushTypedChar(uint8_t c);
 int  FindDataRoot(void);
 
 /* wacki.cfg display-preference persistence (src/config.c). ConfigLoad
- * runs before CLI/env parsing so stored prefs are the baseline;
+ * runs before CLI parsing: stored prefs, then the WACKI_* display variables;
  * ConfigSave is called after the first-run picker + on F11 toggle.
  * g_config_first_run is set by ConfigLoad when no wacki.cfg exists. */
 void ConfigLoad(void);
