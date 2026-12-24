@@ -293,8 +293,13 @@ void ProcessGameFrameTick(void) { ++g_stub_process_frame_calls; }
 int paint_rawb_pic(const void *blob, uint32_t size, int as_overlay)
 { (void)blob; (void)size; (void)as_overlay; return 1; }
 
-/* is_walkable_at — game.c provides. actor.c walker checks walkability. */
-int is_walkable_at(int sx, int sy) { (void)sx; (void)sy; return 1; }
+/* is_walkable_at — game.c provides. actor.c walker checks walkability.
+ * Everything is walkable unless a test installs its own floor. */
+int (*g_stub_is_walkable)(int sx, int sy) = NULL;
+int is_walkable_at(int sx, int sy)
+{
+    return g_stub_is_walkable ? g_stub_is_walkable(sx, sy) : 1;
+}
 
 /* TriggerFrameSfx — real implementation linked from audio/sfx.c. */
 

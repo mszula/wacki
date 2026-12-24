@@ -66,9 +66,16 @@ extern void           PlayActorAnimByPath(Entity *e, const char *path,
 #define PERSP_BASELINE_Y             400
 #define ACTOR_MAX_SCALE              0xA0
 
-/* Script var index that holds the per-actor "frozen" bit. */
+/* g_script_vars[SCRIPT_VAR_ACTOR_FLAGS_BASE + actor] is the actor's flag
+ * word. Scripts set two bits in it to keep the walker's hands off the
+ * actor:
+ *   FROZEN  an entity script (an action animation) owns the actor.
+ *   HOLD    the per-stage room-exit scripts hold both actors while their
+ *           last walk drains: the leg in flight finishes, nothing new
+ *           starts. */
 #define SCRIPT_VAR_ACTOR_FLAGS_BASE  1
 #define SCRIPT_ACTOR_FROZEN_BIT      0x8000
+#define SCRIPT_ACTOR_HOLD_BIT        0x4000
 
 /* ---- direction codes (index into g_actor_walk_anim[actor][..]) ---- */
 enum {
@@ -194,11 +201,17 @@ void UpdateActorMovement(int16_t target_x, int16_t target_y)
         }
 
         EOFF(a, ENT_OFF_SCALE_PCT, int16_t) = (int16_t)actor_perspective_scale(a);
-
-        if (g_script_vars[SCRIPT_VAR_ACTOR_FLAGS_BASE + i] & SCRIPT_ACTOR_FROZEN_BIT) {
-            continue;
-        }
     }
+}
+
+/* 1 while a script forbids starting a walk (or the next leg of one) for
+ * this actor. A walk replaces the actor's entity script, so starting one
+ * now would kill the animation that is meant to clear the flag, and the
+ * actor would stay frozen for good. */
+static int actor_walk_blocked(int actor_idx)
+{
+    return (g_script_vars[SCRIPT_VAR_ACTOR_FLAGS_BASE + actor_idx] &
+            (SCRIPT_ACTOR_FROZEN_BIT | SCRIPT_ACTOR_HOLD_BIT)) != 0;
 }
 
 /* =================================================================== *
@@ -463,12 +476,16 @@ int BindActorWalkerDirect(int actor_idx, int target_x, int target_y);
  * advance to the next leg in selected_path[]. Once the index runs past
  * the last waypoint, bind the actor to the original (clicked) target
  * for the final approach.
+ *
+ * The path of a blocked actor is kept, not dropped: the actor goes on
+ * walking it once the script clears the flag.
  * =================================================================== */
 void PerActorWaypointAdvanceTick(void)
 {
     for (int i = 0; i < 2; ++i) {
         ActorWaypoints *wp = &s_wp[i];
         if (!wp->path_active || !g_actor[i]) continue;
+        if (actor_walk_blocked(i)) continue;
 
         uint32_t wdx = EOFF(g_actor[i], ENT_OFF_WALKER_DX_REM, uint32_t);
         uint32_t wdy = EOFF(g_actor[i], ENT_OFF_WALKER_DY_REM, uint32_t);
@@ -600,12 +617,16 @@ int BindActorWalkerDirect(int actor_idx, int target_x, int target_y)
  *
  * Fallback: if Phase 3 finds no path either, just bind to the
  * Phase-2 clip point (the actor walks as far as they can).
+ *
+ * Every walk starts here (floor clicks and script ops alike). Returns 0
+ * without touching the actor while a script blocks its walking.
  * =================================================================== */
 int BindActorWalker(int actor_idx, int target_x, int target_y)
 {
     if (actor_idx < 0 || actor_idx > 1) return 0;
     Entity *a = g_actor[actor_idx];
     if (!a) return 0;
+    if (actor_walk_blocked(actor_idx)) return 0;
 
     /* A normal walk ends any held action/climb scale — resume perspective. */
     g_actor_scale_frozen[actor_idx] = 0;

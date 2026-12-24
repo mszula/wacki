@@ -1,0 +1,196 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Mateusz Szuła
+ *
+ * tests/test_actor_walk.c — the production actor walker (src/actor/walker.c):
+ * binding a walk, following a waypoint path, and the script flags that
+ * forbid both.
+ *
+ * The floor is a wall at x = WALL_X with a gap below WALL_BOTTOM_Y, so a
+ * walk from one side to the other needs the waypoint graph.
+ */
+
+#include "test.h"
+#include "wacki.h"
+
+#include <stdint.h>
+#include <string.h>
+
+extern Entity     *g_actor[2];
+extern const char *g_actor_walk_anim[2][6];
+extern uint32_t    g_script_vars[0x200];
+extern int16_t     g_persp_profile[];
+extern int         g_persp_band_count;
+extern int         g_actor_scale_frozen[2];
+extern int       (*g_stub_is_walkable)(int sx, int sy);
+
+extern int  BindActorWalker(int actor_idx, int target_x, int target_y);
+extern void PerActorWaypointAdvanceTick(void);
+extern void ActorWaypointsSceneInit(int actor_idx);
+
+#define FJEJ               1
+#define ACTOR_FLAGS_VAR(i) (1 + (i))
+#define FROZEN_BIT         0x8000u
+#define HOLD_BIT           0x4000u
+
+#define WALL_X         200
+#define WALL_BOTTOM_Y  306
+#define START_X        100
+#define START_Y        250
+#define TARGET_X       300
+#define TARGET_Y       250
+
+/* Scene bands start at slot 4 (0..3 are the partner perimeter). */
+#define FIRST_SCENE_BAND  4
+#define BAND_LEFT_X       190
+#define BAND_RIGHT_X      210
+#define BAND_Y            310
+
+static Entity s_fjej;
+
+/* A walk script: one filler instruction, then op 0x15 WALK_TO with an x/y
+ * operand pair that the bind patches in place. */
+static uint16_t s_walk_script[8];
+static uint16_t s_action_script[4];
+
+static int floor_with_wall(int sx, int sy)
+{
+    return sx != WALL_X || sy > WALL_BOTTOM_Y;
+}
+
+static void setup_walk(void)
+{
+    static const uint16_t kWalk[8] = { 0x0209, 1, 0x0415, 0, 0, 0, 0x0221, 0 };
+    memcpy(s_walk_script, kWalk, sizeof kWalk);
+    s_action_script[0] = 0x0221;
+
+    memset(g_script_vars, 0, sizeof g_script_vars);
+    memset(&s_fjej, 0, sizeof s_fjej);
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_X, int16_t) = START_X;
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_Y, int16_t) = START_Y;
+    EOFF(&s_fjej, ENT_OFF_BYTECODE_SLOT, uint32_t) =
+        ent_ptr_intern(s_action_script);
+
+    g_actor[0]    = NULL;
+    g_actor[FJEJ] = &s_fjej;
+    for (int dir = 0; dir < 6; ++dir)
+        g_actor_walk_anim[FJEJ][dir] = (const char *)s_walk_script;
+
+    g_stub_is_walkable = floor_with_wall;
+    memset(g_persp_profile, 0, sizeof(int16_t) * 2 * FIRST_SCENE_BAND);
+    g_persp_profile[FIRST_SCENE_BAND * 2 + 0] = BAND_LEFT_X;
+    g_persp_profile[FIRST_SCENE_BAND * 2 + 1] = BAND_Y;
+    g_persp_profile[FIRST_SCENE_BAND * 2 + 2] = BAND_RIGHT_X;
+    g_persp_profile[FIRST_SCENE_BAND * 2 + 3] = BAND_Y;
+    g_persp_band_count = FIRST_SCENE_BAND + 2;
+    ActorWaypointsSceneInit(FJEJ);
+}
+
+static void teardown_walk(void)
+{
+    g_stub_is_walkable  = NULL;
+    g_persp_band_count  = 0;
+    g_actor[FJEJ]       = NULL;
+    g_actor_scale_frozen[FJEJ] = 0;
+    memset(g_script_vars, 0, sizeof g_script_vars);
+    for (int dir = 0; dir < 6; ++dir) g_actor_walk_anim[FJEJ][dir] = NULL;
+    ActorWaypointsSceneInit(FJEJ);
+}
+
+static void *bound_script(void)
+{
+    return ent_ptr_resolve(EOFF(&s_fjej, ENT_OFF_BYTECODE_SLOT, uint32_t));
+}
+
+static int walk_target_x(void)
+{
+    return EOFF(&s_fjej, ENT_OFF_WALKER_TGT_X, int16_t);
+}
+
+/* Put the actor on its current target, as if the leg had been walked. */
+static void finish_leg(void)
+{
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_X, int16_t) =
+        EOFF(&s_fjej, ENT_OFF_WALKER_TGT_X, int16_t);
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_Y, int16_t) =
+        EOFF(&s_fjej, ENT_OFF_WALKER_TGT_Y, int16_t);
+    EOFF(&s_fjej, ENT_OFF_WALKER_DX_REM, uint32_t) = 0;
+    EOFF(&s_fjej, ENT_OFF_WALKER_DY_REM, uint32_t) = 0;
+}
+
+TEST(walk_around_wall_follows_waypoints)
+{
+    setup_walk();
+    ASSERT_EQ(BindActorWalker(FJEJ, TARGET_X, TARGET_Y), 1);
+    ASSERT_TRUE(bound_script() == s_walk_script);
+    ASSERT_EQ(walk_target_x(), BAND_LEFT_X);
+
+    finish_leg();
+    PerActorWaypointAdvanceTick();
+    ASSERT_EQ(walk_target_x(), BAND_RIGHT_X);
+
+    finish_leg();
+    PerActorWaypointAdvanceTick();
+    ASSERT_EQ(walk_target_x(), TARGET_X);
+    teardown_walk();
+}
+
+/* The girl in the sandbox (issue 14): the entity script that amuses her is
+ * also what clears the flag, so a walk must not replace it. */
+static void check_walk_refused(uint32_t flag)
+{
+    setup_walk();
+    g_script_vars[ACTOR_FLAGS_VAR(FJEJ)] = flag;
+    g_actor_scale_frozen[FJEJ] = 1;
+
+    ASSERT_EQ(BindActorWalker(FJEJ, TARGET_X, TARGET_Y), 0);
+    ASSERT_TRUE(bound_script() == s_action_script);
+    ASSERT_EQ(EOFF(&s_fjej, ENT_OFF_WALKER_DX_REM, uint32_t), 0u);
+    ASSERT_EQ(g_actor_scale_frozen[FJEJ], 1);
+    teardown_walk();
+}
+
+TEST(frozen_actor_keeps_its_script) { check_walk_refused(FROZEN_BIT); }
+TEST(held_actor_keeps_its_script)   { check_walk_refused(HOLD_BIT); }
+
+TEST(partner_flag_does_not_block_walk)
+{
+    setup_walk();
+    g_script_vars[ACTOR_FLAGS_VAR(0)] = FROZEN_BIT | HOLD_BIT;
+    ASSERT_EQ(BindActorWalker(FJEJ, TARGET_X, TARGET_Y), 1);
+    teardown_walk();
+}
+
+/* A path that was still open when a script froze the actor must not start
+ * its next leg; it goes on once the flag is cleared. */
+static void check_path_waits(uint32_t flag)
+{
+    setup_walk();
+    BindActorWalker(FJEJ, TARGET_X, TARGET_Y);
+    finish_leg();
+    EOFF(&s_fjej, ENT_OFF_BYTECODE_SLOT, uint32_t) =
+        ent_ptr_intern(s_action_script);
+    g_script_vars[ACTOR_FLAGS_VAR(FJEJ)] = flag;
+
+    PerActorWaypointAdvanceTick();
+    PerActorWaypointAdvanceTick();
+    ASSERT_TRUE(bound_script() == s_action_script);
+
+    g_script_vars[ACTOR_FLAGS_VAR(FJEJ)] = 0;
+    PerActorWaypointAdvanceTick();
+    ASSERT_TRUE(bound_script() == s_walk_script);
+    ASSERT_EQ(walk_target_x(), BAND_RIGHT_X);
+    teardown_walk();
+}
+
+TEST(frozen_actor_path_waits) { check_path_waits(FROZEN_BIT); }
+TEST(held_actor_path_waits)   { check_path_waits(HOLD_BIT); }
+
+SUITE(actor_walk)
+{
+    RUN_TEST(walk_around_wall_follows_waypoints);
+    RUN_TEST(frozen_actor_keeps_its_script);
+    RUN_TEST(held_actor_keeps_its_script);
+    RUN_TEST(partner_flag_does_not_block_walk);
+    RUN_TEST(frozen_actor_path_waits);
+    RUN_TEST(held_actor_path_waits);
+}
