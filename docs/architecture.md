@@ -189,7 +189,7 @@ RunGameStageLoop(flags)                    jedna iteracja = jeden etap
   ├── play_demo_scene                      → pętla z §3
   │   └── kończy się, gdy ustawiony jest g_game_over_code
   │       (skrypt, ESC, F12, zamknięcie okna)
-  ├── EntityListClearAll, ResetFrameSfxState
+  ├── ReleaseRoom, ResetFrameSfxState
   └── epilog według g_game_over_code (najpierw ściemnienie):
       ├── 1 → śmierć: Dane_14.dta, menu tytułowe
       ├── 3 → outro etapu → mapa wyboru rozdziału (menu/chapter_select.c)
@@ -209,7 +209,7 @@ wczytanie save'a z menu i F9 wołają `LoadKomnataScene(id)` w miejscu:
 LoadKomnataScene(id)                       (scene/komnata_scene.c)
   ├── zresetuj walkery bohaterów, zwolnij tło i maskę chodzenia, ucisz muzykę
   ├── LoadKomnata(id)                      (scene/komnata.c)
-  │   ├── EntityListClearAll               (Ebek i Fjej zostają)
+  │   ├── ReleaseRoom                      (Ebek i Fjej zostają)
   │   ├── perspektywa, [sampl] komnaty
   │   ├── PanelPageSwap                    (pierwsze 6 slotów ekwipunku)
   │   ├── RunScriptInterpreter(enter_script)

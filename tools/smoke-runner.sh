@@ -56,9 +56,10 @@ LOG=$(mktemp -t wacki-smoke.XXXXXX)
 mode=""; [[ "$BOOT_ONLY" == 1 ]] && mode=" (boot-only)"
 echo "[smoke] $BIN --headless for ${DUR}s$mode → $LOG"
 
-# Disable ASAN leak detection (we don't aim for leak-free yet) and bound the
-# runtime so CI never hangs. timeout returns 124 when it had to kill the
-# process (expected for a headless run that reaches the main loop).
+# Disable ASAN leak detection (never checked on Linux, where SDL and the audio
+# stack may report leaks of their own) and bound the runtime so CI never
+# hangs. timeout returns 124 when it had to kill the process (expected for a
+# headless run that reaches the main loop).
 # WACKI_LOG_LEVEL=info: release builds hide INFO by default, and the stage /
 # komnata checks below read those lines.
 ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 WACKI_LOG_LEVEL=info \

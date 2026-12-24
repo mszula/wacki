@@ -104,9 +104,11 @@ stateDiagram-v2
 ```
 
 Komnata enter:
-1. `EntityListClearAll` — czyści obie listy i update table. Zostają
-   Ebek, Fjej i ich payloady; tablica slotów `ent_ptr_intern` jest
-   zakładana od nowa
+1. `ReleaseRoom` (`src/actor/release.c`) — zdejmuje wszystko z obu list
+   i z update table, zwalnia encje i assety poprzedniej komnaty. Zostają
+   Ebek, Fjej i ich payloady, z powrotem na własnych arkuszach chodzenia;
+   tablica slotów `ent_ptr_intern` jest zakładana od nowa, a tablica
+   zapamiętanych stanów (op 0x35-0x3A) pusta
 2. `RunScriptInterpreter(enter_script)` — script spawnuje propy + scenery
 3. Per-spawn: `AllocEntity` → set fields → `RegisterEntityForUpdate` →
    `LinkEntityToList`, a jeśli skrypt podał verby, to jeszcze payload
@@ -114,12 +116,19 @@ Komnata enter:
 
 `destroy id=N` (op 0x31, 0x32):
 1. `ScriptCallDestroyEnt(id, also_unreg_asset)`; op 0x31 wyrejestrowuje
-   przy tym najstarszy asset N i zatrzymuje jego dźwięki
+   przy tym najstarszy asset N i zatrzymuje jego dźwięki. Pamięć assetu
+   idzie do zwolnienia, gdy nic go już nie pokazuje (`RetireAsset`,
+   `SweepRetiredAssets`), najpóźniej przy zmianie komnaty
 2. Dla kind 2, 3 i 4, dopóki jest wpis (k, id):
    - bohaterowie i ich payloady są pomijani
      (`is_protected_actor_entry`), bo maski też miewają id 1 i 2
    - **`StopAllSfxForAsset(atlas->name)`** — żeby pętle SFX nie żyły dalej
    - `UnregisterEntityByPtr` → `UnlinkEntity` → `FreeEntity`
+
+**Wskaźnik na encję albo asset trzymany przez klatkę musi być `WeakRef`.**
+Klatka (`ProcessGameFrameTick`) może uruchomić skrypt z kolejki, a ten
+zniszczyć encję albo wczytać inną komnatę. `WeakRef.target` robi się wtedy
+NULL. Tak trzymają je dialogi i opcode'y czekające na encję.
 
 ## Render list
 

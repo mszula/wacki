@@ -354,8 +354,8 @@ $(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) $(TEST_HDRS) | $(DIST)
 # Entity layout (the packed-struct EOFF accessor handles it safely in
 # production, and tests run only on permissive hosts) — same rationale as
 # the engine's -fno-strict-aliasing. Leak detection is off to match
-# tools/smoke-runner.sh (the port isn't leak-free yet). This is the leg to
-# wire into CI; it needs neither SDL2 nor WACKI.EXE.
+# tools/smoke-runner.sh. This is the leg to wire into CI; it needs neither
+# SDL2 nor WACKI.EXE.
 TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer \
                    -fsanitize=address -fsanitize=undefined \
                    -fno-sanitize=alignment -fno-strict-aliasing \
