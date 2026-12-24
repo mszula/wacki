@@ -20,8 +20,11 @@ params:
     - { action: "Ruch kursora", input: "lewa gałka / mysz USB" }
     - { action: "Kliknięcie lewe", input: "✕" }
     - { action: "Kliknięcie prawe", input: "○ (kółko)" }
-    - { action: "Menu pauzy", input: "START" }
+    - { action: "Pytanie o wyjście do menu", input: "START" }
+    - { action: "Quick-save", input: "R1" }
+    - { action: "Quick-load", input: "L1" }
   logPath: "konsola IOP / PCSX2 (HostFS)"
+  saveNote: "Na PS2 zapis siedzi na karcie pamięci. Na inny sprzęt nie przegrasz go tak po prostu."
 ---
 
 ## Instalacja (na sprzęcie)

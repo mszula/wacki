@@ -20,7 +20,7 @@
 
 {{ define "main" }}
 {{- $repo := site.Params.repo -}}
-{{- $tag := "assets-explorer-v1.0.0" -}}
+{{- $tag := "assets-explorer-v1.0.1" -}}
 {{- $rel := printf "https://github.com/%s/releases/download/%s" $repo $tag -}}
 <main>
   <section class="section">
@@ -77,9 +77,10 @@
     <div class="wrap wrap--narrow">
       <h2 class="h2">Pobierz</h2>
       <p class="lead-center">
-        Gotowa paczka dla Twojego systemu — rozpakuj i odpal. Potrzebujesz tylko
+        Gotowa paczka dla Twojego systemu — rozpakuj i odpal. Potrzebujesz
         własnych plików <code>Dane_*.dta</code> z gry (tak jak do samego portu —
-        zobacz <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>).
+        zobacz <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>),
+        a na Linuksie także SDL2 z pakietów dystrybucji.
       </p>
       <div class="dl-row">
         <a
