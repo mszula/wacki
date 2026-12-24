@@ -4,9 +4,9 @@
  * tests/test_menu.c — RunMenuScene input handling + save/load slot picker.
  *
  * Runs the real menu loop over tiny SceneDefs without any assets. The
- * loop calls TickMenuMusic exactly once per frame, right before it polls
- * the keyboard, so the stub below doubles as the "player": each test
- * installs a hook that presses keys / raises latches on a given frame.
+ * loop polls the keyboard through HasPendingKey exactly once per frame, so
+ * that stub doubles as the "player": each test installs a hook that
+ * presses keys / raises latches on a given frame.
  *
  * Not covered here (needs SDL events): the key-repeat filter in
  * platform_sdl.c::handle_keydown.
@@ -44,19 +44,21 @@ void paint_anim_button_at(AnimAsset *atlas, uint16_t frame,
                           int16_t dx, int16_t dy, int opaque)
 { (void)atlas; (void)frame; (void)dx; (void)dy; (void)opaque; }
 
-int      HasPendingKey(void) { return (g_key_state & 0xFF) != 0; }
+/* The scripted player: called once per menu frame with the frame number. */
+static void (*s_player)(int frame);
+static int    s_frame;
+
+int HasPendingKey(void)
+{
+    if (s_player) s_player(++s_frame);
+    return (g_key_state & 0xFF) != 0;
+}
 uint16_t WaitForKey(void)
 {
     uint16_t k = g_key_state & 0xFF;
     g_key_state &= 0xFF00;
     return k;
 }
-
-/* The scripted player: called once per menu frame with the frame number. */
-static void (*s_player)(int frame);
-static int    s_frame;
-
-void TickMenuMusic(void) { if (s_player) s_player(++s_frame); }
 
 /* ---- helpers -------------------------------------------------------- */
 
