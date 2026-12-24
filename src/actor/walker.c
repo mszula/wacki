@@ -510,6 +510,16 @@ void PerActorWaypointAdvanceTick(void)
     }
 }
 
+/* Forget the legs an actor still has to walk. For a script that stops him:
+ * otherwise the next tick starts the next leg and replaces the animation
+ * the script has just given him. */
+void DropActorWalkPath(const Entity *actor)
+{
+    for (int i = 0; i < 2; ++i) {
+        if (actor && g_actor[i] == actor) s_wp[i].path_active = 0;
+    }
+}
+
 /* =================================================================== *
  * Direction selector for a vector (dx, dy).
  *

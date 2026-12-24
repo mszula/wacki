@@ -11,6 +11,7 @@
 
 #include "test.h"
 #include "wacki.h"
+#include "test_engine_stubs.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -23,6 +24,7 @@ extern int         g_persp_band_count;
 extern int         g_actor_scale_frozen[2];
 extern int       (*g_stub_is_walkable)(int sx, int sy);
 
+extern int  RunScriptInterpreter(uint16_t this_id, uint16_t that_id, uint8_t *bytecode);
 extern int  BindActorWalker(int actor_idx, int target_x, int target_y);
 extern void PerActorWaypointAdvanceTick(void);
 extern void ActorWaypointsSceneInit(int actor_idx);
@@ -186,6 +188,32 @@ static void check_path_waits(uint32_t flag)
 TEST(frozen_actor_path_waits) { check_path_waits(FROZEN_BIT); }
 TEST(held_actor_path_waits)   { check_path_waits(HOLD_BIT); }
 
+/* ---- a script that takes the actor over ends his walk ------------------- */
+
+static void check_op_drops_path(uint8_t op, uint8_t len)
+{
+    setup_walk();
+    BindActorWalker(FJEJ, TARGET_X, TARGET_Y);
+    finish_leg();
+
+    /* Operands: actor id 2, no script; then END. */
+    uint16_t prog[8] = { 0 };
+    prog[0] = (uint16_t)(op | (len << 8));
+    prog[1] = 2;
+    prog[len * 2] = 0x55 | (1u << 8);
+    test_inject_entity_for_verb(&s_fjej, 2);
+    RunScriptInterpreter(0, 0, (uint8_t *)prog);
+    EntityListClearAll();
+
+    PerActorWaypointAdvanceTick();
+    int walks_on = bound_script() == s_walk_script && walk_target_x() == BAND_RIGHT_X;
+    teardown_walk();
+    ASSERT_FALSE(walks_on);
+}
+
+TEST(new_script_ends_waypoint_walk)   { check_op_drops_path(0x0E, 2); }
+TEST(actor_reset_ends_waypoint_walk)  { check_op_drops_path(0x33, 1); }
+
 /* An actor waiting left of the screen walks in; a click up there is cut
  * back to the last spot he can stand on. Both lines cross negative
  * coordinates. */
@@ -269,6 +297,8 @@ SUITE(actor_walk)
     RUN_TEST(partner_flag_does_not_block_walk);
     RUN_TEST(frozen_actor_path_waits);
     RUN_TEST(held_actor_path_waits);
+    RUN_TEST(new_script_ends_waypoint_walk);
+    RUN_TEST(actor_reset_ends_waypoint_walk);
     RUN_TEST(walk_through_negative_coordinates);
     RUN_TEST(scale_follows_height);
     RUN_TEST(partner_scale_follows_room_ramp);

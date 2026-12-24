@@ -244,6 +244,7 @@ void test_inject_entity_for_verb(Entity *e, uint16_t verb_id)
      *
      * Set up a click descriptor (kind=1) whose owner = `e` and verb
      * table contains the requested `verb_id`. */
+    EntityListClearAll();       /* first: it renumbers the pointer slots */
     memset(s_click_desc_buf, 0, sizeof s_click_desc_buf);
     *(uint16_t *)(s_click_desc_buf + 0x08) = 1;                /* click_kind = 1 */
     *(uint32_t *)(s_click_desc_buf + 0x0A) = ent_ptr_intern(e);/* owner slot */
@@ -258,8 +259,7 @@ void test_inject_entity_for_verb(Entity *e, uint16_t verb_id)
      * (frame >= count → vt[count]=vt[1]; frame < count → vt[idx+1]=vt[1]).
      * Tests that need a specific frame set it themselves. */
 
-    Entity *list[1] = { (Entity *)s_click_desc_buf };
-    test_set_click_list(list, 1);
+    LinkEntityToList(&g_click_list_head, (Entity *)s_click_desc_buf, 0);
 }
 
 /* FindUpdateRegistration / Except — production actor.c provides. */

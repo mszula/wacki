@@ -71,6 +71,7 @@ extern void  PaletteFadeStep(int delta);
 extern void  PrintTextOnScreen(uint16_t hx, uint16_t hy, const char *text);
 extern uint32_t g_frame_delta_ms;           /* real wall-clock ms */
 extern uint16_t g_frame_delta_ticks;        /* 10 ms ticks */
+extern void     DropActorWalkPath(const Entity *actor);
 
 /* Stub-side script bridges (defined in stubs.c if missing). They take the
  * raw operand words and the active register id, and may pc-advance the
@@ -500,6 +501,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
                 *(uint16_t *)(eb + 0x32) = 0;
                 *(uint32_t *)(eb + 0x50) = 0;
                 *(uint32_t *)(eb + 0x4C) = 0;
+                DropActorWalkPath(e);
                 /* Bytecode reset — read from PE stage descriptor. */
                 if (g_stage_va) {
                     extern const void *PeLoaderRead(uint32_t va);
@@ -663,6 +665,11 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
                 *(uint16_t *)(eb + 0x32) = 0;
                 *(uint32_t *)(eb + 0x50) = 0;
                 *(uint32_t *)(eb + 0x4C) = 0;
+                /* NOTE: the original keeps the rest of a waypoint walk
+                 * here. The next tick then put the actor back into a walk,
+                 * so a remark made on the way played no animation, and the
+                 * script could wait for its last frame for good. */
+                DropActorWalkPath(e);
                 /* Bind new script + reset frame. */
                 const void *new_bc = xlat_binary_ptr(i32_at4);
                 extern uint32_t ent_ptr_intern(void *p);
