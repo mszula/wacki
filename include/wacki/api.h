@@ -337,6 +337,8 @@ int  RunMenuScene(int transition_mode, SceneDef *scene);
 void DiscardPendingInput(void);
 void RunGameStageLoop(uint8_t flags);
 int  LoadStage(uint16_t stage);
+/* Create the current stage's actors that do not exist yet. */
+void SpawnMissingActors(void);
 void ProcessGameFrameTick(void);
 void DispatchClickEvent(uint16_t obj_id, uint16_t verb_id);
 int  HasPendingKey(void);

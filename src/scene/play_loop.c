@@ -148,9 +148,15 @@ static void resolve_actor_atlases(AnimAsset *out[2])
 /* Spawn Ebek (id=1) + Fjej (id=2) as entity-backed actors so the
  * original scripts can position them via op 0x28 SET_ENTITY_XY. Actor
  * entities PERSIST across scene transitions (preserved by EntityList
- * ClearAll); we only spawn on the FIRST scene. */
-static void spawn_persistent_actors_if_needed(AnimAsset *atlases[2])
+ * ClearAll), so this only creates the ones that do not exist yet: both on
+ * the first stage, and both again on the way out of stage 5, which has no
+ * actors. LoadStage calls it because a save can be loaded without leaving
+ * play_demo_scene. */
+void SpawnMissingActors(void)
 {
+    AnimAsset *atlases[2];
+    resolve_actor_atlases(atlases);
+
     if (!g_actor[0] && atlases[0]) {
         g_actor[0] = SpawnActorEntity(ACTOR_VERB_EBEK, atlases[0],
                                       ACTOR_INIT_FRAME,
@@ -312,11 +318,9 @@ const char *play_demo_scene(const DemoScene *scene)
     LoadKomnataScene(g_cur_komnata);
 
     prepare_panel_asset();
-    AnimAsset *atlases[2];
-    resolve_actor_atlases(atlases);
-    LOG_TRACE("scene", "initial entry: panel=%d ebek=%d fjej=%d", g_panel_asset ? g_panel_asset->frame_count : 0, atlases[0]    ? atlases[0]   ->frame_count : 0, atlases[1]    ? atlases[1]   ->frame_count : 0);
+    SpawnMissingActors();
+    LOG_TRACE("scene", "initial entry: panel=%d ebek=%d fjej=%d", g_panel_asset ? g_panel_asset->frame_count : 0, g_actor[0] != NULL, g_actor[1] != NULL);
 
-    spawn_persistent_actors_if_needed(atlases);
     run_actor_entry_chain();
     publish_scene_walk_bounds(scene);
 
