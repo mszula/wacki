@@ -162,6 +162,14 @@ DEBUG_CFLAGS = -O0 -g -fno-omit-frame-pointer \
                -std=gnu99 -I include
 DEBUG_LDFLAGS = -fsanitize=address -fsanitize=undefined
 
+# ---- header prerequisites --------------------------------------------------
+# Every binary here is one compiler call over all of its sources: no objects,
+# so no per-object .d files to include. Each binary depends on all headers
+# instead; a header edit recompiles everything, as a .c edit already does.
+# .inc = data tables #included by the PS2 backend.
+ENGINE_HDRS := $(shell find include src -name '*.h' -o -name '*.inc')
+TEST_HDRS   := $(ENGINE_HDRS) $(shell find tests -name '*.h' -o -name '*.inc')
+
 # ---- embedded WACKI.EXE data sections --------------------------------------
 # tools/embed-pe-data reads WACKI.EXE and emits a generated C source with the
 # .rdata + .data raw bytes as a const slice table + blob. The PE-loader resolves
@@ -267,7 +275,7 @@ TEST_CFLAGS = -O2 -Wall -Wextra -Wpedantic \
 all: engine tools
 
 engine: $(DIST)/$(BIN_NAME)$(EXE)
-$(DIST)/$(BIN_NAME)$(EXE): $(ENGINE_SRCS) $(WACKI_RES) | $(DIST)
+$(DIST)/$(BIN_NAME)$(EXE): $(ENGINE_SRCS) $(ENGINE_HDRS) $(WACKI_RES) | $(DIST)
 	$(CC) $(CFLAGS) $(CFLAGS_SIZE) $(SDL_CFG) -o $@ $(ENGINE_SRCS) $(WACKI_RES) $(SDL_LIB) $(LDFLAGS_STATIC) $(LDFLAGS_SIZE) $(MACOS_FRAMEWORKS)
 
 ifeq ($(OS),Windows_NT)
@@ -291,15 +299,15 @@ ps2-iso:
 	./tools/build-ps2-iso.sh
 
 debug: $(DIST)/wacki-debug$(EXE)
-$(DIST)/wacki-debug$(EXE): $(ENGINE_SRCS) | $(DIST)
+$(DIST)/wacki-debug$(EXE): $(ENGINE_SRCS) $(ENGINE_HDRS) | $(DIST)
 	$(CC) $(DEBUG_CFLAGS) $(SDL_CFG) -o $@ $(ENGINE_SRCS) $(SDL_LIB_DYN) $(DEBUG_LDFLAGS) $(MACOS_FRAMEWORKS)
 
 tools: $(DIST)/dta-extract$(EXE) $(DIST)/pkv2-depack$(EXE)
 
-$(DIST)/dta-extract$(EXE): $(TOOL_SRCS_EXTRACT) | $(DIST)
+$(DIST)/dta-extract$(EXE): $(TOOL_SRCS_EXTRACT) $(ENGINE_HDRS) | $(DIST)
 	$(CC) $(CFLAGS) -o $@ $(TOOL_SRCS_EXTRACT)
 
-$(DIST)/pkv2-depack$(EXE): $(TOOL_SRCS_PKV2) | $(DIST)
+$(DIST)/pkv2-depack$(EXE): $(TOOL_SRCS_PKV2) $(ENGINE_HDRS) | $(DIST)
 	$(CC) $(CFLAGS) -o $@ $(TOOL_SRCS_PKV2)
 
 # ---- asset explorer (wacki-viewer) -----------------------------------------
@@ -322,7 +330,7 @@ run: $(DIST)/$(BIN_NAME)$(EXE)
 test: $(DIST)/run-tests$(EXE)
 	$(DIST)/run-tests$(EXE)
 
-$(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) | $(DIST)
+$(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) $(TEST_HDRS) | $(DIST)
 	$(CC) $(TEST_CFLAGS) -o $@ $(TEST_SRCS) $(TEST_ENGINE_SRCS)
 
 # Sanitizer test leg — same sources as `test`, built with ASan + UBSan so
@@ -344,7 +352,7 @@ TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer \
 test-asan: $(DIST)/run-tests-asan$(EXE)
 	ASAN_OPTIONS=detect_leaks=0 $(DIST)/run-tests-asan$(EXE)
 
-$(DIST)/run-tests-asan$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) | $(DIST)
+$(DIST)/run-tests-asan$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) $(TEST_HDRS) | $(DIST)
 	$(CC) $(TEST_ASAN_CFLAGS) -o $@ $(TEST_SRCS) $(TEST_ENGINE_SRCS)
 
 # `clean` blows away the whole $(DIST) tree (every built artefact lives there),
