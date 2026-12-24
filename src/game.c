@@ -635,7 +635,6 @@ void RunGameStageLoop(uint8_t flags)
      * number; we loop to run it. The Monter finale (pick 5) runs once and
      * then drops back to the title menu, never re-showing the map — same
      * as the dev start-stage flow. */
-    int stop_after_this = 0;
     for (;;) {
         g_game_over_code = GAME_OVER_NONE;
 
@@ -651,13 +650,17 @@ void RunGameStageLoop(uint8_t flags)
 
         run_initial_komnata_scene(cur_komnata);
 
+        /* Ask which stage was being played now, not which one was entered:
+         * F9 or the load menu can leave the finale for an earlier stage
+         * without coming back through here. */
+        int finale_ended = (g_cur_etap == DEV_PICK_FINALE);
+
         int next_stage = g_game_over_code ? run_game_over_epilogue() : 0;
-        if (stop_after_this || next_stage < 1) break;
+        if (finale_ended || next_stage < 1) break;
 
         /* Stages reached through the chapter-select map restore from the
          * loaded StageDef — save-load semantics, never a full reset. */
         flags = STAGE_LOAD_FLAG_SAVE_LOAD;
-        stop_after_this = (next_stage == DEV_PICK_FINALE);
     }
 }
 
