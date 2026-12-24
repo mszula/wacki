@@ -1,45 +1,41 @@
 # Cutscenes — AAFLC w kontenerze AVI
 
-Wacki używa krótkich filmików (intro, śmierć, animacje końca etapu)
+Wacki używa krótkich filmików (intro, śmierć, przejścia między etapami)
 zapisanych jako **AAFLC** (Autodesk Animator FLIC) opakowane w
 **RIFF AVI**. Oryginał polegał na Win 9x'owym MCI AVIVideo +
 `VIDEO.DRV` (FLCCODEC NE DLL) — port wykonuje własny portable
 dekoder w C, walking po kontenerze AVI ręcznie.
 
-Dwa pliki implementacji:
+Pliki implementacji:
 
 | Plik | Co robi |
 |---|---|
-| `src/flic.c` | AVI container walker (RIFF parsing) + SDL audio device dla cutscene'owego audio |
-| `src/flic/decoder.c` | Dekoder pojedynczych FLIC frame chunk'ów (BRUN, DELTA_FLC, BLACK, COPY, COLOR_256) |
+| `src/audio/cutscene.c` | `PlaySceneCutsceneAvi(name)`: szuka pliku w cwd, `g_data_root` i `./data` |
+| `src/flic.c` | `PlayFlicAviFile`: przejście po kontenerze AVI, kolejkowanie audio, pacing, skip |
+| `src/flic/decoder.c` | Dekoder pojedynczych klatek FLIC (palety, BRUN, DELTA_FLC, BLACK, COPY) |
 
-Cutscene'y w `Dane_NN.dta` (np. `Dane_10.dta` = intro, `Dane_14.dta` =
-animacja śmierci, `Dane_30.dta`/`Dane_40.dta`/… = stage intros).
+Filmy to osobne pliki `Dane_NN.dta` (→ [tabela na końcu](#skąd-cutsceney)).
+Jest ich 16, razem ~260 MB.
 
 ## Wysokopoziomowy pipeline
 
 ```mermaid
 flowchart TB
-    A[PlayFlicAviFile path] --> B[avi_open<br/>load + validate RIFF]
-    B --> C[parse hdrl LIST<br/>avih + strl chunks]
-    C --> D{has audio stream?}
-    D -- tak --> E[plat_avi_audio_begin<br/>open SDL audio device]
-    D -- nie --> F[skip audio path]
-    E --> G[main loop:<br/>avi_next_video]
-    F --> G
-    G --> H[flic_decode_frame<br/>chunk dispatch]
-    H --> I[FlushFrameToPrimary]
-    I --> J[PlatformPumpEvents]
-    J --> K{user input?<br/>LMB/RMB/key}
-    K -- tak --> L[Skip:<br/>SDL_ClearQueuedAudio<br/>break loop]
-    K -- nie --> M{audio chunk<br/>passed?}
-    M -- tak --> N[SDL_QueueAudio]
-    M -- nie --> O[SDL_Delay<br/>frame_us pacing]
-    N --> O
+    A[PlayFlicAviFile path] --> B[avi_open_stream<br/>64 KB nagłówka do RAM]
+    B --> C[avi_parse_header<br/>avih + strl, początek movi]
+    C --> D{ma audio?}
+    D -- tak --> E[plat_avi_audio_begin]
+    D -- nie --> F[skocz do pierwszego chunk'a movi]
+    E --> F
+    F --> G[stream_pump_one, aż audio ma 750 ms zapasu<br/>i jest klatka w ringu]
+    G --> H{klatka w ringu?}
+    H -- nie, koniec pliku --> P
+    H -- tak --> I[flic_decode_frame<br/>FlushFrameToPrimary<br/>PlatformPumpEvents]
+    I --> K{klik / klawisz / quit?}
+    K -- tak --> L[plat_avi_audio_flush]
+    K -- nie --> O[poczekaj do końca frame_us]
     O --> G
-    L --> P[plat_avi_audio_end<br/>close SDL audio device]
-    G -. end of stream .-> P
-    P --> Q[avi_close + free buffer]
+    L --> P[avi_close<br/>plat_avi_audio_end]
 ```
 
 ## AVI container — przejście przez chunk'i
@@ -65,34 +61,46 @@ RIFF [size] "AVI "
     …
 ```
 
-Walker w `avi_next_video`:
-1. Czytaj `[tag][size]` pod aktualnym cursor'em
-2. Jeśli `tag == "00dc"` → return body i offset = video frame
-3. Jeśli `tag == "01wb"` → queue audio body do SDL device, advance cursor
-4. Inne tag'i → skip (`riff_chunk_advance` zapewnia word-alignment)
-5. Repeat aż dojdziemy do końca `movi`
+Plik jest **streamowany**, nie ładowany w całości (`Dane_11.dta` ma ponad
+110 MB, a odtwarzanie idzie tylko do przodu). W RAM-ie naraz są:
 
-Cały AVI jest ładowany do RAM-u przed odtwarzaniem (`avi_slurp_file`) —
-shipped filmy są małe (~kilka MB) i sekwencyjne czytanie z DTA wymaga
-pełnego depack'a najpierw.
+- 64 KB prefiksu z nagłówkami (zwalniane po parsowaniu),
+- jeden bufor na bieżący chunk audio,
+- ring do 32 klatek, które czekają na wyświetlenie.
+
+`stream_pump_one` czyta jeden chunk `movi`:
+1. `00dc` → klatka do ringu
+2. `01wb` → `plat_avi_audio_push`
+3. inny tag → pomiń
+4. koniec `movi`, ucięty odczyt albo rozmiar wychodzący poza `movi` →
+   koniec filmu
+
+Przejście do następnego chunk'a (`riff_next_chunk`) liczy się w 64 bitach i
+pilnuje word-alignment. Uszkodzony rozmiar bliski 4 GB nie zawinie się więc
+na ten sam chunk i pętla zawsze się kończy.
 
 ## FLIC frame chunks — co dekoder potrafi
 
-Każdy `00dc` body to FLIC frame header (`[u32 size][u16 magic=0xFAFA]
-[u16 chunk_count][u8 reserved[8]]`), potem `chunk_count` chunk'ów. Pięć
-typów rzeczywiście używanych przez Wacki AVI:
+Każdy `00dc` body to FLIC frame header (`[u32 size][u16 magic=0xF1FA]
+[u16 chunk_count][u8 reserved[8]]`), potem `chunk_count` chunk'ów o
+nagłówku `[u32 size][u16 type]`:
 
-| ID | Nazwa | Co robi |
-|---:|---|---|
-| 4 | `COLOR_256` | Aktualizacja palety RGB888, packet-encoded (advance index cursor + N triplets) |
-| 7 | `DELTA_FLC` | Line-skip + RLE delta vs poprzednia klatka — najczęstszy chunk |
-| 13 | `BLACK` | Wypełnia shadow buffer kolorem 0 |
-| 15 | `BRUN` | Full-frame run-length-encoded image (klucz/pierwsza klatka) |
-| 16 | `COPY` | Uncompressed 8bpp full frame (640×480 = 307200 bajtów) |
+| ID | Nazwa | Co robi | Klatki we wszystkich 16 filmach |
+|---:|---|---|---:|
+| 4 | `COLOR_256` | Aktualizacja palety RGB888, packet-encoded | 16 (pierwsza klatka) |
+| 7 | `DELTA_FLC` | Line-skip + RLE delta vs poprzednia klatka | 13800 |
+| 11 | `COLOR_64` | Jak `COLOR_256`, ale składowe 6-bit (VGA) | 0 |
+| 13 | `BLACK` | Wypełnia shadow buffer kolorem 0 | 0 |
+| 15 | `BRUN` | Full-frame run-length-encoded image | 16 (pierwsza klatka) |
+| 16 | `COPY` | Uncompressed 8bpp full frame | 0 |
+| 18 | `PSTAMP` | Miniaturka, ignorowana | 16 (pierwsza klatka) |
 
-Pozostałe typy (np. `COLOR_64`, `PSTAMP`, `FLI_LC`, `SS2`) nie pojawiają
-się w shipped AVI'ach Wackich — dekoder ignoruje, loguje przez
-`LOG_TRACE` na wszelki wypadek.
+Klatek jest razem 19509. Te bez żadnego chunk'a po prostu powtarzają
+poprzedni obraz. Nieznany typ jest pomijany.
+
+Rozmiary w pliku są niezaufane: klatka większa niż 640×480 jest odrzucana
+przed dekodowaniem, długość chunk'a jest przycinana do tego, co zostało w
+buforze, a każdy odczyt i zapis w dekoderach ma granicę.
 
 ### COLOR_256
 
@@ -104,216 +112,163 @@ foreach packet:
   [u8 r, u8 g, u8 b] × copy_count
 ```
 
-Każdy packet aktualizuje fragment palety. Wpisuje do `g_palette_rgb`
-i nieoblicza LUT'a — `InstallPalette` zostanie wywołany po zakończeniu
-cutscene'u.
+Każdy packet aktualizuje fragment palety, wprost w `g_palette_rgb`. LUT'u
+RGB12 nie przelicza: to robi dopiero `InstallPalette`, gdy gra ładuje
+paletę następnego ekranu.
 
 ### BRUN (Byte Run Length)
 
 Pełna klatka 640×480, line-by-line:
 ```
 foreach line (h):
-  [u8 packet_count]  — ignorowane, kompensujemy out-of-spec encodings
+  [u8 packet_count]  — ignorowane
   pętla packet'ów aż wypełni szerokość:
-    [u8 count]
-    jeśli count > 0:   [u8 value]; emit count × value
+    [s8 count]
+    jeśli count >= 0:  [u8 value]; emit count × value
     jeśli count < 0:   emit -count surowych bajtów
-    (count == 0 → no-op)
 ```
 
-Pierwsza klatka filmu zawsze BRUN (klucz). Kolejne typowo DELTA_FLC.
+Pierwsza klatka filmu to zawsze BRUN (klucz), kolejne to DELTA_FLC.
 
 ### DELTA_FLC
 
-Najbardziej skomplikowany — koduje *różnicę* względem poprzedniej
-klatki, ze skip-bytes dla line skipping:
+Koduje *różnicę* względem poprzedniej klatki:
 
 ```
-[u16 affected_line_count]
-foreach affected line:
-  [u16 opcode]:
-    if opcode & 0xC000 == 0x8000:  packet zawiera SKIP n_skipped_lines
-    if opcode & 0xC000 == 0xC000:  -opcode = ostatni pixel last_byte
-    if opcode & 0xC000 == 0x4000:  treated as packet_count (signed)
-    if opcode & 0xC000 == 0:        packet_count standardowe
+[u16 line_count]                      — linie, które coś zmieniają
+dopóki line_count > 0:
+  [u16 opcode], dwa najstarsze bity:
+    11 (0xC000):  przeskocz -(s16)opcode linii w dół; nie liczy się jako linia
+    10 (0x8000):  ostatni pixel linii = opcode & 0xFF; linia gotowa
+    inaczej:      opcode = liczba packet'ów w tej linii
   foreach packet:
-    [u8 skip]    — advance po pikselach w bieżącej linii
+    [u8 skip]    — o tyle pikseli w prawo
     [s8 count]:
-      jeśli count > 0:  [u8 a, u8 b] × count   (2-byte runs)
-      jeśli count < 0:  [u8 a, u8 b]; emit -count × (a, b)
+      jeśli count >= 0:  [u8 a, u8 b] × count   (surowe pary)
+      jeśli count < 0:   [u8 a, u8 b]; emit -count × (a, b)
 ```
 
-Detail jest **zły** ale dekoder przeszedł wszystkie shipped AVI'e
-testowo (intro Dane_10, śmierć Dane_14, stage intros). Implementacja
-w `src/flic/decoder.c::flic_delta_flc`.
+NOTE: w specyfikacji FLC po opcode `10` idzie jeszcze licznik packet'ów tej
+samej linii (to dodatek dla nieparzystych szerokości), a port kończy na nim
+linię. Żaden z 16 filmów tego opcode'u nie używa.
+
+Implementacja: `flic_delta_flc` w `src/flic/decoder.c`.
 
 ### BLACK / COPY
 
-Trywialne: `memset(g_back_shadow, 0, w*h)` / `memcpy(g_back_shadow,
-body, w*h)`. COPY jest niezwykle rzadkie (klatka niezmieszalna do
-DELTA — np. cięcie sceny).
+`memset(g_back_shadow, 0, w*h)` / `memcpy(g_back_shadow, body, w*h)`
+(krótsze body → kopia tego, co jest).
 
 ## Audio playback
 
-FLIC z audio ma osobny stream w drugim `LIST "strl"`. Format zwykle
-22050 Hz mono S16, 100ms chunk'i (= ~10 fps audio sync z video).
+Audio to drugi stream (`LIST "strl"` z `auds`). We wszystkich filmach jest
+to 22050 Hz mono S16, w chunk'ach po ok. 1 sekundzie, czyli jeden `01wb` na
+10 klatek.
 
-Cutscene audio działa przez **osobny** `SDL_AudioDevice`, nie przez
-główny mixer. Powody:
+Cutscene ma **osobny** `SDL_AudioDevice` w trybie kolejki
+(`plat_avi_audio_*`), a nie kanał głównego mixera. Powody:
 
-1. **Mixer trzyma `SDL_AudioDevice` open w gameplay'u** — chcemy go
-   zatrzymać na czas cutscene'u
-2. **mmiyoo SDL backend wspiera tylko 1 device naraz** — jeśli mixer
-   ma device, FLIC's open by się posypał
-3. **Format AVI ≠ format mixer'a** — AVI to 22050 mono, mixer to 22050
-   stereo. SDL_QueueAudio robi auto-conversion ale prościej trzymać
-   osobny device z native AVI spec
+1. **mmiyoo SDL backend ma tylko jeden slot na device.** Dlatego
+   `plat_avi_audio_begin` najpierw zamyka mixer (`mixer_release`). Mixer
+   otwiera się sam przy pierwszym dźwięku po filmie.
+2. **Format AVI ≠ format mixera** (mono vs stereo).
+3. **Bufor**: 4096 sampli (~185 ms przy 22050 Hz) zamiast krótkiego bufora,
+   którego potrzebują SFX.
 
-Sekwencja:
+Device może wrócić z innym formatem, niż prosiliśmy: WASAPI gra w
+częstotliwości systemu (44.1/48 kHz), mmiyoo tylko mono. Wtedy każdy chunk
+przechodzi najpierw przez `SDL_AudioStream`, który przelicza częstotliwość i
+kanały.
 
-```mermaid
-sequenceDiagram
-    participant Caller as Game loop
-    participant FLIC as PlayFlicAviFile
-    participant SDL as SDL_AudioDevice
-    participant Mixer as Mixer device
+### Zapas audio
 
-    Note over Mixer: mixer device open w gameplay'u
-    Caller->>FLIC: PlayFlicAviFile Dane_10.dta
-    FLIC->>Mixer: mixer NOT touched here — see note below
-    FLIC->>SDL: plat_avi_audio_begin — open new device for AVI spec
-    Note over SDL: SDL2 normalnie wspiera multiple devices, ale na mmiyoo jeden device naraz
-    loop per frame
-        FLIC->>SDL: SDL_QueueAudio — audio body z 01wb
-        FLIC->>FLIC: flic_decode_frame + FlushFrameToPrimary
-    end
-    Caller->>FLIC: user click — skip
-    FLIC->>SDL: SDL_PauseAudioDevice + SDL_ClearQueuedAudio
-    FLIC->>SDL: plat_avi_audio_end — close device
-    Note over Mixer: mixer może teraz re-take audio slot
-```
+Device opróżnia kolejkę w swoim tempie, więc wolniejsza klatka mogłaby ją
+wysuszyć. Pętla czyta dlatego naprzód, aż w kolejce jest
+`AUDIO_CUSHION_MS` = 750 ms dźwięku, a klatki minięte po drodze odkłada do
+ringu.
 
-Note: w aktualnej implementacji mixer device pozostaje otwarty
-podczas cutscene'u. Na desktopach (macOS/Linux/Win) SDL2 obsługuje
-wiele równoległych devices, więc nic nie pęka. Na Miyoo jest jeden
-hardware slot — Miyoo SDL2 buffer'uje "second open" wewnętrznie ale
-trzeba mu pomóc: nasz `plat_avi_audio_end()` na końcu cutscene'u zwalnia
-FLIC's device, mixer może wówczas nadal grać normalnie.
-
-### Buffer sizing
-
-FLIC'owy `plat_avi_audio_begin` żąda 4096-frame bufora (~185 ms przy 22050 Hz)
-zamiast typowych 1024. Powody:
-
-- Cutscene'y AVI mają 100-ms chunk gaps między audio packet'ami
-  (10 fps video). Bufor 1024 sampli = ~46 ms — wyschnie dwa razy
-  przed kolejnym chunk'iem → audible clicking ("przycina audio")
-- 4096 sampli = pełen "frame audio gap" + margines
-
-Dlatego osobny device — mixer'owski 1024-bufor jest perfekcyjny dla
-SFX (instant trigger), ale za mały dla AVI playback'u.
+PS2 działa inaczej: bufor audsrv to ~53 ms, więc
+`plat_avi_audio_needs_pump()` zwraca tam 1 i czas do następnej klatki schodzi
+na dokładaniu kolejnych chunk'ów (`src/platform/ps2/audio_ps2.c`).
 
 ## Pacing
 
-Każdy frame loop iteracji wewnątrz `PlayFlicAviFile`:
-
 ```c
 uint32_t t0 = SDL_GetTicks();
-flic_decode_frame(frame_data, frame_size, w, h);
-FlushFrameToPrimary();
-PlatformPumpEvents();
-// check skip / quit
-uint32_t elapsed_ms = SDL_GetTicks() - t0;
-uint32_t target_ms  = c.fps_us / 1000;   /* avih fps */
-if (!g_no_pacing && elapsed_ms < target_ms)
-    SDL_Delay(target_ms - elapsed_ms);
-```
-
-To deadline-aware sleep podobny do `EnginePaceFrame` w głównej pętli
-(zob. [architecture.md § 3](architecture.md#3-per-frame-tick-w-trakcie-gry)) —
-nigdy nie dodaje pełnego delay'a na górze pracy. AVI fps z `avih.fps_us`
-(typowo 100000 µs = 10 fps).
-
-`--no-pacing` (z `WACKI_NO_PACING=1` env) wyłącza delay całkowicie —
-używane w batch CI dla szybkiego decode benchmark'u (T29).
-
-## User skip
-
-Każda klatka pump'uje eventy. Klik (LMB/RMB) albo dowolny klawisz =
-skip. Procedura skip'u:
-
-```c
-SDL_PauseAudioDevice(s_audio_dev, 1);
-SDL_ClearQueuedAudio(s_audio_dev);
-SDL_PauseAudioDevice(s_audio_dev, 0);
-break;  // wyjście z głównego loop'a
-```
-
-Pause + clear + unpause to oryginalna MCI StopAviPlayback semantyka —
-audio rwie natychmiast (clear), nie czeka aż queue się opróżni. Bez
-tego po skip'ie audio buzy'owało jeszcze ~200 ms zanim wreszcie ucichło.
-
-## Anti-sync safeguards
-
-Logging gdy audio queue zacznie się za bardzo rozjeżdżać z video:
-
-```c
-uint32_t qbytes = SDL_GetQueuedAudioSize(s_audio_dev);
-uint32_t bps = freq * channels * bits/8;
-if (bps > 0 && qbytes > bps * 4) {
-    LOG_TRACE("avi-sync", "audio queue %.1fs ahead", qbytes/(double)bps);
+flic_decode_frame(...);  FlushFrameToPrimary();  PlatformPumpEvents();
+// skip / quit
+if (!g_no_pacing) {
+    uint32_t elapsed_ms = SDL_GetTicks() - t0;
+    if (elapsed_ms < target_ms) SDL_Delay(target_ms - elapsed_ms);
 }
 ```
 
-Threshold 4 sekundy → ostrzeżenie. W praktyce nigdy nie wystąpiło na
-shipped AVI'ach — jest jako canary w razie buggy decoder'a albo
-korupcji AVI input'u.
+To deadline-aware sleep podobny do `EnginePaceFrame` w głównej pętli
+(zob. [architecture.md § 3](architecture.md#3-per-frame-tick-w-trakcie-gry)):
+czas pracy odejmuje się od przerwy. `target_ms` bierze się z `avih`
+(100000 albo 100110 µs, czyli ~10 fps). Wartość 0 albo powyżej 1 s jest
+traktowana jak uszkodzona i zastępowana 10 fps, bo w trakcie czekania gra
+nie czyta wejścia.
 
-## Performance considerations
+`--no-pacing` wyłącza czekanie całkowicie. `--test-cutscenes` włącza je samo.
 
-Cutscene playback na slow hardware (Miyoo Mini Plus Cortex-A7):
+## User skip
 
-- Pełne 640×480 BRUN decode = ~300 K bajtów per klatka. Na 1.2 GHz
-  CPU ~5-10 ms — w budżecie 100 ms (10 fps target).
-- DELTA_FLC jest szybsze (~1-3 ms per klatka, dependent on motion).
-- `FlushFrameToPrimary` (palette LUT + SDL_LockTexture) zajmuje
-  podobnie jak w zwykłym renderze (~5 ms).
+Przed pierwszą klatką odtwarzacz czyści zaległe kliknięcia i klawisze. Bez
+tego klik, który zamknął mapę etapów, od razu przerywał film.
 
-Razem ~10-15 ms work per klatka, z budgetem 100 ms → mnóstwo headroom.
-AVI playback nie jest bottleneck'iem na Miyoo.
+Po każdej klatce sprawdza wejście. Klik (LMB/RMB) albo dowolny klawisz =
+skip: `plat_avi_audio_flush()` (pause + clear + unpause) i wyjście z pętli.
+Dźwięk urywa się razem z obrazem, jak w oryginalnym `StopAviPlayback`.
 
 ## Skąd cutscene'y
 
-| Plik DTA | Co to | Trigger |
+| Plik DTA | Co to | Kiedy |
 |---|---|---|
-| `Dane_10.dta` | Intro film | Boot game → "Maluch" w menu |
-| `Dane_14.dta` | Death animation | `game_over_code = 1` (utopienie itp.) |
-| `Dane_30.dta` | Stage 2 intro | Wejście do stage 2 |
-| `Dane_40.dta` | Stage 3 intro | Wejście do stage 3 |
-| `Dane_50.dta` | Stage 4 intro | Wejście do stage 4 |
+| `Dane_10.dta` | Intro gry | Start programu, przed menu; potem po kliknięciu szpuli filmu |
+| `Dane_11.dta` | Finał | Koniec etapu 5 (`alt_avi`) |
+| `Dane_12.dta` | Napisy | Przycisk napisów w menu (`TITLE_BTN_CREDITS`) |
+| `Dane_13.dta` | Przejście do finału | `game_over_code = 3`, gdy wszystkie 4 etapy są ukończone |
+| `Dane_14.dta` | Śmierć | `game_over_code = 1` |
+| `Dane_21/31/41/51.dta` | Koniec etapu 1/2/3/4 | `game_over_code = 3`, przed mapą etapów |
+| `Dane_22/32/42/52.dta` | Wyjazd z etapu 1/2/3/4 | Po wybraniu na mapie następnego etapu |
+| `Dane_30/40/50.dta` | Intro etapu 2/3/4 | Zaraz po filmie wyjazdu |
 
-Generalna konwencja: `Dane_X0.dta` (gdzie X = stage index) trzymają
-intro filmy. `Dane_X1.dta` to alt/stage-end animacje. Tabela
-mapowania jest w `g_stage_table` w embedowanym PE — zob.
-[pe-loader.md](pe-loader.md).
+Nazwy filmów etapu (`intro_avi`, `alt_avi`, `alt3_avi`) pochodzą z
+deskryptora etapu w embedowanym PE — zob. [pe-loader.md](pe-loader.md).
+Kolejność na granicy etapów trzyma `handle_game_over_chapter_pick` w
+`src/game.c`. `game_over_code = 4` gra `alt_avi` i `alt3_avi` jeden po
+drugim, bez mapy.
 
 ## Test coverage
 
-Brak testów jednostkowych dla FLIC — dekoder produkujący byte-perfect
-shadow buffer wymagałby reference golden frames, czego nie mamy.
-Smoke testowanie przez `tools/smoke-runner.sh --batch-cutscenes` które
-odpala każdy AVI z `g_no_pacing=1` i loguje liczbę zdekodowanych
-klatek + audio-sync warnings.
+- `tests/test_flic_decoder.c` — dekoder: COPY i BLACK rysują to, co trzeba,
+  uszkodzone chunk'i nie wychodzą poza bufory
+- `tests/test_flic_stream.c` — przejście po AVI: zdrowy klip gra,
+  uszkodzone rozmiary kończą film, absurdalny czas klatki → 10 fps
+- `tests/test_viewer_vflic.c` — osobny demuxer eksploratora assetów
 
-Manualna weryfikacja: intro AVI na startu, śmierć po ESC w trakcie,
-stage transition'y między etapami — wszystko shipped 1:1.
+BRUN i DELTA_FLC nie mają testu porównującego obraz z wzorcem.
+
+Prawdziwe filmy (z danymi gry):
+
+```bash
+./dist/wacki --play-avi DANE_30.DTA                 # jeden film
+./dist/wacki-debug --headless -v --test-cutscenes   # wszystkie 16, bez pacingu
+```
+
+Build z `make debug` uruchomiony z `-v` loguje przy każdym filmie liczbę
+zdekodowanych klatek.
 
 ## Referencje w kodzie
 
-- **AVI container**: `src/flic.c` — `avi_open`, `avi_slurp_file`,
-  `parse_avih`, `parse_strl`, `avi_next_video`, `avi_close`
-- **Audio**: the AVI-audio HAL — `plat_avi_audio_begin/push/end`
-  (`src/platform/sdl/audio_sdl.c`; PS2 in `src/platform/ps2/audio_ps2.c`)
+- **AVI container**: `src/flic.c` — `avi_open_stream`, `avi_parse_header`,
+  `parse_avih`, `parse_strl`, `stream_pump_one`, `riff_next_chunk`,
+  `avi_close`
+- **Odczyt pliku**: `plat_flic_*` (`src/platform/sdl/flic_host.c` z buforem
+  1 MB; PS2: `src/platform/ps2/storage_ps2.c`)
+- **Audio**: `plat_avi_audio_*` (`src/platform/sdl/audio_sdl.c`; PS2:
+  `src/platform/ps2/audio_ps2.c`)
 - **FLIC dekoder**: `src/flic/decoder.c` — `flic_decode_frame`
   dispatcher + chunk handlers (`flic_color_256`, `flic_brun`,
   `flic_delta_flc`)

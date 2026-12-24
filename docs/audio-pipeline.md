@@ -1,15 +1,16 @@
 # Audio pipeline
 
-Trzy źródła audio konkurują o pojedyncze `SDL_AudioDevice`:
+Dźwięk idzie dwiema drogami, nigdy naraz:
 
-1. **Mixer** (`src/audio.c`) — 16 kanałów, mówi do device co ~46 ms callback'iem
-2. **Cutscene AVI** (`src/flic.c`) — własny SDL_AudioDevice na czas
-   odtwarzania (otwiera + zamyka po zakończeniu, żeby nie kolidować z mixerem)
-3. **`[sampl]` triggery** (`src/audio/sfx.c`) — wykorzystują mixer'a do
-   gry SFX'ów zsynchronizowanych z klatkami animacji
+1. **Mixer** (`src/audio.c`) — 16 kanałów w jednym `SDL_AudioDevice`:
+   muzyka, dialogi, tło komnaty i SFX
+2. **Cutscene AVI** (`src/flic.c`) — własny `SDL_AudioDevice` na czas filmu.
+   Mixer oddaje swój device na początku (`mixer_release`) i otwiera go znowu
+   przy pierwszym dźwięku po filmie (→ [flic-decoder.md](flic-decoder.md))
 
-Ten dokument skupia się głównie na (3) — najmniej oczywistym kawałku
-z trzech mocno powiązanych mechanizmów.
+Ten dokument skupia się głównie na najmniej oczywistym kawałku mixera:
+**triggerach `[sampl]`** (`src/audio/sfx.c`), czyli SFX zsynchronizowanych z
+klatkami animacji.
 
 ## Wysokopoziomowy przepływ
 
@@ -87,8 +88,8 @@ naraz w `init` i w sekcji komnaty.
 
 ## Per-frame trigger
 
-`TriggerFrameSfx(atlas_name, frame)` wołane raz na klatkę gry, dla
-każdego entity którego atlas zaawansował klatkę:
+`TriggerFrameSfx(atlas_name, frame)` wołają opcody per-entity VM, które
+ustawiają klatkę (SET_FRAME, RANDOM_FRAME, ADVANCE_FRAME).
 
 Każda linia `[sampl]` żyje osobno: ma własny losowy wybór, własny grający
 dźwięk i własne klatki stopu. Dwie linie tego samego assetu mogą grać
@@ -140,7 +141,7 @@ Pojedynczy `SDL_AudioDevice`, 22050 Hz, S16, **stereo wewnętrznie**:
 | 0 | Music (looped) | `PlayMenuMusic`, `TickMenuMusic` |
 | 1 | Dialog speech | `PlayDialogLine`, `IsDialogLinePlaying` |
 | 2..5 | Tło komnaty (warstwy, looped) | `PlayRoomMusic`, `StopRoomMusic` |
-| 6..15 | SFX pool | `TriggerFrameSfx`, `PlaySfx`, `PlaySfxPanned` |
+| 6..15 | SFX pool | `TriggerFrameSfx`, `PlaySfx` |
 
 Gdy pula SFX jest pełna, nowy dźwięk zabiera kanał najstarszemu dźwiękowi
 jednorazowemu. Pętli nie zabiera się nigdy, bo jej klatka startu może już
@@ -148,17 +149,17 @@ nie wrócić. Każde `mixer_assign` nadaje kanałowi nowy `serial`; linia
 `[sampl]` pamięta serial swojego dźwięku i nie ruszy kanału, który w
 międzyczasie dostał kto inny.
 
+Sam device leży za audio HAL (`plat_audio_open/lock/close`): SDL w
+`src/platform/sdl/audio_sdl.c` (bufor 2048 sampli, ~93 ms), audsrv na PS2.
+HAL woła `mixer_pull`, gdy potrzebuje próbek.
+
 ### Backend compat (mmiyoo / handheld)
 
-Miyoo Mini Plus SDL2 backend wspiera tylko mono S16 z fixed
-buffer 1024. Mixer wewnętrznie pracuje stereo (dla pozycyjnego pan),
-a w końcówce callback'a downmixuje L+R → mono jeśli `s_dev_chans == 1`:
-
-```c
-SDL_OpenAudioDevice(NULL, 0, &want, &s_mix_spec,
-    SDL_AUDIO_ALLOW_CHANNELS_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
-s_dev_chans = s_mix_spec.channels;  // 1 na Miyoo, 2 na desktopie
-```
+Miyoo Mini Plus SDL2 backend wspiera tylko mono S16 z własnym rozmiarem
+bufora. `plat_audio_open` pozwala więc zmienić liczbę kanałów i sampli
+(częstotliwość nie, bo wszystko jest już przeliczone na 22050 Hz) i zwraca,
+co dostał. Mixer pracuje wewnętrznie w stereo, a na końcu `mixer_pull`
+uśrednia L i R, jeśli `s_dev_chans == 1`:
 
 ```mermaid
 flowchart LR
@@ -170,39 +171,56 @@ flowchart LR
     E --> F
 ```
 
-### Pozycyjne SFX (T36)
+### Panorama
 
-`PlaySfxPanned(wav, gain_l, gain_r)` ustawia `s_mix[ch].gain_l`/`gain_r`
-per kanał (0..255, 128 = unity). Wektor pan obliczany przez
-`SoundQueueMixForListener(listener_x, listener_y)` w `src/audio/sound_queue.c` —
-zwraca packed `(R<<16)|(C<<8)|L`, `ScriptCallSoundPlay` rozkłada to
-na `eL = L + C/2`, `eR = R + C/2`.
+Kanał ma osobne wzmocnienie na stronę (`gain_l`, `gain_r`, 128 = unity), ale
+dziś wszystko gra na środku: nikt nie podaje innych wartości. Oryginał
+liczył panoramę z pozycji encji na ekranie, port tego jeszcze nie robi.
+
+Opcody 0x41 i 0x42 nie mają z tym nic wspólnego. Mimo nazwy pliku
+`src/audio/sound_queue.c` to źródła światła dla sprite'ów
+(→ [entity-system.md](entity-system.md)).
+
+### Muzyka
+
+- **Menu**: `PlayMenuMusic("Dane_01.dta", 1)`. Plik ma 25 MB, więc nie jest
+  ładowany w całości: `src/audio/music_stream.c` gra z zapętlonego ringu
+  256 KB, który `TickMenuMusic` dopełnia co klatkę. Tak idzie każdy osobny
+  WAV od 4 MB, o ile jest już w formacie mixera.
+- **Komnata**: linie `[sampl]` stojące w sekcji komnaty przed pierwszym
+  `[animacja]` albo `[rozmowa]` to nie SFX, tylko tło
+  (`FindKomnataBgMusic`). Grają wszystkie naraz, każda zapętlona na swoim
+  kanale (maks. 4). Komnata bez takich linii jest cicha.
+
+Menu i komnata wykluczają się nawzajem.
 
 ## WAV loading
 
 ```c
-int mixer_load_wav(const char *name, Uint8 **buf, Uint32 *len) {
-    // Try DTA archive FIRST — every shipped WAV lives there
+int mixer_load_wav_loop(const char *name, Uint8 **buf, Uint32 *len,
+                        struct MixLoop *loop) {
+    // Try DTA archive FIRST — every WAV the scripts name lives there
     if (try_load_wav_from_dta(name, ...))  return 1;
     // Filesystem fallback — dev override (drop a WAV next to binary)
     if (try_load_wav_at(NULL, name, ...))  return 1;
     if (try_load_wav_at(g_data_root, ...)) return 1;
     if (try_load_wav_at("./data", ...))    return 1;
     return 0;
-}
+}   // (uproszczone: dalej konwersja do 22050 Hz S16 stereo i punkty pętli)
 ```
 
 Kolejność istotna na slow storage (SD card na Miyoo): bez DTA-first
-każdy SFX play robił 4-6 nieudanych `fopen` zanim trafił do archiwum
-= ~30 ms straconych syscalli per call + flood of "Couldn't open"
-printf'ów od SDL_RWops.
+każdy SFX robiłby 6 nieudanych `fopen`, zanim trafi do archiwum.
+
+Bufor po konwersji zwalnia `SDL_free`, nie `SDL_FreeWAV`.
 
 ## Test coverage
 
-`tests/test_sampl_parser.c` (10 cases) pokrywa:
+`tests/test_sampl_parser.c` pokrywa:
 
 - Trzy kształty tupli (`(N,)`, `(N,M)`, `(,M)`)
 - Random pool (multiple WAV-ów per start frame)
+- Tło komnaty (`FindKomnataBgMusic`): ile ścieżek i gdzie się kończą
 - Pełny pattern z `wacky.scr` — `Muzik05..09 (95,) (,1) (,25) (,48) (,49) (,61)`
 - Edge cases: orphan `[sampl]`, kolejne `[animacja]` bloki, `[komnata]` boundary
 
@@ -220,6 +238,7 @@ komnaty i menu.
 - **Stop poza ekranem**: `src/audio/sfx.c::SetAssetSfxOnScreen`
 - **Per-komnata wiring**: `src/scene/komnata.c::parse_komnata_sampl_tags`
 - **Mixer callback**: `src/audio.c::mixer_pull`
-- **Pozycyjny pan**: `src/audio/sound_queue.c::SoundQueueMixForListener`
+- **Device**: `src/platform/sdl/audio_sdl.c`, `src/platform/ps2/audio_ps2.c`
+- **Muzyka menu**: `src/audio/music_stream.c::music_stream_refill`
 - **Tests**: `tests/test_sampl_parser.c` (parser), `tests/test_mixer.c`
   (odtwarzanie)

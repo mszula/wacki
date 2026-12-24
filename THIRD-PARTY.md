@@ -5,6 +5,9 @@ wymieniony niżej, na licencjach jego autorów. Pełne teksty, skopiowane
 z plików licencyjnych tych projektów, są w katalogu `licenses/`. Każda paczka
 ma ten sam komplet plików, tabele mówią, czego dotyczą.
 
+W binarce gry jest też fragment oryginalnego `WACKI.EXE`, opisany
+[na końcu](#dane-z-wackiexe).
+
 ## Gra
 
 ### macOS, Linux, Windows
@@ -19,7 +22,8 @@ ma ten sam komplet plików, tabele mówią, czego dotyczą.
 
 ### Miyoo i PortMaster
 
-W paczce jest tylko silnik. SDL2 i pozostałe biblioteki pochodzą z urządzenia.
+Z kodu jest w paczce tylko silnik. SDL2 i pozostałe biblioteki pochodzą
+z urządzenia.
 
 ### Android
 
@@ -57,3 +61,21 @@ Dockera `ps2dev/ps2dev`.
 | [tinyfiledialogs](https://github.com/native-toolkit/tinyfiledialogs) 2.9.3 | wkompilowane | zlib | `tinyfiledialogs.txt` |
 | SDL2 | macOS: dylib z Homebrew w `.app`. Windows: `SDL2.dll` z MSYS2. Linux: brak w paczce, używa systemowego | zlib | `SDL.txt`, `SDL-hidapi.txt`, `SDL-yuv2rgb.txt` |
 | mingw-w64 i libgcc | tylko Windows, w `.exe` i dołączonych DLL | jak w tabeli gry | `mingw-w64-runtime.txt`, `LICENSE`, `GCC-runtime-exception.txt` |
+
+## Dane z `WACKI.EXE`
+
+To nie jest biblioteka ani kod portu, tylko część oryginalnej gry z 1998 r.
+Binarka silnika na każdej platformie ma w sobie dwie sekcje pliku `WACKI.EXE`:
+`.rdata` i `.data`, razem 162 304 bajty, bajt w bajt takie jak w oryginale. Są
+w nich skrypty gry i tablice, z których silnik korzysta w trakcie gry, m.in.
+listy komnat i etapów oraz nazwy plików z grafiką i dźwiękiem. Kodu maszynowego
+(`.text`) i zasobów Windows (`.rsrc`) w binarce nie ma.
+
+Sekcje wycina przy budowaniu `tools/embed-pe-data` z `data/WACKI.EXE`. Ani ten
+plik, ani wygenerowany z niego `src/embedded_wacki_pe.c` nie są w repozytorium.
+Szczegóły techniczne opisuje `docs/pe-loader.md`.
+
+Prawa do tych danych mają twórcy gry i jej wydawca (Seven Stars Multimedia,
+TopWare Interactive Polska). GPL v3 obejmuje kod portu, nie te dane.
+
+Wacki Assets Explorer ich nie zawiera.

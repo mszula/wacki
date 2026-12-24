@@ -1118,10 +1118,8 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
         }
 
         /* ---- call / tail-call ---------------------------------------- */
-        case OP_CALL_SUB: {                            /* TAILCALL
- * case 0x24 (, line ~817):
- *
- * End-of-iteration: `pc = base` (not advanced) because op was
+        case OP_TAILCALL: {
+            /* End-of-iteration: `pc = base` (not advanced) because op was
  * 0x24/0x25. No stack push. Effectively a jump replacing the
  * current script with the target function — the call frame
  * stays where it was. */
@@ -1138,11 +1136,8 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             advanced = 1;
             break;
         }
-        case OP_TAILCALL: {                            /* CALL_SUB
- * bVar2++;
- * // → effectively re-enters the current script at offset 0)
- *
- * End-of-iteration code (line ~1382):
+        case OP_CALL_SUB: {
+            /* End-of-iteration code (line ~1382):
  * if (op != 0x24 && op != 0x25) pc += len*4;
  * else pc = base; // jump
  *

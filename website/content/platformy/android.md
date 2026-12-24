@@ -18,10 +18,11 @@ params:
     - "pliki Dane_*.dta z oryginalnej płyty"
   controls:
     - { action: "Kursor / kliknięcie (idź / akcja)", input: "dotknięcie ekranu" }
-    - { action: "Przełącz postać", input: "dwa palce" }
-    - { action: "Lewy / prawy klik (panel)", input: "przyciski na ekranie" }
-    - { action: "Menu pauzy", input: "Wstecz" }
+    - { action: "Przełącz postać / prawy klik", input: "mały przycisk" }
+    - { action: "Precyzyjny kursor i klik", input: "gałka + duży przycisk" }
+    - { action: "Pytanie o wyjście do menu", input: "Wstecz" }
   logPath: "`adb logcat -s wacki`"
+  saveNote: "Android trzyma zapisy w pamięci wewnętrznej aplikacji. Na inny sprzęt nie skopiujesz ich tak po prostu, a odinstalowanie gry zwykle je kasuje."
 ---
 
 ## Instalacja
@@ -39,9 +40,9 @@ go tylko raz.
 ## Sterowanie dotykiem
 
 Dotykasz ekranu, by przesunąć kursor i kliknąć (idź / wykonaj akcję). Obraz
-jest **zawsze w poziomie**. Do przełączania postaci służy dotknięcie dwoma
-palcami; w pasach letterboxu jest też półprzezroczysty panel z przyciskami
-lewego i prawego kliknięcia.
+jest **zawsze w poziomie**. Na telefonie po bokach obrazu są półprzezroczyste
+przyciski: gałka po lewej rusza kursorem, duży przycisk po prawej to lewy klik,
+a mniejszy nad nim przełącza postać.
 
 <!--tech-->
 
@@ -49,5 +50,5 @@ lewego i prawego kliknięcia.
 
 Logi trafiają do systemowego logcata — podejrzyj je przez
 `adb logcat -s wacki`. Jeśli gra „nie widzi" nowej wersji po reinstalacji,
-odinstaluj starą i zainstaluj ponownie. Dołącz wersję portu i model telefonu
-do zgłoszenia błędu.
+odinstaluj starą i zainstaluj ponownie (to zwykle kasuje zapisy). Do zgłoszenia błędu
+dołącz wersję portu ze stopki ekranu tytułowego i model telefonu.

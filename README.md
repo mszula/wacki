@@ -86,7 +86,9 @@ płyty** — port ich nie zawiera.
 
 - gotowa binarka portu z zakładki [Releases](../../releases) dla
   Twojego systemu: macOS (Apple Silicon), Linux x86_64 lub
-  Windows 10/11 x86_64
+  Windows 10/11 x86_64. Wersja na Linuksa powstaje na aktualnym Ubuntu
+  LTS; na dystrybucji ze starszym glibc może nie ruszyć, wtedy zostaje
+  [budowanie ze źródeł](BUILDING.md)
 - pliki danych z oryginalnej płyty: `Dane_*.dta`
 
 ### Uruchomienie
@@ -135,18 +137,19 @@ Pełny przewodnik (3 sposoby, w tym uwaga o macOS 15 Sequoia):
 | Ruch kursora          | mysz                 |
 | Kliknięcie lewe       | LPM                  |
 | Kliknięcie prawe      | PPM                  |
-| Wyjście z gry         | `ESC`                |
+| Powrót do menu, bez pytania i bez zapisu | `ESC` |
+| Pytanie o wyjście do menu | `F12`            |
 | Quick-save (slot 0)   | `F5`                 |
 | Quick-load (slot 0)   | `F9`                 |
-| Menu pauzy            | `F12`                |
 | Przełącz postać       | `SPACE`              |
 | Pełny ekran           | `F11`                |
 
 ### Tryb wyświetlania
 
 Przy **pierwszym uruchomieniu** gra zapyta jak chcesz grać — *Pełny
-ekran*, *Okno 2×* albo *Okno 1×*. Wybór jest zapamiętany (plik
-`wacki.cfg` obok gry), więc pytanie pojawia się tylko raz.
+ekran*, *Okno 2×* albo *Okno 1×*. Wybór jest zapamiętany w pliku
+`wacki.cfg` (tam, gdzie [zapis gry](#-zapis-stanu)), więc pytanie pojawia
+się tylko raz.
 
 - **F11** — przełącza pełny ekran ↔ okno
 - **rozciągnij okno za róg** — płynnie zmienia powiększenie; gra
@@ -164,8 +167,9 @@ niżej) — flagi mają pierwszeństwo nad zapamiętanym wyborem.
 Gra renderuje się w wyśrodkowanym kadrze 4:3; wolne miejsce po bokach
 (na szerokim ekranie trzymanym poziomo) wypełnia półprzezroczyste
 sterowanie dotykowe: wirtualna gałka po lewej, a po prawej dwa
-przyciski — duży (lewy klik) i mniejszy nad nim (prawy klik). Można
-też grać samym dotykiem ekranu albo padem Bluetooth/USB.
+przyciski — duży (lewy klik) i mniejszy nad nim (prawy klik). Na
+ekranach 4:3 przyciski leżą na obrazie, a gałki nie ma. Można też grać
+padem Bluetooth/USB.
 
 ### Wymagania
 
@@ -197,8 +201,8 @@ w pamięci wewnętrznej aplikacji.
 |-----------------------------------|--------------------------------------------------|
 | Ruch kursora                      | dotyk ekranu · gałka (lewy panel)                |
 | Kliknięcie lewe                   | dotyk w grze · duży przycisk (prawy panel)       |
-| Kliknięcie prawe / przełącz postać| mały przycisk (prawy panel) · dotyk 2 palcami · **Tab** |
-| Menu pauzy                        | przycisk **Wstecz**                              |
+| Kliknięcie prawe / przełącz postać| mały przycisk (prawy panel) · **Tab** na klawiaturze |
+| Pytanie o wyjście do menu         | przycisk **Wstecz**                              |
 
 Szczegóły portu (SAF, nakładka dotykowa, ograniczenia emulatorów) i
 budowanie: [`android/README.md`](android/README.md).
@@ -232,7 +236,7 @@ Archiwum jest zgodne ze standardem OnionOS Ports.
    Roms/PORTS/Games/Wacki/data/
    ```
 3. Włóż kartę, włącz urządzenie. W menu wybierz **Ports → Adventure
-   → Wacki**.
+   → Wacki Kosmiczna rozgrywka**.
 
 ### Sterowanie
 
@@ -241,7 +245,7 @@ Archiwum jest zgodne ze standardem OnionOS Ports.
 | Ruch kursora          | krzyżak              |
 | Kliknięcie lewe       | **A**                |
 | Kliknięcie prawe      | **B**                |
-| Menu pauzy            | **START**            |
+| Pytanie o wyjście do menu | **START**        |
 | Quick-load            | **L1** / **L2**      |
 | Quick-save            | **R1** / **R2**      |
 | Wyjście z gry         | **MENU**             |
@@ -288,7 +292,7 @@ przez Koriki/Batocera). Pełna lista urządzeń:
 | Ruch kursora          | gałka / krzyżak      |
 | Kliknięcie lewe       | **A** (dolny)        |
 | Kliknięcie prawe      | **B** (prawy)        |
-| Menu pauzy            | **START**            |
+| Pytanie o wyjście do menu | **START**        |
 | Quick-load            | **L1**               |
 | Quick-save            | **R1**               |
 | Wyjście z gry         | **START + SELECT**   |
@@ -332,7 +336,9 @@ HostFS), albo zbuduj bootowalny obraz ISO — `./tools/build-ps2-iso.sh`.
 | Ruch kursora          | lewa gałka / mysz USB |
 | Kliknięcie lewe       | **✕**                 |
 | Kliknięcie prawe      | **○** (kółko)         |
-| Menu pauzy            | **START**             |
+| Pytanie o wyjście do menu | **START**         |
+| Quick-load            | **L1**                |
+| Quick-save            | **R1**                |
 
 </details>
 
@@ -354,26 +360,27 @@ Wybrane opcje można podać z linii poleceń lub przez zmienne
 
 | Flaga                  | Zmienna środowiskowa     | Działanie                                        |
 |------------------------|--------------------------|--------------------------------------------------|
-| —                      | `WACKI_PATH=...`         | ścieżka do katalogu z `Dane_*.dta` (default: `./data/`) |
+| —                      | `WACKI_PATH=...`         | ścieżka do katalogu z `Dane_*.dta`, sprawdzana jako pierwsza |
 
 **Rozgrywka:**
 
 | Flaga                  | Zmienna środowiskowa     | Działanie                                        |
 |------------------------|--------------------------|--------------------------------------------------|
-| `--start-stage N`      | `WACKI_START_STAGE=N`    | start od razu od etapu **N** (1..5), pomija menu i intro |
+| `--start-stage N`      | `WACKI_START_STAGE=N`    | start od mapy rozdziałów z odblokowanym etapem **N** (1..5), bez menu i intra |
 
 **Logowanie:**
 
-Build release jest **cichy** — domyślnie tylko ostrzeżenia i błędy (`WARN`),
-żeby wydany port nie zalewał użytkownika logami. Build dev (`make debug`,
-`-DWACKI_VERBOSE`) domyślnie pokazuje `INFO`. Poziom można zmienić w locie:
+Build release jest **cichy** — domyślnie tylko linia z wersją, ostrzeżenia
+i błędy (`WARN`), żeby wydany port nie zalewał użytkownika logami. Build dev
+(`make debug`, `-DWACKI_VERBOSE`) domyślnie pokazuje `INFO`. Poziom można
+zmienić w locie:
 
 | Flaga                  | Zmienna środowiskowa            | Działanie                                          |
 |------------------------|---------------------------------|----------------------------------------------------|
 | `-v` / `--verbose`     | `WACKI_LOG_LEVEL=info`/`trace`  | więcej logów (`TRACE` wymaga buildu z `-DWACKI_VERBOSE`) |
-| `-q` / `--quiet`       | `WACKI_LOG_LEVEL=error`         | tylko błędy                                         |
+| `-q` / `--quiet`       | `WACKI_LOG_LEVEL=error`         | tylko błędy, bez linii z wersją                     |
 
-`WACKI_LOG_LEVEL` przyjmuje `trace\|debug\|info\|warn\|error` i pozwala włączyć
+`WACKI_LOG_LEVEL` przyjmuje `trace|debug|info|warn|error` i pozwala włączyć
 logi na wydanym buildzie (np. bundle macOS) bez rekompilacji; flaga `-v`/`-q`
 ma pierwszeństwo nad zmienną.
 
@@ -382,7 +389,7 @@ Przykłady:
 ```bash
 ./wacki --scale 2 --scaler linear   # okno 1280×960, skalowanie liniowe
 ./wacki --fullscreen                # pełny ekran, letterbox 640×480
-./wacki --start-stage 3             # skok prosto do etapu 3 (kiosk)
+./wacki --start-stage 3             # mapa rozdziałów, etapy 1 i 2 zaliczone
 ```
 
 Pozostałe niżej-poziomowe / dev opcje (`--headless`, `--play-avi`,
@@ -398,29 +405,35 @@ są w [`docs/architecture.md`](docs/architecture.md#11-flagi-runtime).
 Gra obsługuje:
 
 - **10 nazwanych slotów** dostępnych z menu Sejw / Load — każdemu
-  można nadać własną nazwę, slot trzyma rozdział i pozycję
-  w rozgrywce
-- **Quick-save / quick-load** — natychmiastowy zapis i wczytanie ze
-  slotu 0 z poziomu gry (na PC: `F5` zapis, `F9` odczyt; na
-  handheldzie: `R1` zapis, `L1` odczyt)
+  można nadać własną nazwę, slot trzyma etap, miejsce, ekwipunek
+  i postęp w grze
+- **Quick-save / quick-load** — natychmiastowy zapis i wczytanie z
+  poziomu gry (na PC: `F5` zapis, `F9` odczyt; na handheldzie i padzie:
+  `R1` zapis, `L1` odczyt). Używa slotu 0, czyli pierwszego wiersza
+  w menu Sejw
 
-🔁 **Format zapisu jest byte-identyczny z oryginałem z 1998 r.**
-Save zrobiony w porcie da się załadować w oryginalnej binarce
-`WACKI.EXE` (i odwrotnie) — można dograć w porcie etap zaczęty
-w oryginalnej grze pod Windows i kontynuować na handheldzie albo
-wręcz przeciwnie.
+Wszystko siedzi w jednym pliku `Wacki.sav`, trzymanym tam, gdzie danej
+platformie najbliżej:
 
-Stan zapisu to jeden blok danych (format `Wacki.sav`), trzymany tam,
-gdzie danej platformie najbliżej:
-
-- **PC** — plik `Wacki.sav` obok binarki
+- **Windows i Linux** — katalog, z którego uruchamiasz grę (przy
+  dwukliku: obok binarki)
+- **macOS** — `~/Library/Application Support/Wacki/`
 - **Miyoo** — `Roms/PORTS/Games/Wacki/`; **PortMaster** — `ports/Wacki/`
 - **Android** — pamięć wewnętrzna aplikacji
 - **PS2** — karta pamięci (z własną ikoną i nazwą zapisu)
 
+🔁 Na PC, Miyoo i w PortMasterze to dokładnie ten sam plik, więc
+kopiujesz go na drugi sprzęt i grasz dalej. Z Androida i z karty PS2
+nie da się go tak po prostu przegrać.
+
+**Układ pliku jest taki sam jak w oryginale z 1998 r.**, więc save
+z portu powinien się wczytać w `WACKI.EXE` i odwrotnie. Inaczej czytane
+są tylko cztery bajty ustawień dźwięku i grafiki, szczegóły w
+[`docs/save-file.md`](docs/save-file.md#compatibility-z-oryginalną-binarką).
+
 Na platformach plikowych zapis jest atomowy (tymczasowy plik +
-rename), więc zanik zasilania lub crash w trakcie save'a nie psuje
-istniejących slotów.
+rename), a na PS2 trzymane są dwie kopie na zmianę, więc zanik
+zasilania lub crash w trakcie save'a nie psuje istniejących slotów.
 
 ---
 
@@ -446,13 +459,13 @@ i pokazuje każdy zasób — sprite'y, animacje, palety, dźwięki, cutscenki
 i skrypty — z eksportem do PNG / GIF / WAV. Działa na Linuksie, Windowsie
 i macOS.
 
-**Pobierz** (od wydania `assets-explorer-v1.0.0`):
+**Pobierz** (wydanie `assets-explorer-v1.0.1`):
 
 | Platforma | Paczka |
 |---|---|
-| 🐧 **Linux** x86_64 | [`wacki-assets-explorer-linux-x86_64.tar.gz`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.0/wacki-assets-explorer-linux-x86_64.tar.gz) |
-| 🪟 **Windows** x86_64 | [`wacki-assets-explorer-windows-x86_64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.0/wacki-assets-explorer-windows-x86_64.zip) |
-| 🍎 **macOS** (Apple Silicon) | [`wacki-assets-explorer-macos-arm64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.0/wacki-assets-explorer-macos-arm64.zip) |
+| 🐧 **Linux** x86_64 | [`wacki-assets-explorer-linux-x86_64.tar.gz`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.1/wacki-assets-explorer-linux-x86_64.tar.gz) |
+| 🪟 **Windows** x86_64 | [`wacki-assets-explorer-windows-x86_64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.1/wacki-assets-explorer-windows-x86_64.zip) |
+| 🍎 **macOS** (Apple Silicon) | [`wacki-assets-explorer-macos-arm64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.1/wacki-assets-explorer-macos-arm64.zip) |
 
 - 🌐 Strona: **[mszula.github.io/wacki/eksplorer.html](https://mszula.github.io/wacki/eksplorer.html)**
 - 📂 Kod, instrukcja budowania i szczegóły: **[`assets-explorer/`](assets-explorer/README.md)**
@@ -467,15 +480,19 @@ Coś się sypie? Otwórz issue:
 
 W zgłoszeniu pomogą:
 
-- **wersja portu** — pierwsza linia logu uruchomieniowego (`[info/wacki] Wacki port vX.Y.Z…`)
+- **wersja portu** — jest w stopce ekranu tytułowego (`vX.Y.Z`), a w wydaniach
+  nowszych niż v1.2.4 także w pierwszej linii logu:
+  `[info/wacki] Wacki port vX.Y.Z… (build …)`. Opcja `-q` tę linię chowa
 - **platforma** — macOS / Linux / Windows / Android / Miyoo / Anbernic (PortMaster) / PS2
   + wersja systemu/firmware'u
 - **kroki reprodukcji** — co robiłeś bezpośrednio przed crashem
-- **`wacki.log`** — silnik loguje na stderr; gdzie szukać:
+- **log** — silnik loguje na stderr; więcej szczegółów da uruchomienie z `-v`.
+  Jeśli gra nie widzi danych, szukaj `[error/data-root] Nie znalazłem plików
+  Dane_*.dta` i listy sprawdzonych miejsc pod spodem. Gdzie jest log:
   - **Windows**: plik `wacki.log` automatycznie obok `wacki.exe`
     (binarka jest GUI-subsystem więc stderr leci do pliku)
-  - **macOS / Linux**: stderr w terminalu albo `Console.app`
-    (uruchom z terminala `Wacki.app/Contents/MacOS/Wacki` żeby zobaczyć logi)
+  - **macOS / Linux**: w terminalu, z którego uruchomisz grę
+    (na macOS: `Wacki.app/Contents/MacOS/Wacki`)
   - **Miyoo**: `Roms/PORTS/Games/Wacki/wacki.log`
     (zapisywany przez wrapper `wacki.sh`)
   - **Anbernic / PortMaster**: `ports/Wacki/log.txt`
@@ -510,6 +527,10 @@ Public License v3.0** — pełny tekst w pliku [`LICENSE`](LICENSE).
 W skrócie: możesz kod kopiować, modyfikować i redystrybuować, ale
 każda pochodna praca musi pozostać pod tą samą licencją, ze źródłami
 udostępnionymi odbiorcom.
+
+Paczki zawierają też biblioteki innych autorów. Ich lista jest
+w [`THIRD-PARTY.md`](THIRD-PARTY.md), a teksty licencji w katalogu
+[`licenses/`](licenses/).
 
 Copyright © 2026 Mateusz Szuła.
 
