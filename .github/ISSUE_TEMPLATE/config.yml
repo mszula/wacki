@@ -7,8 +7,8 @@ contact_links:
       tam jest pełna dokumentacja techniczna silnika (script VM,
       audio pipeline, save format, FLIC decoder, layout danych).
   - name: Pomoc z instalacją na Miyoo
-    url: https://github.com/mszula/wacki#wersja-na-handheld-miyoo-mini-plus-i-pokrewne
+    url: https://mszula.github.io/wacki/platformy/miyoo.html
     about: |
-      Sekcja README z instrukcją instalacji na OnionOS Ports.
+      Instrukcja instalacji na OnionOS Ports krok po kroku.
       Większość problemów to brakujący plik Dane_*.dta lub
       niezgodna wersja firmware.

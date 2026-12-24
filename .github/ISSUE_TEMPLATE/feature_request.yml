@@ -11,9 +11,9 @@ body:
         Jaki problem to rozwiązuje albo co umożliwia? Krótko —
         2-3 zdania.
       placeholder: |
-        Save'y są obecnie w katalogu binarki, co utrudnia synchronizację
-        między PC a handheldem. Lepiej byłoby trzymać je w XDG state dir
-        (Linux) / Application Support (macOS) / AppData (Windows).
+        Na Linuksie i Windowsie save'y są w katalogu, z którego uruchamia
+        się grę, co utrudnia synchronizację między PC a handheldem. Lepiej
+        byłoby trzymać je w XDG state dir (Linux) / AppData (Windows).
     validations:
       required: true
 
