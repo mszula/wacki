@@ -2,7 +2,7 @@
 
 Najbardziej nietypowy trick w porcie. Oryginalna binarka `WACKI.EXE`
 nie tylko zawierała kod x86 — przechowywała też **tablice danych
-runtime'u**: tabele skryptów, palety, nazwy assetów, listy komnat,
+runtime'u**: bytecode skryptów, nazwy assetów, listy komnat,
 parametry stage'y. Cała ta wiedza siedziała w sekcjach `.rdata` i
 `.data` PE32.
 
