@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Mateusz Szuła
  *
- * tests/test_menu.c — RunMenuScene input handling.
+ * tests/test_menu.c — RunMenuScene input handling + save/load slot picker.
  *
  * Runs the real menu loop over tiny SceneDefs without any assets. The
  * loop calls TickMenuMusic exactly once per frame, right before it polls
@@ -11,14 +11,16 @@
  * Not covered here (needs SDL events): the key-repeat filter in
  * platform_sdl.c::handle_keydown.
  *
- * Reference: src/menu/menu_loop.c.
+ * Reference: src/menu/menu_loop.c, src/menu/slot_picker.c.
  */
 
 #include "test.h"
 #include "wacki.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>           /* chdir, getcwd */
 
 /* ---- engine symbols the menu code links against -------------------- */
 
@@ -28,6 +30,13 @@ uint8_t    g_pause_menu_request;
 uint8_t    g_quicksave_request;
 uint8_t    g_quickload_request;
 AnimAsset *g_menu_asset_10;
+uint8_t    g_save_thumb_pending[SAVE_THUMB_W * SAVE_THUMB_H];
+
+/* Text input: the last state asked for, plus a queue of typed chars. */
+static int         s_text_input_on;
+static const char *s_typed = "";
+void    PlatformSetTextInput(int on)  { s_text_input_on = on; }
+uint8_t PlatformPollTypedChar(void)   { return *s_typed ? (uint8_t)*s_typed++ : 0; }
 
 void UpdateCursorState(void) {}
 void PaintCursor(void)       {}
@@ -86,6 +95,88 @@ static void press_esc(int frame)
     if (frame == FRAME_PRESS) g_key_state = KEY_ESC;
 }
 
+/* ---- slot picker helpers --------------------------------------------- *
+ *
+ * Without assets there is no atlas to hit-test, so the scripted player
+ * presses the picker's buttons through the SceneDef's own click handler. */
+
+extern SceneDef g_save_menu_scene;
+extern SceneDef g_load_menu_scene;
+
+#define BTN_COMMIT       0x13
+#define BTN_SLOT(n)      (0x14 + (n))
+#define SAVED_SLOT       3
+#define OTHER_SLOT       5
+#define SAVED_ROOM       11
+#define CURRENT_ROOM     12
+#define CURRENT_STAGE    4
+#define FRAME_ESC        6
+
+static SceneDef *s_open_picker;
+static int       s_commit_rc;
+
+/* Committing writes Wacki.sav to the current directory, so run in a
+ * scratch one. */
+static char s_orig_cwd[1024];
+static char s_tmp_dir[64];
+
+/* A game in progress in CURRENT_ROOM, plus an older save in SAVED_SLOT. */
+static void setup_picker(void)
+{
+    if (!getcwd(s_orig_cwd, sizeof s_orig_cwd)) s_orig_cwd[0] = 0;
+    snprintf(s_tmp_dir, sizeof s_tmp_dir,
+             "/tmp/wacki-test-menu-%d", (int)getpid());
+    test_mkdir(s_tmp_dir);
+    chdir(s_tmp_dir);
+
+    memset(&g_save, 0, sizeof g_save);
+    g_save.magic = WACKI_SAVE_MAGIC;
+    g_save.slots[SAVED_SLOT].stage_indicator = SAVED_ROOM;
+    g_save.slots[SAVED_SLOT].etap_id         = CURRENT_STAGE;
+    strcpy(g_save.slots[SAVED_SLOT].name, "OLD");
+    g_cur_etap    = CURRENT_STAGE;
+    g_cur_komnata = CURRENT_ROOM;
+    s_typed       = "";
+}
+
+static void teardown_picker(void)
+{
+    remove(WACKI_SAVE_FILE);
+    if (s_orig_cwd[0]) chdir(s_orig_cwd);
+    rmdir(s_tmp_dir);
+
+    g_cur_etap    = 0;
+    g_cur_komnata = 0;
+    s_open_picker = NULL;
+    s_typed       = "";
+}
+
+static int run_picker(SceneDef *scene, void (*player)(int))
+{
+    s_open_picker = scene;
+    return run_scene(scene, player);
+}
+
+static void pick_slot_then_esc(int frame)
+{
+    if (frame == FRAME_PRESS) s_open_picker->on_click(BTN_SLOT(SAVED_SLOT));
+    if (frame == FRAME_ESC)   g_key_state = KEY_ESC;
+}
+
+static void commit_then_esc(int frame)
+{
+    if (frame == FRAME_PRESS) s_commit_rc = s_open_picker->on_click(BTN_COMMIT);
+    if (frame == FRAME_ESC)   g_key_state = KEY_ESC;
+}
+
+static void pick_other_slot_and_type(int frame)
+{
+    if (frame == FRAME_PRESS) {
+        s_open_picker->on_click(BTN_SLOT(OTHER_SLOT));
+        s_typed = "NEW\r";
+    }
+}
+
 /* ---- tests ----------------------------------------------------------- */
 
 TEST(hotkeys_pressed_in_a_menu_die_with_it)
@@ -123,9 +214,56 @@ TEST(discard_pending_input_clears_clicks_and_keys)
     ASSERT_EQ(g_key_state, 0x0100);     /* only the key byte is dropped */
 }
 
+TEST(save_picker_forgets_the_slot_after_esc)
+{
+    setup_picker();
+    ASSERT_EQ(run_picker(&g_save_menu_scene, pick_slot_then_esc), RC_ESC);
+
+    /* Reopened: "Zapisz" with nothing chosen must not touch any slot. */
+    run_picker(&g_save_menu_scene, commit_then_esc);
+    ASSERT_EQ(s_commit_rc, 0);
+    ASSERT_EQ(g_save.slots[SAVED_SLOT].stage_indicator, SAVED_ROOM);
+    ASSERT_STREQ(g_save.slots[SAVED_SLOT].name, "OLD");
+    teardown_picker();
+}
+
+TEST(slot_picked_in_load_menu_is_not_armed_in_save_menu)
+{
+    setup_picker();
+    ASSERT_EQ(run_picker(&g_load_menu_scene, pick_slot_then_esc), RC_ESC);
+
+    run_picker(&g_save_menu_scene, commit_then_esc);
+    ASSERT_EQ(s_commit_rc, 0);
+    ASSERT_EQ(g_save.slots[SAVED_SLOT].stage_indicator, SAVED_ROOM);
+    teardown_picker();
+}
+
+TEST(esc_while_typing_a_name_switches_text_input_off)
+{
+    setup_picker();
+    run_picker(&g_save_menu_scene, pick_slot_then_esc);
+    ASSERT_EQ(s_text_input_on, 0);
+    ASSERT_STREQ(g_save.slots[SAVED_SLOT].name, "OLD");
+    teardown_picker();
+}
+
+TEST(save_picker_saves_the_chosen_slot_under_the_typed_name)
+{
+    setup_picker();
+    ASSERT_EQ(run_picker(&g_save_menu_scene, pick_other_slot_and_type), RC_CLOSED);
+    ASSERT_EQ(g_save.slots[OTHER_SLOT].stage_indicator, CURRENT_ROOM);
+    ASSERT_STREQ(g_save.slots[OTHER_SLOT].name, "NEW");
+    ASSERT_EQ(g_save.slots[SAVED_SLOT].stage_indicator, SAVED_ROOM);
+    teardown_picker();
+}
+
 SUITE(menu)
 {
     RUN_TEST(hotkeys_pressed_in_a_menu_die_with_it);
     RUN_TEST(esc_closes_the_menu_and_is_consumed);
     RUN_TEST(discard_pending_input_clears_clicks_and_keys);
+    RUN_TEST(save_picker_forgets_the_slot_after_esc);
+    RUN_TEST(slot_picked_in_load_menu_is_not_armed_in_save_menu);
+    RUN_TEST(esc_while_typing_a_name_switches_text_input_off);
+    RUN_TEST(save_picker_saves_the_chosen_slot_under_the_typed_name);
 }

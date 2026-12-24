@@ -37,6 +37,7 @@
 /* ---- constants ---------------------------------------------------- *
  *
  * Button trigger codes (verb ids attached to each SceneDef button). */
+#define SLOT_TRIGGER_MENU_OPENED     0      /* RunMenuScene's one-time init call */
 #define SLOT_BTN_CANCEL              0x12
 #define SLOT_BTN_COMMIT              0x13
 #define SLOT_BTN_FIRST_SLOT_TRIGGER  0x14   /* slot 0 → 0x14, slot 9 → 0x1d */
@@ -340,9 +341,25 @@ static int process_typed_chars(void)
 
 /* ---- click handlers ----------------------------------------------- */
 
+/* Both pickers open with nothing selected. ESC closes the menu without
+ * calling the handler, so this cannot be left to the close paths: a slot
+ * picked before ESC stayed armed, and the next "Zapisz" overwrote it
+ * although the player had not chosen anything. */
+static void reset_selection(void)
+{
+    s_slot_selected = -1;
+    s_edit_slot     = -1;
+    s_edit_len      = 0;
+}
+
 static int SaveSlotClick(int trigger)
 {
     int slot = slot_index_from_trigger(trigger);
+
+    if (trigger == SLOT_TRIGGER_MENU_OPENED) {
+        reset_selection();
+        return CLICK_RET_STAY;
+    }
 
     if (slot >= 0) {
         /* Single click selects + enters edit mode (slight deviation from
@@ -359,9 +376,7 @@ static int SaveSlotClick(int trigger)
     if (trigger == SLOT_BTN_CANCEL) {
         /* Drop any in-progress edit without committing. */
         PlatformSetTextInput(0);
-        s_edit_slot     = -1;
-        s_edit_len      = 0;
-        s_slot_selected = -1;
+        reset_selection();
         return CLICK_RET_USER_CANCELLED;
     }
 
@@ -384,6 +399,11 @@ static int SaveSlotClick(int trigger)
 static int LoadSlotClick(int trigger)
 {
     int slot = slot_index_from_trigger(trigger);
+
+    if (trigger == SLOT_TRIGGER_MENU_OPENED) {
+        reset_selection();
+        return CLICK_RET_STAY;
+    }
 
     if (slot >= 0) {
         s_slot_selected = slot;

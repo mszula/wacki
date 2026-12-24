@@ -341,6 +341,9 @@ int RunMenuScene(int transition_mode, SceneDef *scene)
     if (buttons) FreeAsset(buttons);
     if (bg_raw)  xfree(bg_raw);
     g_menu_asset_10 = NULL;
+    /* ESC and window-close leave without telling the scene, so a slot name
+     * may still be in the middle of being typed. */
+    PlatformSetTextInput(0);
     DiscardPendingInput();
     return rc;
 }

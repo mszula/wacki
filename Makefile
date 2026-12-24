@@ -248,7 +248,7 @@ TEST_ENGINE_SRCS = \
 	src/actor/list.c src/actor/vm.c \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c src/anim/alpha_blit.c \
-	src/menu/menu_loop.c \
+	src/menu/menu_loop.c src/menu/slot_picker.c \
 	src/flic/decoder.c
 
 # Tests reuse the engine's warnings but use a stub SDL.h (tests/sdl_stub) instead
