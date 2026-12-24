@@ -16,7 +16,9 @@
  *
  * Precedence: command line over WACKI_* environment over wacki.cfg.
  * ConfigLoad reads the file and then applies the environment; main.c runs
- * it before the CLI parser, which writes the same globals last.
+ * it before the CLI parser, which writes the same globals last. The first
+ * two are for one run only and never reach the file: ConfigSave stores just
+ * the settings the player changed in the game.
  *
  * g_config_first_run is set when no wacki.cfg exists — PlatformInit
  * uses it to decide whether to show the one-time display-mode
@@ -33,6 +35,11 @@
 #define CFG_SCALE_MAX       8
 
 int g_config_first_run = 0;
+
+/* What wacki.cfg holds. The live g_fullscreen / g_scale_factor may differ
+ * from it, see the precedence above. 0 = scale never chosen. */
+static int s_stored_fullscreen;
+static int s_stored_scale;
 
 /* Display settings from the environment. WACKI_FULLSCREEN=0 counts too: it is
  * the way to get a window when the file says full-screen. */
@@ -52,6 +59,9 @@ static void apply_display_env(void)
 
 static void load_file(void)
 {
+    s_stored_fullscreen = 0;
+    s_stored_scale      = 0;
+
     FILE *fp = fopen(WACKI_CFG_PATH, "r");
     if (!fp) {
         /* No config yet → first launch. PlatformInit shows the
@@ -63,9 +73,9 @@ static void load_file(void)
     while (fgets(line, sizeof line, fp)) {
         int v;
         if (sscanf(line, "fullscreen=%d", &v) == 1) {
-            g_fullscreen = v ? 1 : 0;
+            g_fullscreen = s_stored_fullscreen = v ? 1 : 0;
         } else if (sscanf(line, "scale=%d", &v) == 1) {
-            if (v >= 1 && v <= CFG_SCALE_MAX) g_scale_factor = v;
+            if (v >= 1 && v <= CFG_SCALE_MAX) g_scale_factor = s_stored_scale = v;
         }
     }
     fclose(fp);
@@ -79,8 +89,12 @@ void ConfigLoad(void)
     apply_display_env();
 }
 
-void ConfigSave(void)
+void ConfigSave(unsigned changed)
 {
+    if (changed & CFG_FULLSCREEN) s_stored_fullscreen = g_fullscreen ? 1 : 0;
+    if (changed & CFG_SCALE)      s_stored_scale      = g_scale_factor;
+    int scale = s_stored_scale > 0 ? s_stored_scale : 1;
+
     FILE *fp = fopen(WACKI_CFG_PATH, "w");
     if (!fp) {
         LOG_INFO("config", "cannot write %s (display prefs not saved)",
@@ -89,9 +103,9 @@ void ConfigSave(void)
     }
     fprintf(fp, "# Wacki display preferences (port-side, not the save file).\n");
     fprintf(fp, "# Skasuj ten plik, by ponownie wybrać tryb przy starcie.\n");
-    fprintf(fp, "fullscreen=%d\n", g_fullscreen ? 1 : 0);
-    fprintf(fp, "scale=%d\n", g_scale_factor > 0 ? g_scale_factor : 1);
+    fprintf(fp, "fullscreen=%d\n", s_stored_fullscreen);
+    fprintf(fp, "scale=%d\n", scale);
     fclose(fp);
     LOG_INFO("config", "saved wacki.cfg: fullscreen=%d scale=%d",
-             g_fullscreen, g_scale_factor ? g_scale_factor : 1);
+             s_stored_fullscreen, scale);
 }

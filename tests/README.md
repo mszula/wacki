@@ -30,7 +30,7 @@ runs all 65 suites. Exit code 0 if every test passes. Output:
 [suite 1/65] entity_layout
   PASS  entity_size_at_least_e0
 …
-[wacki-tests] 686 passed, 0 failed
+[wacki-tests] 692 passed, 0 failed
 ```
 
 `make test-asan` builds and runs the same suite under AddressSanitizer +

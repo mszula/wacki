@@ -346,7 +346,8 @@ HostFS), albo zbuduj bootowalny obraz ISO — `./tools/build-ps2-iso.sh`.
 <summary><b>⚙️ Opcje uruchomienia (zaawansowane, PC)</b></summary>
 
 Wybrane opcje można podać z linii poleceń lub przez zmienne
-środowiskowe. CLI ma pierwszeństwo nad ENV.
+środowiskowe. CLI ma pierwszeństwo nad ENV. Działają tylko w tym
+uruchomieniu: w `wacki.cfg` zostaje to, co wybierzesz w samej grze.
 
 **Display:**
 

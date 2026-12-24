@@ -51,11 +51,15 @@ void    PlatformPushTypedChar(uint8_t c);
 int  FindDataRoot(void);
 
 /* wacki.cfg display-preference persistence (src/config.c). ConfigLoad
- * runs before CLI parsing: stored prefs, then the WACKI_* display variables;
- * ConfigSave is called after the first-run picker + on F11 toggle.
+ * runs before CLI parsing: stored prefs, then the WACKI_* display variables.
+ * ConfigSave is called when the player picks a mode in the game (first-run
+ * picker, F11, resized window) and names what they picked, as CFG_* bits: a
+ * setting given for one run only must not replace the stored one.
  * g_config_first_run is set by ConfigLoad when no wacki.cfg exists. */
+#define CFG_FULLSCREEN  0x1u   /* g_fullscreen */
+#define CFG_SCALE       0x2u   /* g_scale_factor */
 void ConfigLoad(void);
-void ConfigSave(void);
+void ConfigSave(unsigned changed);
 extern int g_config_first_run;
 
 /* Deadline-aware frame pacer (src/timer.c). Caps the calling loop at

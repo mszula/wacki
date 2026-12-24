@@ -494,8 +494,7 @@ void PlatformPumpEvents(void)
                 if (scale > 8) scale = 8;
                 if (scale != g_scale_factor) {
                     g_scale_factor = scale;
-                    extern void ConfigSave(void);
-                    ConfigSave();
+                    ConfigSave(CFG_SCALE);
                 }
             }
             break;

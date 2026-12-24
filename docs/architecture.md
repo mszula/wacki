@@ -385,7 +385,9 @@ LTO na desktopie). `TARGET=miyoo|portmaster|ps2` wybiera `mk/<target>.mk`
 ## 11. Flagi runtime
 
 CLI flags i odpowiadające im env vars konsumowane przez engine. CLI
-ma pierwszeństwo nad ENV, a ENV nad `wacki.cfg`. Parser i
+ma pierwszeństwo nad ENV, a ENV nad `wacki.cfg`. Flagi i zmienne działają w
+jednym uruchomieniu: `ConfigSave` zapisuje tylko to, co gracz zmienił w grze
+(pierwszy wybór trybu, F11, rozmiar okna). Parser i
 `apply_env_overrides` są w `src/main.c`, zmienne okna czyta `src/config.c`.
 Nieznane flagi są pomijane bez słowa.
 

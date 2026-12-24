@@ -33,8 +33,6 @@ int  plat_input_has_keyboard(void)               { return 1; }
  * fine), and sets g_fullscreen / g_scale_factor that plat_video_init reads. */
 void plat_apply_video_prefs(void)
 {
-    extern int  g_config_first_run;
-    extern void ConfigSave(void);
     if (!(g_config_first_run && g_fullscreen == 0 && g_scale_factor == 0))
         return;
 
@@ -64,5 +62,5 @@ void plat_apply_video_prefs(void)
         default: break;   /* closed without picking → defaults */
         }
     }
-    ConfigSave();
+    ConfigSave(CFG_FULLSCREEN | CFG_SCALE);
 }
