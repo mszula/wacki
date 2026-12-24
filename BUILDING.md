@@ -1,8 +1,13 @@
 # Budowanie ze źródeł
 
 Każdy build wymaga `WACKI.EXE` z oryginalnej płyty w katalogu `data/`.
-Narzędzie `tools/embed-pe-data` wycina z niej dwa segmenty (`.rdata` +
+Narzędzie `tools/embed-pe-data` wycina z niego dwie sekcje (`.rdata` +
 `.data`) i zaszywa je w binarce portu; bez tego pliku build nie ruszy.
+Katalogu `data/` nie ma w repozytorium, trzeba go założyć (`mkdir -p data`
+w przykładach niżej).
+
+Wyniki lądują w `dist/`. Buildy na Miyoo i PS2 zaczynają od skasowania całego
+`dist/`, więc wcześniejsze paczki najpierw stamtąd zabierz.
 
 ---
 
@@ -26,9 +31,17 @@ Instalacja SDL2:
 | Arch                | `sudo pacman -S sdl2`                              |
 | Windows (MSYS2)     | `pacman -S mingw-w64-x86_64-{gcc,SDL2} make`       |
 
+W Homebrew, MSYS2, Archu i Fedorze pod nazwą SDL2 kryje się już
+[`sdl2-compat`](https://github.com/libsdl-org/sdl2-compat), czyli API SDL2
+zrobione na SDL3 (stan na grudzień 2026). Nagłówki i `sdl2-config` są na swoim
+miejscu, więc zwykły build wygląda jak dawniej. Gotowa binarka potrzebuje
+wtedy też SDL3, które menedżer pakietów doinstaluje sam. Różnica wychodzi
+dopiero przy linkowaniu statycznym (niżej).
+
 Budowanie:
 
 ```bash
+mkdir -p data
 cp /sciezka/do/plyty/WACKI.EXE data/
 cp /sciezka/do/plyty/Dane_*.dta data/
 
@@ -39,12 +52,31 @@ make all
 Wynikowa binarka trafia do `dist/wacki` (lub `dist\wacki.exe` na
 Windowsie).
 
+Po każdej zmianie w kodzie, także w nagłówkach, wystarczy samo `make`:
+Makefile przebuduje, co trzeba. `make clean` jest potrzebne przy zmianie
+samych opcji, np. gdy po zwykłym buildzie robisz statyczny.
+
 Dla artefaktu releasowego bez zależności od `libSDL2` / `SDL2.dll`
 linkuj SDL2 statycznie:
 
 ```bash
 make all STATIC_SDL2=1
 ```
+
+Potrzebna jest do tego statyczna biblioteka SDL2:
+
+- **MSYS2** ma ją w pakiecie, razem z SDL3 w środku. Tak powstaje wydanie na
+  Windowsa.
+- **Homebrew** jej nie ma, bo `sdl2-compat` nie buduje się statycznie na
+  macOS, i linkowanie kończy się błędem `Undefined symbols`. Trzeba zbudować
+  ze źródeł właściwe SDL2 i wskazać jego `sdl2-config`:
+  ```bash
+  make all STATIC_SDL2=1 SDL2_CFG=/sciezka/do/sdl2/bin/sdl2-config
+  ```
+  CI robi tak na macOS i Linuksie, z SDL2 2.30.10. Gotowe polecenia są w
+  [`build.yml`](.github/workflows/build.yml), w kroku „Build static SDL2 from
+  source".
+- Na **Linuksie** zależy to od dystrybucji.
 
 ---
 
@@ -54,6 +86,7 @@ Build cross-kompilowany dla Miyoo Mini Plus odbywa się w kontenerze
 Docker (wymagany Docker Desktop lub `docker.io`):
 
 ```bash
+mkdir -p data
 cp /sciezka/do/plyty/WACKI.EXE data/
 
 make miyoo
@@ -71,12 +104,12 @@ i `WACKI.EXE` w `data/`.
 
 ## Handheld — Anbernic i PortMaster
 
-Cross-build dla aarch64 + armhf odbywa się w kontenerach Docker
-(Debian bullseye — szeroka zgodność glibc; wymagana obsługa
-`linux/arm64` i `linux/arm/v7`, którą Docker Desktop na Apple Silicon
-ma od ręki):
+Cross-build dla aarch64 + armhf odbywa się w kontenerze Docker z Debianem
+bullseye, dzięki czemu binarkom wystarcza glibc 2.31 i SDL2 2.0.14. Kontener
+jest amd64 i ma kompilatory skrośne, emulacja ARM nie jest potrzebna:
 
 ```bash
+mkdir -p data
 cp /sciezka/do/plyty/WACKI.EXE data/
 
 ./tools/build-portmaster.sh        # buduje obie architektury
@@ -101,6 +134,7 @@ Cross-build przez obraz Docker **ps2dev** (toolchain
 `mips64r5900el-ps2-elf` + SDL2-PS2). Na hoście wystarczy `docker`:
 
 ```bash
+mkdir -p data
 cp /sciezka/do/plyty/WACKI.EXE data/
 
 ./tools/build-ps2.sh        # buduje dist/wacki-ps2.elf
@@ -114,7 +148,8 @@ domyślnie zostają (przydatne do debugowania przez PINE/PCSX2).
 
 Tryb wideo (PAL / NTSC / 480p) wybiera się **w runtime** — ekranem wyboru
 przy starcie ELF-a (domyślnie NTSC). Bootowalny obraz ISO z danymi w środku —
-do PCSX2 bez konfiguracji HostFS — składa `./tools/build-ps2-iso.sh`.
+do PCSX2 bez konfiguracji HostFS — składa `./tools/build-ps2-iso.sh`; do tego
+w `data/` muszą leżeć także pliki `Dane_*.dta`.
 
 ---
 
@@ -128,6 +163,7 @@ targety Android nie buduje się przez `make` — projekt żyje w katalogu
 # źródła SDL2 (submoduł, jednorazowo)
 git submodule update --init --recursive
 
+mkdir -p data
 cp /sciezka/do/plyty/WACKI.EXE data/
 make                              # generuje src/embedded_wacki_pe.c (wszywany blob)
 
@@ -141,6 +177,6 @@ Android Studio dociągnie SDK 34 + NDK + CMake przy pierwszym „Sync".
 APK jest małe — **danych gry (`DANE_*.DTA`) nie ma w paczce**. Przy pierwszym
 uruchomieniu launcher prosi o wskazanie folderu z plikami `.DTA` (przez Storage
 Access Framework); gra **czyta je wprost z tego folderu** (przez `content://`
-fd), bez kopiowania. Sterowanie dotykiem: dotknięcie = klik/chodzenie, dwa
-palce / Tab = zmiana postaci, Wstecz = menu pauzy. Szczegóły i rozwiązywanie
-problemów: `android/README.md`.
+fd), bez kopiowania. Sterowanie dotykiem: dotknięcie = klik/chodzenie, mały
+przycisk po prawej albo Tab = zmiana postaci, Wstecz = pytanie o wyjście.
+Szczegóły i rozwiązywanie problemów: [`android/README.md`](android/README.md).
