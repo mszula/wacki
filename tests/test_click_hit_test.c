@@ -718,9 +718,35 @@ TEST(click_raw_frame_never_reads_past_the_file)
 #define SHAPE_X 100
 #define SHAPE_Y 100
 #define SHAPE_AREA_MARGIN 40     /* covers a 2x sprite and its hot-spot */
+#define SPRITE_DEPTH 120
 
-static void assert_clickable_equals_drawn(uint16_t flags, uint16_t scale,
-                                          int foot_anchored)
+/* Scenery that covers the left part of the shape in every placement used
+ * here: vertical stripes, one byte wide, from left of the sprite to its
+ * middle. */
+static int16_t s_scenery_depth;      /* 0 = no scenery */
+
+static void install_scenery(int16_t depth)
+{
+    enum { STRIPES_W = 40, STRIPES_H = 60 };
+    static Entity  mask;
+    static uint8_t bits[STRIPES_H * STRIPES_W / 8];
+    for (int i = 0; i < (int)sizeof bits; ++i) bits[i] = (i & 1) ? 0xFF : 0x81;
+
+    memset(&mask, 0, sizeof mask);
+    EOFF(&mask, CLICK_OFF_KIND,         uint16_t) = CLICK_KIND_MASK;
+    EOFF(&mask, ENT_OFF_DRAWN_X,        int16_t)  = SHAPE_X - STRIPES_W + 4;
+    EOFF(&mask, ENT_OFF_DRAWN_Y,        int16_t)  = SHAPE_Y - STRIPES_H / 2;
+    EOFF(&mask, ENT_OFF_WIDTH,          uint16_t) = STRIPES_W;
+    EOFF(&mask, ENT_OFF_HEIGHT,         uint16_t) = STRIPES_H;
+    EOFF(&mask, ENT_OFF_CLICK_FOOT_Y,   int16_t)  = depth;
+    EOFF(&mask, ENT_OFF_PIXELS_SLOT,    uint16_t) = MASK_FLAG_ACTIVE | MASK_SHAPE_1BPP;
+    EOFF(&mask, ENT_OFF_PIXEL_SLOT_ALT, uint32_t) = ent_ptr_intern(bits);
+    LinkEntityToList(&g_render_list_head, &mask, 0);
+}
+
+/* Returns the number of pixels drawn. */
+static int assert_clickable_equals_drawn(uint16_t flags, uint16_t scale,
+                                         int foot_anchored)
 {
     /* An asymmetric pattern, so a mirrored or shifted map can't pass. */
     static uint8_t   raw[SHAPE_W * SHAPE_H];
@@ -745,8 +771,10 @@ static void assert_clickable_equals_drawn(uint16_t flags, uint16_t scale,
     *(int16_t  *)(ob + 0x24) = SHAPE_Y;
     *(uint16_t *)(ob + 0x3A) = foot_anchored ? 2 : 0;
     *(uint16_t *)(ob + 0x58) = scale;
+    *(int16_t  *)(ob + 0x26) = SPRITE_DEPTH;
 
     LinkEntityToList(&g_render_list_head, o, 0);
+    if (s_scenery_depth) install_scenery(s_scenery_depth);
     EntityRenderAll(g_render_list_head);           /* allocates the buffer */
     memset(g_back_shadow, 0, (size_t)g_screen_w * g_screen_h);
     EntityRenderAll(g_render_list_head);
@@ -762,8 +790,9 @@ static void assert_clickable_equals_drawn(uint16_t flags, uint16_t scale,
             }
         }
     }
-    ASSERT_TRUE(drawn > 0);
+    if (!drawn) TEST_FAIL_("flags=%04X scale=%d: nothing drawn", flags, scale);
     EntityListClearAll();
+    return drawn;
 }
 
 TEST(click_area_equals_drawn_area)
@@ -775,6 +804,25 @@ TEST(click_area_equals_drawn_area)
     assert_clickable_equals_drawn(0x0001, 117, 1);     /* grown hero */
     assert_clickable_equals_drawn(0x0001, 160, 1);     /* engine maximum */
     assert_clickable_equals_drawn(0x0005,  75, 1);     /* mirrored */
+}
+
+TEST(click_misses_the_part_hidden_by_scenery)
+{
+    static const uint16_t scales[] = { 0, 75, 117 };
+    for (int i = 0; i < 3; ++i) {
+        s_scenery_depth = 0;
+        int whole = assert_clickable_equals_drawn(0x2001, scales[i], i > 0);
+        s_scenery_depth = SPRITE_DEPTH + 1;
+        int cut   = assert_clickable_equals_drawn(0x2001, scales[i], i > 0);
+        ASSERT_TRUE(cut < whole);
+
+        /* Scenery at the same depth, or a sprite without the flag: whole. */
+        s_scenery_depth = SPRITE_DEPTH;
+        ASSERT_EQ(assert_clickable_equals_drawn(0x2001, scales[i], i > 0), whole);
+        s_scenery_depth = SPRITE_DEPTH + 1;
+        ASSERT_EQ(assert_clickable_equals_drawn(0x0001, scales[i], i > 0), whole);
+    }
+    s_scenery_depth = 0;
 }
 
 SUITE(click_hit_test)
@@ -805,4 +853,5 @@ SUITE(click_hit_test)
     RUN_TEST(click_rle_atlas_replaced_at_same_address);
     RUN_TEST(click_raw_frame_never_reads_past_the_file);
     RUN_TEST(click_area_equals_drawn_area);
+    RUN_TEST(click_misses_the_part_hidden_by_scenery);
 }

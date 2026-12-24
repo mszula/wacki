@@ -18,7 +18,9 @@
  *
  * Both walk g_click_list_head via EntityListAt/Count. Sprite payloads
  * (kind=1) carry a verb table indexed by current frame; mask payloads
- * (kind=2) pre-bake the verb at registration time.
+ * (kind=2) pre-bake the verb at registration time. The part of a sprite
+ * hidden behind nearer scenery takes no clicks; those masks are in the
+ * render list.
  */
 
 #include "wacki.h"
@@ -35,21 +37,9 @@ extern Entity *EntityListAt   (int click_list, int idx);
 
 #define NEUTRAL_VERB                  0x26
 
-/* Iterator selector for EntityListAt/Count. */
+/* Iterator selectors for EntityListAt/Count. */
+#define RENDER_LIST_INDEX             0
 #define CLICK_LIST_INDEX              1
-
-/* Click descriptor kinds at +0x08. */
-#define CLICK_KIND_SPRITE             1
-#define CLICK_KIND_MASK               2
-
-/* Mask flag bits at owner+0x14. The low byte (after XOR with HITTABLE)
- * selects the per-pixel test mode. */
-#define MASK_FLAG_ALWAYS_HIT          0x0010
-#define MASK_FLAG_HITTABLE            0x8000
-#define MASK_TEST_8BPP                1
-#define MASK_TEST_1BPP_PACKED         2
-#define MASK_TEST_BBOX                4
-#define MASK_TEST_TERMINATE           8
 
 /* 1bpp mask: MSB packing (each byte stores 8 pixels left-to-right). */
 #define BPP1_HIGH_BIT                 0x80
@@ -67,9 +57,6 @@ extern Entity *EntityListAt   (int click_list, int idx);
 /* Entity flag at +0x08: the whole drawn rectangle is clickable, not just
  * the visible pixels. The original supports it but no script sets it. */
 #define EFLAG_HIT_BBOX                0x1000
-
-/* +0x58 value meaning "native size"; 0 = scale never set, same effect. */
-#define SCALE_PCT_NATIVE              100
 
 /* ---- helpers ------------------------------------------------------- */
 
@@ -195,6 +182,72 @@ static const uint8_t *unpack_frame(const AnimAsset *atlas, uint16_t frame,
     return u->pixels;
 }
 
+/* Pixel test for a kind=2 mask click descriptor. The mask flag at
+ * owner+0x14 selects the test mode; ACTIVE bit (or ALWAYS_HIT override)
+ * must be set or the mask doesn't fire at all. */
+static int pixel_hit_mask(Entity *owner, int16_t mouse_x, int16_t mouse_y)
+{
+    int16_t  ox = EOFF(owner, ENT_OFF_DRAWN_X, int16_t);
+    int16_t  oy = EOFF(owner, ENT_OFF_DRAWN_Y, int16_t);
+    uint16_t ow = EOFF(owner, ENT_OFF_WIDTH,   uint16_t);
+    uint16_t oh = EOFF(owner, ENT_OFF_HEIGHT,  uint16_t);
+    if (mouse_x < ox || mouse_x >= ox + (int)ow ||
+        mouse_y < oy || mouse_y >= oy + (int)oh) return 0;
+
+    uint16_t mask_flag  = EOFF(owner, ENT_OFF_PIXELS_SLOT, uint16_t);
+    int      always_hit = (mask_flag & MASK_FLAG_ALWAYS_HIT) != 0;
+
+    /* HIDE'd masks (ACTIVE cleared) don't fire unless ALWAYS_HIT
+     * forces them through. */
+    if (!always_hit && (mask_flag & MASK_FLAG_ACTIVE) == 0) return 0;
+    if (always_hit) return 1;
+
+    const uint8_t *px =
+        (const uint8_t *)ent_ptr_resolve(EOFF(owner, ENT_OFF_PIXEL_SLOT_ALT, uint32_t));
+    int lx = mouse_x - ox;
+    int ly = mouse_y - oy;
+
+    switch (mask_flag ^ MASK_FLAG_ACTIVE) {
+    case MASK_SHAPE_8BPP:
+        return px && px[ly * (int)ow + lx] != 0;
+
+    case MASK_SHAPE_1BPP: {
+        if (!px) return 0;
+        int     stride = (ow + 7) / BPP1_BITS_PER_BYTE;
+        uint8_t byte   = px[ly * stride + lx / BPP1_BITS_PER_BYTE];
+        return (byte & (BPP1_HIGH_BIT >> (lx & BPP1_BIT_INDEX_MASK))) != 0;
+    }
+
+    case MASK_SHAPE_BBOX:
+        return 1;
+
+    case MASK_SHAPE_TERMINATE:
+    default:
+        /* TERMINATE explicitly says "this mask never hits" — original
+         * also cleared a global continue flag, but our sequential
+         * walk handles that naturally by simply skipping the entry. */
+        return 0;
+    }
+}
+
+/* Is this point of the sprite hidden by scenery in front of it? Same rule
+ * as in EntityRenderAll: an active mask with a larger depth than the
+ * sprite's cuts its shape out of the sprite. */
+static int hidden_by_mask(const Entity *sprite, int16_t x, int16_t y)
+{
+    if (!(EOFF(sprite, ENT_OFF_FLAGS1, uint16_t) & EFLAG_CUT_BY_MASKS)) return 0;
+    int16_t depth = EOFF(sprite, ENT_OFF_FOOT_Y, int16_t);
+
+    int n = EntityListCount(RENDER_LIST_INDEX);
+    for (int i = 0; i < n; ++i) {
+        Entity *mask = EntityListAt(RENDER_LIST_INDEX, i);
+        if (!mask || EOFF(mask, CLICK_OFF_KIND, uint16_t) != CLICK_KIND_MASK) continue;
+        if (EOFF(mask, ENT_OFF_CLICK_FOOT_Y, int16_t) > depth && pixel_hit_mask(mask, x, y))
+            return 1;
+    }
+    return 0;
+}
+
 /* Pixel test for a kind=1 click descriptor: is the sprite's visible pixel
  * under the mouse? Also returns the current frame so the verb-table lookup
  * can use it. */
@@ -222,57 +275,11 @@ static int pixel_hit_sprite(Entity *owner, int16_t mouse_x, int16_t mouse_y,
     if (!px) return 0;
     if (p.atlas->kind == ATLAS_KIND_RLE) {
         px = unpack_frame(p.atlas, p.frame, px, p.src_w * p.src_h);
-        return px && px[index] != 0;
-    }
-    return index < AnimFrameRleSrcLen(p.atlas, px) && px[index] != 0;
-}
-
-/* Pixel test for a kind=2 mask click descriptor. The mask flag at
- * owner+0x14 selects the test mode; HITTABLE bit (or ALWAYS_HIT override)
- * must be set or the mask doesn't fire at all. */
-static int pixel_hit_mask(Entity *owner, int16_t mouse_x, int16_t mouse_y)
-{
-    int16_t  ox = EOFF(owner, ENT_OFF_DRAWN_X, int16_t);
-    int16_t  oy = EOFF(owner, ENT_OFF_DRAWN_Y, int16_t);
-    uint16_t ow = EOFF(owner, ENT_OFF_WIDTH,   uint16_t);
-    uint16_t oh = EOFF(owner, ENT_OFF_HEIGHT,  uint16_t);
-    if (mouse_x < ox || mouse_x >= ox + (int)ow ||
-        mouse_y < oy || mouse_y >= oy + (int)oh) return 0;
-
-    uint16_t mask_flag  = EOFF(owner, ENT_OFF_PIXELS_SLOT, uint16_t);
-    int      always_hit = (mask_flag & MASK_FLAG_ALWAYS_HIT) != 0;
-
-    /* HIDE'd masks (HITTABLE cleared) don't fire unless ALWAYS_HIT
-     * forces them through. */
-    if (!always_hit && (mask_flag & MASK_FLAG_HITTABLE) == 0) return 0;
-    if (always_hit) return 1;
-
-    const uint8_t *px =
-        (const uint8_t *)ent_ptr_resolve(EOFF(owner, ENT_OFF_PIXEL_SLOT_ALT, uint32_t));
-    int lx = mouse_x - ox;
-    int ly = mouse_y - oy;
-
-    switch (mask_flag ^ MASK_FLAG_HITTABLE) {
-    case MASK_TEST_8BPP:
-        return px && px[ly * (int)ow + lx] != 0;
-
-    case MASK_TEST_1BPP_PACKED: {
         if (!px) return 0;
-        int     stride = (ow + 7) / BPP1_BITS_PER_BYTE;
-        uint8_t byte   = px[ly * stride + lx / BPP1_BITS_PER_BYTE];
-        return (byte & (BPP1_HIGH_BIT >> (lx & BPP1_BIT_INDEX_MASK))) != 0;
-    }
-
-    case MASK_TEST_BBOX:
-        return 1;
-
-    case MASK_TEST_TERMINATE:
-    default:
-        /* TERMINATE explicitly says "this mask never hits" — original
-         * also cleared a global continue flag, but our sequential
-         * walk handles that naturally by simply skipping the entry. */
+    } else if (index >= AnimFrameRleSrcLen(p.atlas, px)) {
         return 0;
     }
+    return px[index] != 0 && !hidden_by_mask(owner, mouse_x, mouse_y);
 }
 
 /* Resolve the verb id for a click descriptor that just matched the

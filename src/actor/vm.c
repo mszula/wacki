@@ -93,7 +93,6 @@ enum {
 #define ENT_PFLAG_FADING_OUT    0x0040   /* clears +0x26 when frame changes */
 #define ENT_PFLAG_FOOT_BAKED    0x0020   /* set when +0x26 has been zeroed by fade-out */
 #define ENT_PFLAG_NO_FOOT_BAKE  0x0200   /* skip the standard +0x26 = +0x0C + +0x10 bake */
-#define ENT_PFLAG_PERSPECTIVE   0x0400   /* foot anchor uses scale_pct from +0x58 */
 
 /* Scaling clamp: drawn scale_pct at +0x58 may not exceed 0xA0 (160%). */
 
@@ -628,6 +627,11 @@ static void ExecEntityScript(Entity *e)
                 EOFF(e, ENT_OFF_PC,         uint16_t) = 0;
                 EOFF(e, ENT_OFF_LOOP_B,     uint16_t) = 0;
                 EOFF(e, ENT_OFF_DELAY,      uint16_t) = 0;
+                /* NOTE: the original finishes the tick on the old atlas and
+                 * shows its picture for one more step. The port draws from
+                 * the atlas slot, so the new picture appears at once and
+                 * must also take its position and size from the new atlas. */
+                atlas = new_atlas;
             }
             reset_entity_walker_state(e);
             break;
@@ -719,31 +723,26 @@ post_exec:
  * stays at the script's anchor while the body's silhouette cycles
  * through poses.
  *
- * perspective-scaled (ENT_PFLAG_PERSPECTIVE):
- * drawn += hot * scale_pct / 100
- * 2× doubled (ENT_PFLAG_DOUBLED):
+ * perspective-scaled (the heroes): drawn += hot * scale_pct / 100
+ * 2× doubled (ENT_PFLAG_DOUBLED):  drawn += hot * 2
  *
- * NOTE: the "perspective" path also fires whenever scale_pct is
- * actually being applied by the renderer — the original engine
- * gates this on ENT_PFLAG_PERSPECTIVE specifically, but actors
- * spawned via the path we've reproduced don't reliably get that
- * flag set. Treating any non-trivial scale_pct as perspective
- * keeps foot anchoring correct both for shrinking (climbing
- * distance) and growing (leftover scale from another actor's
- * action). */
+ * NOTE: the original scales entities with EFLAG_PERSPECTIVE. The
+ * port gives nobody that flag and scales whatever has a scale_pct, which
+ * only the heroes have. */
+    uint16_t scale_pct = EOFF(e, ENT_OFF_SCALE_PCT, uint16_t);
+    int      is_scaled = scale_pct != 0 && scale_pct != SCALE_PCT_NATIVE;
     if (EOFF(e, ENT_OFF_STATE_FLAGS, uint16_t) & ENT_FLAG_ANIM_ACTIVE) {
         uint16_t fid   = EOFF(e, ENT_OFF_FRAME, uint16_t);
         uint16_t flags = EOFF(e, 8, uint16_t);
         if (atlas->off_drawX && atlas->off_drawY && fid < atlas->frame_count) {
-            int16_t  hx      = (int16_t)atlas->off_drawX[fid];
-            int16_t  hy      = (int16_t)atlas->off_drawY[fid];
-            uint16_t scale58 = EOFF(e, ENT_OFF_SCALE_PCT, uint16_t);
+            int16_t hx = (int16_t)atlas->off_drawX[fid];
+            int16_t hy = (int16_t)atlas->off_drawY[fid];
 
-            if (flags & ENT_PFLAG_PERSPECTIVE) {
+            if (is_scaled) {
                 EOFF(e, ENT_OFF_DRAWN_X, int16_t) = (int16_t)(
-                    EOFF(e, ENT_OFF_DRAWN_X, int16_t) + ((int32_t)hx * scale58) / 100);
+                    EOFF(e, ENT_OFF_DRAWN_X, int16_t) + ((int32_t)hx * scale_pct) / SCALE_PCT_NATIVE);
                 EOFF(e, ENT_OFF_DRAWN_Y, int16_t) = (int16_t)(
-                    EOFF(e, ENT_OFF_DRAWN_Y, int16_t) + ((int32_t)hy * scale58) / 100);
+                    EOFF(e, ENT_OFF_DRAWN_Y, int16_t) + ((int32_t)hy * scale_pct) / SCALE_PCT_NATIVE);
             } else if (flags & ENT_PFLAG_DOUBLED) {
                 EOFF(e, ENT_OFF_DRAWN_X, int16_t) =
                     (int16_t)(EOFF(e, ENT_OFF_DRAWN_X, int16_t) + hx * 2);
@@ -773,11 +772,14 @@ post_exec:
 
     /* Standard foot_y bake: ENT_PFLAG_NO_FOOT_BAKE entities (HUD,
  * speech balloons) opt out; everything else gets the conventional
- * "foot = drawn_y + height". This runs AFTER the top-of-post-exec
- * fade-out clear, so it wins when both fire on the same tick. */
+ * "foot = drawn_y + drawn height" (+0x10 keeps the unscaled height).
+ * This runs AFTER the top-of-post-exec fade-out clear, so it wins when
+ * both fire on the same tick. */
     if (!(EOFF(e, 8, uint16_t) & ENT_PFLAG_NO_FOOT_BAKE)) {
-        EOFF(e, ENT_OFF_FOOT_Y, int16_t) = (int16_t)(
-            EOFF(e, ENT_OFF_HEIGHT, int16_t) + EOFF(e, ENT_OFF_DRAWN_Y, int16_t));
+        int drawn_h = EOFF(e, ENT_OFF_HEIGHT, uint16_t);
+        if (is_scaled) drawn_h = drawn_h * scale_pct / SCALE_PCT_NATIVE;
+        EOFF(e, ENT_OFF_FOOT_Y, int16_t) =
+            (int16_t)(EOFF(e, ENT_OFF_DRAWN_Y, int16_t) + drawn_h);
     }
 }
 

@@ -42,8 +42,6 @@ extern void   *xmalloc(uint32_t sz);
 #define ACTOR_KIND              2
 #define CLICK_PAYLOAD_KIND      4
 
-#define CLICK_KIND_SPRITE       1   /* descriptor.kind for op-0x30 sprites */
-
 /* Spawn flag bits. */
 #define SPAWN_FLAG_DOUBLED      0x0004   /* sprite drawn at 2× */
 #define SPAWN_FLAG_NO_DOUBLE    0x0510   /* presence forces DOUBLED off */
@@ -132,6 +130,11 @@ Entity *SpawnActorEntity(uint16_t id, AnimAsset *atlas, uint16_t init_frame,
     EOFF(e, ENT_OFF_ANCHOR_X,      uint16_t) = (uint16_t)init_x;
     EOFF(e, ENT_OFF_ANCHOR_Y,      uint16_t) = (uint16_t)init_y;
     EOFF8(e, ENT_OFF_STATE_FLAGS) |= STATE_ANIM_ACTIVE_BIT;
+    /* NOTE: the original adds EFLAG_PERSPECTIVE as well. The port scales the
+     * heroes by their scale alone; with that flag the walker would also
+     * shorten their steps in the distance. */
+    EOFF(e, ENT_OFF_FLAGS1,        uint16_t) |=
+        EFLAG_CUT_BY_MASKS | EFLAG_ALPHA_PLANE | EFLAG_LIT;
 
     preset_actor_drawn_position(e, atlas, init_x, init_y, init_frame);
 

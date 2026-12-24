@@ -82,6 +82,8 @@ extern void ScriptCallPalLoad   (uint16_t fade_step, uint32_t selector, int with
 extern int  ScriptCallPalFadeStep(void);   /* returns 1 when fade complete */
 extern void ScriptCallBgMaskSetup(const char *name);     /* op 0x2C */
 extern void ScriptCallRegMaskList(uint16_t id, uint32_t click_ptr, int verb_table);  /* op 0x2E/0x2F */
+extern void ScriptCallMaskSetActive(uint16_t id, uint16_t frame, int active);  /* op 0x50 */
+extern void ScriptCallMaskSetDepth (uint16_t id, uint16_t frame, int16_t depth);  /* op 0x51 */
 extern void ScriptCallLoadAsset (const char *name, uint16_t id);
 extern void ScriptCallSpawnEntity(uint16_t id, uint16_t flags,
                                   uint32_t click_payload_addr,
@@ -1219,72 +1221,13 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
         case OP_PAL_FADE_STEP: g_return_reg = (uint16_t)ScriptCallPalFadeStep(); break;
         case OP_PAL_LOAD_INSTANT: ScriptCallPalLoad(0,  i32_at4, 0); break;
 
-        /* ---- subanim toggles ---------------------------------------- */
-        case OP_SUBANIM_HIDE_TOGGLE: {                            /* SUBANIM_HIDE_TOGGLE — 
- * with Ghidra case OP_SUBANIM_HIDE_TOGGLE:
- * whose +0x16 == asset->pixel_ptrs[frame];
- * } */
-            extern void *FindUpdateRegistration(uint16_t kind, uint16_t id);
-            extern int   EntityListCount(int);
-            extern Entity *EntityListAt(int, int);
-            extern void *ent_ptr_resolve(uint32_t slot);
-            AnimAsset *asset = (AnimAsset *)FindUpdateRegistration(1, reg_id);
-            uint16_t frame = (len >= 2) ? pc[2] : 0;
-            uint16_t flag  = (len >= 2) ? pc[3] : 0;
-            int matched = 0;
-            if (asset && asset->pixel_ptrs && frame < asset->frame_count) {
-                void *target_pix = asset->pixel_ptrs[frame];
-                int nclk = EntityListCount(1);          /* click list */
-                for (int i = 0; i < nclk; ++i) {
-                    Entity *m = EntityListAt(1, i);
-                    if (!m) continue;
-                    uint8_t *mb = (uint8_t *)m;
-                    if (*(uint16_t *)(mb + 8) != 2) continue; /* kind=2 click */
-                    Entity *owner = (Entity *)ent_ptr_resolve(*(uint32_t *)(mb + 0x0a));
-                    if (!owner) continue;
-                    void *owner_pix =
-                        ent_ptr_resolve(*(uint32_t *)((uint8_t *)owner + 0x16));
-                    if (owner_pix != target_pix) continue;
-                    uint8_t *ob = (uint8_t *)owner;
-                    if (flag == 0) *(uint16_t *)(ob + 0x14) &= (uint16_t)~0x8000u;
-                    else            ob[0x15] |= 0x80;
-                    matched = 1;
-                    break;
-                }
-            }
-            LOG_TRACE("op50", "id=%u asset=%s frame=%u flag=%u → %s%s", reg_id, asset ? asset->name : "(none)", frame, flag, flag == 0 ? "HIDE" : "SHOW", matched ? "" : " (NO MASK MATCHED)");
+        /* ---- walk-behind masks -------------------------------------- */
+        case OP_SUBANIM_HIDE_TOGGLE:   /* [frame, on]: switch a mask on / off */
+            if (len >= 2) ScriptCallMaskSetActive(reg_id, pc[2], pc[3]);
             break;
-        }
-        case OP_SUBANIM_SET_PARAM: {                            /* SUBANIM_SET_PARAM — 
- * with Ghidra case OP_SUBANIM_SET_PARAM: same asset+frame lookup as 0x50,
- * then writes local_158[3] into mask's +0x12 (foot_y mirror
- * used for z-sort + hit-test bbox bottom). */
-            extern void *FindUpdateRegistration(uint16_t kind, uint16_t id);
-            extern int   EntityListCount(int);
-            extern Entity *EntityListAt(int, int);
-            extern void *ent_ptr_resolve(uint32_t slot);
-            AnimAsset *asset = (AnimAsset *)FindUpdateRegistration(1, reg_id);
-            uint16_t frame = (len >= 2) ? pc[2] : 0;
-            uint16_t val   = (len >= 2) ? pc[3] : 0;
-            if (asset && asset->pixel_ptrs && frame < asset->frame_count) {
-                void *target_pix = asset->pixel_ptrs[frame];
-                int nclk = EntityListCount(1);
-                for (int i = 0; i < nclk; ++i) {
-                    Entity *m = EntityListAt(1, i);
-                    if (!m) continue;
-                    uint8_t *mb = (uint8_t *)m;
-                    if (*(uint16_t *)(mb + 8) != 2) continue;
-                    Entity *owner = (Entity *)ent_ptr_resolve(*(uint32_t *)(mb + 0x0a));
-                    if (!owner) continue;
-                    void *owner_pix =
-                        ent_ptr_resolve(*(uint32_t *)((uint8_t *)owner + 0x16));
-                    if (owner_pix != target_pix) continue;
-                    *(uint16_t *)((uint8_t *)owner + 0x12) = val;
-                    break;
-                }
-            }
+        case OP_SUBANIM_SET_PARAM:     /* [frame, depth]: move a mask in depth */
+            if (len >= 2) ScriptCallMaskSetDepth(reg_id, pc[2], (int16_t)pc[3]);
             break;
-        }
 
         /* ---- dialogue subsystem -------------------------------------
          *

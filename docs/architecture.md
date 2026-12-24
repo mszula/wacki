@@ -250,7 +250,8 @@ Tryby alpha-plane:
 - 2 = 2D box filter + RGB12 kwantyzacja
 
 Tint przez `SetAlphaTint(bgr)` (0x808080 = identity); LUT-y auto-rebuilds
-przy `InstallPalette`.
+przy `InstallPalette`. Renderer używa z tego tylko `TintPixels`: przebarwia
+klatki sprite'ów z flagą `0x10` w pokojach ze źródłami światła (op `0x41`).
 
 ---
 

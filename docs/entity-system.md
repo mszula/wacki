@@ -17,7 +17,7 @@ Najważniejsze pola:
 | Offset | Pole | Co trzyma |
 |---:|---|---|
 | `+0x00` | `width`, `height` | (port-only) tylko dla kind=1 speech balloons |
-| `+0x08` | `flags` (u16) | 0x01 RENDERABLE, 0x04 DOUBLED, 0x20 ONESHOT_BG_PEND, 0x40 FADE_OR_BG, 0x80 HIDDEN, 0x100 ALPHA_PLANE, 0x200 NO_FOOT_BAKE, 0x400 PERSPECTIVE, 0x2000 SKY, 0x8000 PENDING_FREE |
+| `+0x08` | `flags` (u16) | 0x01 RENDERABLE, 0x04 DOUBLED, 0x20 ONESHOT_BG_PEND, 0x40 FADE_OR_BG, 0x80 HIDDEN, 0x100 ALPHA_PLANE, 0x200 NO_FOOT_BAKE, 0x400 PERSPECTIVE, 0x2000 CUT_BY_MASKS, 0x8000 PENDING_FREE |
 | `+0x0A` | `drawn_x` | Pozycja gdzie ostatnio narysowany (set przez VM lub render path) |
 | `+0x0C` | `drawn_y` | j.w. |
 | `+0x0E` | verb_table (slot) | Pointer (przez ent_ptr_intern) do tabeli verbów dla kind=1 |

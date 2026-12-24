@@ -137,6 +137,7 @@ void BlitSpriteScaledColorKeyFlip(int16_t dx, int16_t dy,
  *     (skipped during box-filter accumulation). */
 void RebuildAlphaQuantLuts(void);
 void SetAlphaTint(uint32_t bgr);
+void TintPixels(uint8_t *px, int count);
 void BlitAlphaScaled(uint16_t src_w, uint16_t src_h, const uint8_t *src,
                      uint16_t dst_w, uint16_t dst_h, uint8_t *dst,
                      uint16_t mode);
@@ -222,6 +223,8 @@ void     SoundQueueEnqueue(int16_t x, int16_t y, uint32_t rgb,
                            uint16_t radius);
 /* Blend all sources at (lx, ly) → packed 0xBBGGRR tint (empty → 0x808080). */
 uint32_t AlphaTintForListener(int16_t lx, int16_t ly);
+/* How many sources the room has; 0 = no positional light at all. */
+int      AlphaTintSourceCount(void);
 
 /* Grafika menu "video_mode" toggle — gates the alpha-plane tint/lighting
  * effect. Non-zero = effect on. */

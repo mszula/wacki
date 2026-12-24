@@ -88,6 +88,8 @@ extern void run_suite_viewer_vflic(int *, int *);
 extern void run_suite_actor_walk(int *, int *);
 extern void run_suite_dialog_stack(int *, int *);
 extern void run_suite_scene_input(int *, int *);
+extern void run_suite_walkbehind_masks(int *, int *);
+extern void run_suite_sprite_light(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -159,6 +161,8 @@ static const struct suite kSuites[] = {
     { "actor_walk",          run_suite_actor_walk },
     { "dialog_stack",        run_suite_dialog_stack },
     { "scene_input",         run_suite_scene_input },
+    { "walkbehind_masks",    run_suite_walkbehind_masks },
+    { "sprite_light",        run_suite_sprite_light },
 };
 
 int main(int argc, char **argv)

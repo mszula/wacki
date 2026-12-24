@@ -85,6 +85,23 @@
 #define CLICK_OFF_VERB_TABLE_SLOT   0x0E
 #define CLICK_OFF_CACHED_VERB       0x12
 
+/* Values at CLICK_OFF_KIND. A mask entity itself (ops 0x2E / 0x2F) carries
+ * CLICK_KIND_MASK there too. In the render list that identifies it: every
+ * sprite has EFLAG_RENDERABLE set in the same field. */
+#define CLICK_KIND_SPRITE           1
+#define CLICK_KIND_MASK             2
+
+/* Mask flags, at ENT_OFF_PIXELS_SLOT of a mask entity. ACTIVE is what op
+ * 0x50 toggles: a mask without it neither hides sprites nor takes clicks.
+ * The rest of the field is the shape: 8bpp (0 = hole), 1bpp packed
+ * MSB-first with rows padded to a byte, or the whole rectangle. */
+#define MASK_FLAG_ACTIVE            0x8000
+#define MASK_FLAG_ALWAYS_HIT        0x0010
+#define MASK_SHAPE_8BPP             1
+#define MASK_SHAPE_1BPP             2
+#define MASK_SHAPE_BBOX             4
+#define MASK_SHAPE_TERMINATE        8
+
 /* ---- common entity flag bits -------------------------------------- */
 
 /* Primary flags (byte at ENT_OFF_FLAGS1 / +0x08, accessed as u16). */
@@ -98,7 +115,7 @@
 #define EFLAG_ALPHA_PLANE       0x0100
 #define EFLAG_NO_FOOT_BAKE      0x0200
 #define EFLAG_PERSPECTIVE       0x0400
-#define EFLAG_SKY               0x2000
+#define EFLAG_CUT_BY_MASKS      0x2000    /* nearer walk-behind masks hide it */
 #define EFLAG_PENDING_FREE      0x8000
 
 /* Subset accessed via byte ENT_OFF_FLAGS1 (8-bit). */
@@ -112,5 +129,9 @@
 
 /* Scale clamp: drawn scale_pct at +0x58 may not exceed 160 %. */
 #define ENT_SCALE_MAX           0xA0
+
+/* Scale at which a sprite has its atlas size. 0 = scale never set, which
+ * has the same effect. */
+#define SCALE_PCT_NATIVE        100
 
 #endif /* WACKI_ENTITY_OFFSETS_H */

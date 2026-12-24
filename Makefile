@@ -243,6 +243,7 @@ TEST_SRCS = \
 	tests/test_virtual_cursor.c    tests/test_flic_stream.c \
 	tests/test_viewer_vflic.c      tests/test_actor_walk.c \
 	tests/test_dialog_stack.c      tests/test_scene_input.c \
+	tests/test_walkbehind_masks.c  tests/test_sprite_light.c \
 	tests/test_engine_stubs.c      tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
