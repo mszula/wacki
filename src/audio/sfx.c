@@ -79,11 +79,13 @@ struct SfxTable {
     int               channel;      /* mixer channel we were given, or -1 */
     uint32_t          serial;       /* s_mix[channel].serial of our sound */
     unsigned          intro_heard;  /* bit per WAV: its loop has jumped back */
+    int               off_screen;   /* see SetAssetSfxOnScreen */
 };
 
 enum SfxPlayMode {
     SFX_PLAY_ONCE,          /* ignore the file's loop */
     SFX_PLAY_LOOP,          /* loop if the file says so */
+    SFX_PLAY_LOOP_ONLY,     /* same, but don't play a file without a loop */
     SFX_PLAY_SKIP_INTRO     /* same, but begin at the loop start */
 };
 
@@ -384,9 +386,9 @@ static int sfx_retrigger(struct SfxTable *t)
     return ch != NULL;
 }
 
-/* Silence `t`'s sound and forget it. Leaves the mixer channel alone when
- * it no longer belongs to `t`. */
-static void sfx_stop(struct SfxTable *t, const char *reason)
+/* Silence `t`'s sound but remember which WAV it was. Leaves the mixer
+ * channel alone when it no longer belongs to `t`. */
+static void sfx_silence(struct SfxTable *t, const char *reason)
 {
     MIX_DEV_LOCK();
     struct MixChannel *ch = sfx_own_channel(t);
@@ -397,9 +399,15 @@ static void sfx_stop(struct SfxTable *t, const char *reason)
                   t->wavs[t->cur_wav], t->asset, t->channel, reason);
         mixer_stop_channel(t->channel);
     }
-    t->cur_wav = -1;
     t->channel = -1;
     t->serial  = 0;
+}
+
+/* Silence `t`'s sound and forget it. */
+static void sfx_stop(struct SfxTable *t, const char *reason)
+{
+    sfx_silence(t, reason);
+    t->cur_wav = -1;
 }
 
 /* The asset is gone: stop its sound, and let a reload start afresh. */
@@ -407,6 +415,7 @@ static void sfx_release(struct SfxTable *t, const char *reason)
 {
     sfx_stop(t, reason);
     t->intro_heard = 0;
+    t->off_screen  = 0;
 }
 
 /* Stop every [sampl] sound. Called on scene transition and on leaving the
@@ -434,6 +443,18 @@ void StopAllSfxForAsset(const char *asset_name)
 static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
                                uint8_t gain_r, enum SfxPlayMode mode);
 
+/* Play the line's current WAV from its beginning. */
+static void sfx_play(struct SfxTable *t, enum SfxPlayMode mode)
+{
+    /* Once a loop has jumped back, the original also starts the sound from
+     * the loop start the next time, for as long as the asset stays loaded:
+     * the film projector spins up only once. */
+    if ((t->intro_heard >> t->cur_wav) & 1u) mode = SFX_PLAY_SKIP_INTRO;
+    t->channel = play_on_sfx_channel(t->wavs[t->cur_wav], SFX_DEFAULT_GAIN,
+                                     SFX_DEFAULT_GAIN, mode);
+    t->serial  = t->channel >= 0 ? s_mix[t->channel].serial : 0;
+}
+
 /* Start frame: play a random WAV of the line in place of whatever the line
  * played before. */
 static void sfx_start(struct SfxTable *t)
@@ -444,13 +465,32 @@ static void sfx_start(struct SfxTable *t)
 
     sfx_stop(t, "replaced");
     t->cur_wav = pick;
-    /* Once a loop has jumped back, the original also starts the sound from
-     * the loop start the next time, for as long as the asset stays loaded:
-     * the film projector spins up only once. */
-    t->channel = play_on_sfx_channel(
-        t->wavs[pick], SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN,
-        (t->intro_heard >> pick) & 1u ? SFX_PLAY_SKIP_INTRO : SFX_PLAY_LOOP);
-    t->serial  = t->channel >= 0 ? s_mix[t->channel].serial : 0;
+    if (!t->off_screen) sfx_play(t, SFX_PLAY_LOOP);
+}
+
+/* An entity showing `asset_name` was drawn on or off the screen. The
+ * original keeps an asset silent while it is off the screen: whatever it
+ * plays is cut when it leaves, start frames out there make no sound, and a
+ * loop resumes when it comes back. That is what ends the engine of a plane
+ * that has flown away; its line has no stop frame. */
+void SetAssetSfxOnScreen(const char *asset_name, int on_screen)
+{
+    if (!asset_name) return;
+    for (int i = 0; i < g_sfx_table_count; ++i) {
+        struct SfxTable *t = &g_sfx_table[i];
+        if (t->off_screen == !on_screen) continue;
+        if (strcmp(t->asset, asset_name) != 0) continue;
+        t->off_screen = !on_screen;
+        if (t->cur_wav < 0) continue;
+        if (t->off_screen) {
+            sfx_silence(t, "off screen");
+        } else {
+            sfx_play(t, SFX_PLAY_LOOP_ONLY);
+            /* A one-shot is over. Forgetting it saves loading the file
+             * again every time the entity crosses the edge. */
+            if (t->channel < 0) t->cur_wav = -1;
+        }
+    }
 }
 
 /* One frame change of `asset_name`: tick each of its tables. The first
@@ -538,6 +578,10 @@ static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
     struct MixLoop loop = { 0, 0 };
     if (!mixer_load_wav_loop(wav_name, &buf, &len, &loop)) {
         LOG_TRACE("sfx", "cannot load '%s'", wav_name);
+        return -1;
+    }
+    if (mode == SFX_PLAY_LOOP_ONLY && loop.end == 0) {
+        SDL_free(buf);
         return -1;
     }
     mixer_assign_region(slot, buf, len, mode == SFX_PLAY_ONCE ? NULL : &loop,

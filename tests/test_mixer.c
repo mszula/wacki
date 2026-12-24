@@ -25,6 +25,11 @@ extern void TriggerFrameSfx(const char *asset_name, int frame);
 extern void StopAllSfxForAsset(const char *asset_name);
 extern int  PlaySfxAndGetChannel(const char *wav_name);
 extern void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset);
+extern void EntityWalkerTick(Entity *head);
+extern void EntityListClearAll(void);
+extern void LinkEntityToList(Entity **head, Entity *e, int position);
+extern uint32_t ent_ptr_intern(void *p);
+extern Entity *g_render_list_head;
 
 #define SFX_CHANNELS (MIX_CHANNEL_COUNT - MIX_CHAN_SFX_START)
 
@@ -500,6 +505,90 @@ TEST(script_that_frees_an_asset_stops_its_sound)
     room_close();
 }
 
+/* ---- an asset is heard only while it is on the screen ----------------- */
+
+/* One prop on the render list whose script picks a frame and ends the tick.
+ * The room has [sampl] lines for it: plane.wyc, 40 px wide. */
+static uint16_t s_plane_w[3] = { 40, 40, 40 }, s_plane_h[3] = { 20, 20, 20 };
+static int16_t  s_plane_dx[3], s_plane_dy[3];
+static uint8_t  s_plane_px[1], *s_plane_px_ptrs[3] = {
+    s_plane_px, s_plane_px, s_plane_px };
+static AnimAsset s_plane = {
+    .frame_count = 3, .off_widths = s_plane_w, .off_heights = s_plane_h,
+    .off_drawX = (uint16_t *)s_plane_dx, .off_drawY = (uint16_t *)s_plane_dy,
+    .pixel_ptrs = s_plane_px_ptrs, .name = "plane.wyc" };
+static uint8_t s_plane_ent[256];
+
+#define PVM_SET_FRAME 0x06
+#define PVM_STOP_RESET 0x1F
+
+/* Run one tick of the prop at anchor `x`, showing `frame`. */
+static void plane_tick(int x, int frame)
+{
+    static uint8_t code[8];
+    code[0] = PVM_SET_FRAME;  code[1] = 2;
+    code[2] = (uint8_t)frame; code[3] = 0;
+    code[4] = PVM_STOP_RESET; code[5] = 1;
+    memset(s_plane_ent, 0, sizeof s_plane_ent);
+    EOFF(s_plane_ent, ENT_OFF_ATLAS_SLOT, uint32_t)    = ent_ptr_intern(&s_plane);
+    EOFF(s_plane_ent, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(code);
+    EOFF(s_plane_ent, ENT_OFF_ANCHOR_X, int16_t)       = (int16_t)x;
+    EntityListClearAll();
+    LinkEntityToList(&g_render_list_head, (Entity *)s_plane_ent, 0);
+    EntityWalkerTick(NULL);
+    EntityListClearAll();
+}
+
+TEST(loop_is_silent_while_its_asset_is_off_screen)
+{
+    room_open("[animacja] plane.wyc\n[sampl] engine.wav (0,)\n");
+    loop_wav("engine.wav", 100, 1000);
+    plane_tick(100, 0);
+    ASSERT_EQ(next_sample(), 1000);
+    plane_tick(WACKI_SCREEN_W, 1);          /* still touching the edge */
+    ASSERT_EQ(next_sample(), 1001);
+    plane_tick(WACKI_SCREEN_W + 1, 1);
+    ASSERT_EQ(next_sample(), 0);
+    plane_tick(WACKI_SCREEN_W + 1, 0);      /* a start frame out there */
+    ASSERT_EQ(next_sample(), 0);
+    plane_tick(-41, 1);
+    ASSERT_EQ(next_sample(), 0);
+    plane_tick(-40, 1);                     /* back: the loop resumes */
+    ASSERT_EQ(next_sample(), 1000);
+    room_close();
+}
+
+TEST(one_shot_is_cut_off_screen_and_does_not_resume)
+{
+    room_open("[animacja] plane.wyc\n[sampl] honk.wav (0,)\n");
+    wav("honk.wav", 100, 1000);
+    plane_tick(100, 0);
+    ASSERT_EQ(next_sample(), 1000);
+    plane_tick(-41, 1);
+    ASSERT_EQ(next_sample(), 0);
+    plane_tick(100, 1);
+    ASSERT_EQ(next_sample(), 0);
+    plane_tick(100, 0);
+    ASSERT_EQ(next_sample(), 1000);
+    room_close();
+}
+
+TEST(stop_frame_off_screen_ends_the_loop_for_good)
+{
+    room_open("[animacja] plane.wyc\n[sampl] engine.wav (0,2)\n");
+    loop_wav("engine.wav", 100, 1000);
+    plane_tick(100, 0);
+    plane_tick(-41, 2);
+    plane_tick(100, 1);
+    ASSERT_EQ(active_sfx_channels(), 0);
+    /* A freed asset starts audible again. */
+    plane_tick(-41, 0);
+    StopAllSfxForAsset("plane.wyc");
+    TriggerFrameSfx("plane.wyc", 0);
+    ASSERT_EQ(next_sample(), 1000);
+    room_close();
+}
+
 SUITE(mixer)
 {
     RUN_TEST(one_shot_plays_to_its_end_and_stops);
@@ -524,4 +613,7 @@ SUITE(mixer)
     RUN_TEST(loops_are_never_pushed_out_by_other_sounds);
     RUN_TEST(music_ignores_the_loop_points_of_the_file);
     RUN_TEST(script_that_frees_an_asset_stops_its_sound);
+    RUN_TEST(loop_is_silent_while_its_asset_is_off_screen);
+    RUN_TEST(one_shot_is_cut_off_screen_and_does_not_resume);
+    RUN_TEST(stop_frame_off_screen_ends_the_loop_for_good);
 }

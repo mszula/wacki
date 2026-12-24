@@ -105,6 +105,7 @@ extern const void *xlat_binary_ptr(uint32_t addr);
 extern int         PeLoaderContainsVA(uint32_t va);
 extern void       *FindUpdateRegistration(uint16_t kind, uint16_t id);
 extern void        TriggerFrameSfx(const char *asset_name, int frame);
+extern void        SetAssetSfxOnScreen(const char *asset_name, int on_screen);
 extern void        EnqueueClickEvent(uint16_t obj, uint16_t verb);
 
 /* Resolve a PE-binary virtual address to a usable pointer in the host
@@ -755,6 +756,19 @@ post_exec:
                     (int16_t)(EOFF(e, ENT_OFF_DRAWN_Y, int16_t) + hy);
             }
         }
+    }
+
+    /* Sounds of an asset are only heard while it is on the screen. Like the
+ * original, look only on the ticks that ran the opcode loop, and use the
+ * frame's own width, not the doubled or perspective-scaled one. */
+    if (delay <= 0 && atlas->off_widths) {
+        uint16_t fid = EOFF(e, ENT_OFF_FRAME, uint16_t);
+        int      x   = EOFF(e, ENT_OFF_DRAWN_X, int16_t);
+        if (atlas->frame_count && fid >= atlas->frame_count) {
+            fid = (uint16_t)(atlas->frame_count - 1);
+        }
+        SetAssetSfxOnScreen(atlas->name, x + atlas->off_widths[fid] >= 0 &&
+                                         x <= WACKI_SCREEN_W);
     }
 
     /* Standard foot_y bake: ENT_PFLAG_NO_FOOT_BAKE entities (HUD,
