@@ -88,27 +88,26 @@ TEST(settings_struct_is_8_bytes)
 TEST(settings_field_order)
 {
     /* The order must match the on-disk byte stream the original engine
-     * wrote — video_mode, sound_on, music_on, pad, voice_on, subtitles,
-     * dialogues, pad. */
+     * wrote. The numbers are the file offsets less the 4 bytes of magic. */
     WackiSettings s = { 0 };
-    s.video_mode = 1;
-    s.sound_on = 2;
-    s.music_on = 3;
-    s.voice_on = 5;
-    s.subtitles_on = 6;
-    s.dialogues_on = 7;
+    s.video_mode       = 1;
+    s.fades_on         = 2;
+    s.all_sound_on     = 3;
+    s.speakers_swapped = 4;
+    s.stereo_on        = 5;
+    s.full_rate_on     = 6;
+    s.dialogues_on     = 7;
+    s.format           = 8;
 
     const uint8_t *b = (const uint8_t *)&s;
     ASSERT_EQ(b[0], 1);
     ASSERT_EQ(b[1], 2);
     ASSERT_EQ(b[2], 3);
-    /* b[3] = pad0 = 0 */
-    ASSERT_EQ(b[3], 0);
+    ASSERT_EQ(b[3], 4);
     ASSERT_EQ(b[4], 5);
     ASSERT_EQ(b[5], 6);
     ASSERT_EQ(b[6], 7);
-    /* b[7] = pad1 = 0 */
-    ASSERT_EQ(b[7], 0);
+    ASSERT_EQ(b[7], 8);
 }
 
 /* ---- default slot name -------------------------------------------------- */

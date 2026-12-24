@@ -446,6 +446,35 @@ TEST(install_palette_first_255_writes_only_one_entry)
     ASSERT_EQ(g_palette_rgb[255 * 3 + 2], 0xEF);
 }
 
+/* ---- FadeOutToBlack --------------------------------------------------- */
+
+/* Frames shown while a white screen goes black; it must end up black. */
+static int frames_of_a_fade(int fades_on)
+{
+    extern int g_stub_presents;             /* test_engine_stubs.c */
+    WackiSettings before = g_save.settings;
+
+    FlipBuffersClearWith(0);                /* makes sure there is a screen */
+    memset(g_palette_rgb, 0xFF, sizeof g_palette_rgb);
+    memset(g_palette_rgb, 0, 3);            /* entry 0 is the target */
+    g_save.settings.fades_on = (uint8_t)fades_on;
+    g_stub_presents = 0;
+    g_headless      = 0;
+    FadeOutToBlack();
+    g_headless      = 1;
+    g_save.settings = before;
+
+    for (size_t i = 0; i < sizeof g_palette_rgb; ++i)
+        if (g_palette_rgb[i] != 0) return -1;
+    return g_stub_presents;
+}
+
+TEST(transitions_off_cut_to_black_in_one_frame)
+{
+    ASSERT_TRUE(frames_of_a_fade(1) > 1);
+    ASSERT_EQ(frames_of_a_fade(0), 1);
+}
+
 SUITE(graphics)
 {
     RUN_TEST(rle_literal_passthrough);
@@ -470,4 +499,5 @@ SUITE(graphics)
     RUN_TEST(blit_sprite_negative_dx_left_clip);
     RUN_TEST(blit_sprite_negative_dy_top_clip);
     RUN_TEST(install_palette_first_255_writes_only_one_entry);
+    RUN_TEST(transitions_off_cut_to_black_in_one_frame);
 }

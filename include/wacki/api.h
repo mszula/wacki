@@ -170,19 +170,17 @@ void StopMenuMusic(void);
 /* Room background music — LAYERED looping playback. Plays every track in
  * `tracks` (count of them) simultaneously, each looped on its own channel,
  * mirroring the original (FUN_00401100 fires all of FUN_00401070's chained
- * nodes). StopRoomMusic silences the layer block. Gated by the same music/
- * sound enables as PlayMenuMusic; the two are mutually exclusive (starting
- * one stops the other). */
+ * nodes). StopRoomMusic silences the layer block. Room and menu music are
+ * mutually exclusive (starting one stops the other). */
 void PlayRoomMusic(char tracks[][KOMNATA_BG_MUSIC_NAME_MAX], int count);
 void StopRoomMusic(void);
 /* Per-frame tick — no-op since the T6 mixer (callback handles loop
  * natively). Kept for API compatibility. */
 void TickMenuMusic(void);
 
-void AudioSetMusicEnabled(int on);
-void AudioSetSfxEnabled  (int on);
-void AudioSetVoiceEnabled(int on);
-void AudioSetSoundEnabled(int on);
+/* Bring the output in line with the Solund options: sound on/off, stereo,
+ * sample rate, order of the speakers. */
+void AudioApplySettings(const WackiSettings *s);
 
 /* T6 audio mixer — single SDL device + callback mixing the channels:
  *   ch 0     = menu/title music (looped)
@@ -230,6 +228,10 @@ int      AlphaTintSourceCount(void);
 /* Grafika menu "video_mode" toggle — gates the alpha-plane tint/lighting
  * effect. Non-zero = effect on. */
 int      GraphicsAlphaFxEnabled(void);
+
+/* Grafika menu "transitions" toggle. Zero = the screen changes at once
+ * instead of fading. */
+int      ScreenFadesEnabled(void);
 
 /* ---- archive.c / depack.c ---------------------------------------- */
 

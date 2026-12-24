@@ -27,6 +27,7 @@ struct FakeWav {
     int         rate;             /* Hz */
     int         frames;           /* mono, 16-bit */
     int16_t     base;
+    int         flat;             /* every frame carries just `base` */
     int         has_smpl;         /* append a `smpl` chunk with one loop */
     uint32_t    loop_start;
     uint32_t    loop_end;         /* inclusive, as in the file format */

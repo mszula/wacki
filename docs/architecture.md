@@ -252,8 +252,8 @@ Pełen opis: [audio-pipeline.md](audio-pipeline.md). Skrót:
 
 - **Mixer** (`src/audio.c`): single `SDL_AudioDevice`, 22050 Hz S16,
   wewnętrznie zawsze stereo. 16 kanałów (0 = music, 1 = dialog,
-  2..5 = tło komnaty, 6..15 = SFX pool). Kanał ma osobne wzmocnienie na
-  stronę, ale dziś wszystko gra na środku.
+  2..5 = tło komnaty, 6..15 = SFX pool). SFX mają panoramę z pozycji
+  encji na ekranie. Opcje z okna SOŁUND zmieniają gotowy miks.
 - **mmiyoo compat**: gdy backend daje mono (Miyoo Mini Plus), mixer
   callback downmix'uje L+R → 1 channel po finalnym mixie. `s_dev_chans`
   trzyma actually-negotiated channel count.
@@ -337,7 +337,7 @@ Pełen opis (atomic write, slot lifecycle, kompatybilność z oryginałem):
 ```
 WackiSaveFile (na dysku = w pamięci):
 ├── magic         "SAVE"
-├── settings      WackiSettings (światło, muzyka, głosy, dymki, dialogi)
+├── settings      WackiSettings (światło, przejścia, dźwięk, dialogi)
 └── slots[10]     WackiSlot:
                   ├── stage_indicator (komnata id; 0 = empty slot)
                   ├── etap_id (1..5)

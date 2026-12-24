@@ -91,6 +91,7 @@ extern void run_suite_scene_input(int *, int *);
 extern void run_suite_walkbehind_masks(int *, int *);
 extern void run_suite_sprite_light(int *, int *);
 extern void run_suite_room_release(int *, int *);
+extern void run_suite_options(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -165,6 +166,7 @@ static const struct suite kSuites[] = {
     { "walkbehind_masks",    run_suite_walkbehind_masks },
     { "sprite_light",        run_suite_sprite_light },
     { "room_release",        run_suite_room_release },
+    { "options",             run_suite_options },
 };
 
 int main(int argc, char **argv)

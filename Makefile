@@ -244,7 +244,7 @@ TEST_SRCS = \
 	tests/test_viewer_vflic.c      tests/test_actor_walk.c \
 	tests/test_dialog_stack.c      tests/test_scene_input.c \
 	tests/test_walkbehind_masks.c  tests/test_sprite_light.c \
-	tests/test_room_release.c \
+	tests/test_room_release.c      tests/test_options.c \
 	tests/test_engine_stubs.c      tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
@@ -271,6 +271,7 @@ TEST_ENGINE_SRCS = \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c src/anim/alpha_blit.c \
 	src/menu/menu_loop.c           src/menu/slot_picker.c \
+	src/menu/options.c                                    \
 	src/flic/decoder.c             src/platform/ps2/save_pair.c \
 	src/platform/android/touch_layout.c src/config.c \
 	src/platform/sdl/virtual_cursor.c

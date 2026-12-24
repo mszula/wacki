@@ -4,8 +4,9 @@
  * src/menu/options.c — in-game options menus.
  *
  *   opszyns.pic — top-level options dispatcher (OpszynsClick)
- *   Solund.pic  — music / subtitles / voice / dialogues / extra toggles
- *   Grafika.pic — graphics flags
+ *   Solund.pic  — sound on/off, 22/11 kHz, stereo/mono, dialogues,
+ *                 swapped speakers
+ *   Grafika.pic — light on the sprites, screen transitions
  *   Pytanie.pic — Y/N quit-confirm (in-game F12 / opszyns→Quit)
  *
  * OpenOptionsMenu is the entry point — invoked from the panel-click
@@ -13,17 +14,10 @@
  * HUD. It snapshots the gameplay backbuffer, captures the save-slot
  * thumbnail, then runs the opszyns dispatcher.
  *
- * Settings persistence: ApplySavedSettings hydrates the s_opt_* statics
- * from g_save.settings on boot; persist_audio_opts writes them back on
- * any sub-menu commit.
- *
- * Field mapping between WackiSettings and the s_opt_* statics:
- *   music_on     ↔ s_opt_music     (Solund 0x12)
- *   sound_on     ↔ sfx mixer gate  (no Solund button — see save.c default)
- *   voice_on     ↔ s_opt_voice     (Solund 0x14)
- *   subtitles_on ↔ s_opt_subtitles (Solund 0x13)
- *   dialogues_on ↔ s_opt_dialogues (Solund 0x15)
- *   video_mode   ↔ s_opt_gfx1      (Grafika 0x12) */
+ * The toggles flip g_save.settings directly, like in the original, and
+ * OpenOptionsMenu writes the save file when the player leaves the options.
+ * ApplySavedSettings passes the settings on to the subsystems that keep a
+ * copy; the rest of the engine asks the getters below. */
 
 #include "wacki.h"
 #include "wacki/log.h"
@@ -44,34 +38,21 @@
 
 /* ---- module state ------------------------------------------------- */
 
-/* Solund.pic toggle flags (mirror WackiSettings fields). */
-static uint8_t s_opt_music     = 1;
-static uint8_t s_opt_subtitles = 1;
-static uint8_t s_opt_voice     = 1;
-static uint8_t s_opt_dialogues = 1;
-static uint8_t s_opt_extra     = 0;   /* semantic still under RE */
-
-/* Grafika.pic toggle flags. */
-static uint8_t s_opt_gfx1 = 1;        /* video_mode */
-static uint8_t s_opt_gfx2 = 1;        /* fast-transitions flag */
-
-/* Exposed for the render path: gfx1 (video_mode) gates the alpha-plane
- * positional tint/lighting effect. */
-int GraphicsAlphaFxEnabled(void) { return s_opt_gfx1; }
+int GraphicsAlphaFxEnabled(void) { return g_save.settings.video_mode != 0; }
+int ScreenFadesEnabled(void)     { return g_save.settings.fades_on   != 0; }
 
 /* SceneDefs are defined further down; forward-declared here so the
  * apply / refresh helpers see them. */
-static SceneDef g_solund_scene;
-static SceneDef g_grafika_scene;
+SceneDef g_solund_scene;
+SceneDef g_grafika_scene;
 static SceneDef g_pytanie_scene;
-static SceneDef g_opszyns_scene;
+SceneDef g_opszyns_scene;
 
 /* External SceneDefs from sibling modules. */
 extern SceneDef g_save_menu_scene;
 extern SceneDef g_load_menu_scene;
 
 /* Engine-side hooks. */
-extern void AudioSetVoiceEnabled(int on);     /* audio.c */
 extern void SnapshotBackbufferForMenu(void);  /* game.c */
 extern uint8_t  g_save_thumb_pending[SAVE_THUMB_W * SAVE_THUMB_H];
 extern uint8_t *g_back_shadow;
@@ -80,61 +61,38 @@ extern int      g_scene_quit;                 /* game.c — Pytanie TAK signal *
 /* Gameplay area is 640×400 (HUD panel covers rows 400..480). */
 #define GAMEPLAY_AREA_HEIGHT_PX     400
 
-/* ---- ApplySavedSettings + persist_audio_opts ---------------------- */
+/* ---- ApplySavedSettings ------------------------------------------- */
 
-/* Pull from g_save.settings (loaded by LoadSaveStateOrInitialize) into
- * the in-memory opt flags + the audio mixer state. Called once at boot
- * AFTER LoadSaveStateOrInitialize so a fresh game uses persisted prefs
- * (or save.c defaults if no save file exists). */
+/* Called at boot, once the save file is loaded, and on leaving Solund. */
 void ApplySavedSettings(void)
 {
-    s_opt_music     = g_save.settings.music_on     ? 1 : 0;
-    s_opt_voice     = g_save.settings.voice_on     ? 1 : 0;
-    s_opt_subtitles = g_save.settings.subtitles_on ? 1 : 0;
-    s_opt_dialogues = g_save.settings.dialogues_on ? 1 : 0;
-    s_opt_gfx1      = g_save.settings.video_mode   ? 1 : 0;
-    uint8_t sfx_on  = g_save.settings.sound_on     ? 1 : 0;
+    const WackiSettings *s = &g_save.settings;
 
-    AudioSetMusicEnabled(s_opt_music);
-    AudioSetSfxEnabled  (sfx_on);
-    AudioSetVoiceEnabled(s_opt_voice);
-    g_subtitles_on  = s_opt_subtitles;
-    g_dialogues_on  = s_opt_dialogues;
-    LOG_TRACE("opt", "applied saved settings: music=%d voice=%d "
-                    "subs=%d dialogs=%d sfx=%d gfx1=%d", s_opt_music, s_opt_voice, s_opt_subtitles, s_opt_dialogues, sfx_on, s_opt_gfx1);
-}
-
-/* Mirror s_opt_* → WackiSettings → Wacki.sav. Called on every toggle
- * inside SolundClick / GrafikaClick so options survive across sessions.
- * `extra` and `sound_on` are NOT persisted — extra has no struct field,
- * sound_on has no in-game toggle so it stays as whatever was loaded. */
-static void persist_audio_opts(void)
-{
-    g_save.settings.music_on     = s_opt_music     ? 1 : 0;
-    g_save.settings.voice_on     = s_opt_voice     ? 1 : 0;
-    g_save.settings.subtitles_on = s_opt_subtitles ? 1 : 0;
-    g_save.settings.dialogues_on = s_opt_dialogues ? 1 : 0;
-    g_save.settings.video_mode   = s_opt_gfx1      ? 1 : 0;
-    WriteSaveFile();
+    g_dialogues_on = s->dialogues_on ? 1 : 0;
+    AudioApplySettings(s);
+    LOG_TRACE("opt", "settings: light=%d fades=%d sound=%d swapped=%d "
+                     "stereo=%d 22kHz=%d dialogues=%d",
+              s->video_mode, s->fades_on, s->all_sound_on, s->speakers_swapped,
+              s->stereo_on, s->full_rate_on, s->dialogues_on);
 }
 
 /* ---- Solund.pic constants + helpers ------------------------------- */
 
-#define SOLUND_BTN_MUSIC            0x12
-#define SOLUND_BTN_SUBTITLES        0x13
-#define SOLUND_BTN_VOICE            0x14
+#define SOLUND_BTN_SOUND            0x12
+#define SOLUND_BTN_FULL_RATE        0x13
+#define SOLUND_BTN_STEREO           0x14
 #define SOLUND_BTN_DIALOGUES        0x15
-#define SOLUND_BTN_EXTRA            0x16
+#define SOLUND_BTN_SWAP_SPEAKERS    0x16
 #define SOLUND_BTN_EXIT             0x17
 
 #define SOLUND_RC_KEEP_OPEN         0
 #define SOLUND_RC_EXIT              3
 
-#define SOLUND_SLOT_MUSIC           0
-#define SOLUND_SLOT_SUBTITLES       1
-#define SOLUND_SLOT_VOICE           2
+#define SOLUND_SLOT_SOUND           0
+#define SOLUND_SLOT_FULL_RATE       1
+#define SOLUND_SLOT_STEREO          2
 #define SOLUND_SLOT_DIALOGUES       3
-#define SOLUND_SLOT_EXTRA           4
+#define SOLUND_SLOT_SWAP_SPEAKERS   4
 #define SOLUND_SLOT_EXIT            5
 #define SOLUND_BUTTON_COUNT         6
 
@@ -159,89 +117,68 @@ static void apply_solund_toggle_visual(int slot, int is_on)
                                  : SOLUND_OFF_DEF_BASE));
 }
 
-/* Sync all 5 toggle slots' visuals from the current s_opt_* flags. */
+/* Sync all 5 toggle slots' visuals from the settings. */
 static void refresh_solund_toggle_visuals(void)
 {
-    apply_solund_toggle_visual(SOLUND_SLOT_MUSIC,     s_opt_music);
-    apply_solund_toggle_visual(SOLUND_SLOT_SUBTITLES, s_opt_subtitles);
-    apply_solund_toggle_visual(SOLUND_SLOT_VOICE,     s_opt_voice);
-    apply_solund_toggle_visual(SOLUND_SLOT_DIALOGUES, s_opt_dialogues);
-    apply_solund_toggle_visual(SOLUND_SLOT_EXTRA,     s_opt_extra);
+    const WackiSettings *s = &g_save.settings;
+
+    apply_solund_toggle_visual(SOLUND_SLOT_SOUND,         s->all_sound_on);
+    apply_solund_toggle_visual(SOLUND_SLOT_FULL_RATE,     s->full_rate_on);
+    apply_solund_toggle_visual(SOLUND_SLOT_STEREO,        s->stereo_on);
+    apply_solund_toggle_visual(SOLUND_SLOT_DIALOGUES,     s->dialogues_on);
+    apply_solund_toggle_visual(SOLUND_SLOT_SWAP_SPEAKERS, s->speakers_swapped);
 }
 
-/* Re-apply every option's effect to its subsystem (used on EXIT to make
- * sure mixer / global gate state matches the flags before persisting). */
-static void reassert_audio_option_state(void)
+/* The setting behind a toggle button, NULL for anything else (the exit
+ * button, the idle per-frame call). */
+static uint8_t *solund_setting(int trigger)
 {
-    AudioSetMusicEnabled(s_opt_music);
-    AudioSetVoiceEnabled(s_opt_voice);
-    g_subtitles_on = s_opt_subtitles;
-    g_dialogues_on = s_opt_dialogues;
+    WackiSettings *s = &g_save.settings;
+
+    switch (trigger) {
+    case SOLUND_BTN_SOUND:         return &s->all_sound_on;
+    case SOLUND_BTN_FULL_RATE:     return &s->full_rate_on;
+    case SOLUND_BTN_STEREO:        return &s->stereo_on;
+    case SOLUND_BTN_DIALOGUES:     return &s->dialogues_on;
+    case SOLUND_BTN_SWAP_SPEAKERS: return &s->speakers_swapped;
+    default:                       return NULL;
+    }
 }
 
+/* A toggle only changes the picture; what you hear changes on leaving the
+ * window, as in the original (see OpszynsClick). */
 static int SolundClick(int trigger)
 {
-    int toggled = 1;
-    switch (trigger) {
-    case SOLUND_BTN_MUSIC:
-        s_opt_music ^= 1;
-        AudioSetMusicEnabled(s_opt_music);
-        break;
-    case SOLUND_BTN_SUBTITLES:
-        s_opt_subtitles ^= 1;
-        g_subtitles_on = s_opt_subtitles;
-        break;
-    case SOLUND_BTN_VOICE:
-        s_opt_voice ^= 1;
-        AudioSetVoiceEnabled(s_opt_voice);
-        break;
-    case SOLUND_BTN_DIALOGUES:
-        s_opt_dialogues ^= 1;
-        g_dialogues_on = s_opt_dialogues;
-        break;
-    case SOLUND_BTN_EXTRA:
-        s_opt_extra ^= 1;
-        LOG_TRACE("opt", "extra (fade_color_index) = %d", s_opt_extra);
-        break;
-    case SOLUND_BTN_EXIT:
-        reassert_audio_option_state();
-        persist_audio_opts();
-        return SOLUND_RC_EXIT;
-    default:
-        toggled = 0;
-        break;     /* idle per-frame call (trigger=-1) */
-    }
+    if (trigger == SOLUND_BTN_EXIT) return SOLUND_RC_EXIT;
 
+    uint8_t *setting = solund_setting(trigger);
+    if (setting) *setting = !*setting;
     refresh_solund_toggle_visuals();
-
-    if (toggled) {
-        LOG_TRACE("opt", "music=%d subs=%d voice=%d dialog=%d extra=%d", s_opt_music, s_opt_subtitles, s_opt_voice, s_opt_dialogues, s_opt_extra);
-    }
     return SOLUND_RC_KEEP_OPEN;
 }
 
-static SceneDef g_solund_scene = {
+SceneDef g_solund_scene = {
     .background_pic = "Solund.pic",
     .mask_file      = "Solund.wyc",
     .on_click       = SolundClick,
     .button_count   = SOLUND_BUTTON_COUNT,
     .flags          = SCENE_FLAG_REDRAW,
     .buttons = {
-        { SOLUND_BTN_MUSIC,
-          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_MUSIC,
-          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_MUSIC },
-        { SOLUND_BTN_SUBTITLES,
-          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_SUBTITLES,
-          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_SUBTITLES },
-        { SOLUND_BTN_VOICE,
-          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_VOICE,
-          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_VOICE },
+        { SOLUND_BTN_SOUND,
+          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_SOUND,
+          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_SOUND },
+        { SOLUND_BTN_FULL_RATE,
+          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_FULL_RATE,
+          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_FULL_RATE },
+        { SOLUND_BTN_STEREO,
+          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_STEREO,
+          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_STEREO },
         { SOLUND_BTN_DIALOGUES,
           SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_DIALOGUES,
           SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_DIALOGUES },
-        { SOLUND_BTN_EXTRA,
-          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_EXTRA,
-          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_EXTRA },
+        { SOLUND_BTN_SWAP_SPEAKERS,
+          SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_SWAP_SPEAKERS,
+          SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_SWAP_SPEAKERS },
         { SOLUND_BTN_EXIT,
           SOLUND_OFF_DEF_BASE   + SOLUND_SLOT_EXIT,
           SOLUND_OFF_HOVER_BASE + SOLUND_SLOT_EXIT },
@@ -255,8 +192,8 @@ static SceneDef g_solund_scene = {
  *   button[0] ON  → def=0 hover=6     OFF → def=3 hover=9
  *   button[1] ON  → def=1 hover=7     OFF → def=4 hover=10
  *   button[2] exit (static)           def=2 hover=5 */
-#define GRAFIKA_BTN_FLAG1               0x12
-#define GRAFIKA_BTN_FLAG2               0x13
+#define GRAFIKA_BTN_LIGHT               0x12
+#define GRAFIKA_BTN_FADES               0x13
 #define GRAFIKA_BTN_EXIT                0x14
 #define GRAFIKA_RC_KEEP_OPEN            0
 #define GRAFIKA_RC_EXIT                 3
@@ -274,43 +211,37 @@ static SceneDef g_solund_scene = {
 
 static int GrafikaClick(int trigger)
 {
-    int toggled = 1;
+    WackiSettings *s = &g_save.settings;
+
     switch (trigger) {
-    case GRAFIKA_BTN_FLAG1: s_opt_gfx1 ^= 1; break;
-    case GRAFIKA_BTN_FLAG2: s_opt_gfx2 ^= 1; break;
-    case GRAFIKA_BTN_EXIT:
-        /* Persist video_mode (mapped from s_opt_gfx1) before leaving. */
-        persist_audio_opts();
-        return GRAFIKA_RC_EXIT;
-    default: toggled = 0; break;
+    case GRAFIKA_BTN_LIGHT: s->video_mode = !s->video_mode; break;
+    case GRAFIKA_BTN_FADES: s->fades_on   = !s->fades_on;   break;
+    case GRAFIKA_BTN_EXIT:  return GRAFIKA_RC_EXIT;
     }
     /* The toggle's "siur" indicator is baked into the DEF frame so it
      * stays visible even when the cursor isn't hovering. */
     g_grafika_scene.buttons[0].def_anim   =
-        (uint16_t)(s_opt_gfx1 ? GRAFIKA_F1_DEF_ON   : GRAFIKA_F1_DEF_OFF);
+        (uint16_t)(s->video_mode ? GRAFIKA_F1_DEF_ON   : GRAFIKA_F1_DEF_OFF);
     g_grafika_scene.buttons[0].hover_anim =
-        (uint16_t)(s_opt_gfx1 ? GRAFIKA_F1_HOVER_ON : GRAFIKA_F1_HOVER_OFF);
+        (uint16_t)(s->video_mode ? GRAFIKA_F1_HOVER_ON : GRAFIKA_F1_HOVER_OFF);
     g_grafika_scene.buttons[1].def_anim   =
-        (uint16_t)(s_opt_gfx2 ? GRAFIKA_F2_DEF_ON   : GRAFIKA_F2_DEF_OFF);
+        (uint16_t)(s->fades_on ? GRAFIKA_F2_DEF_ON   : GRAFIKA_F2_DEF_OFF);
     g_grafika_scene.buttons[1].hover_anim =
-        (uint16_t)(s_opt_gfx2 ? GRAFIKA_F2_HOVER_ON : GRAFIKA_F2_HOVER_OFF);
+        (uint16_t)(s->fades_on ? GRAFIKA_F2_HOVER_ON : GRAFIKA_F2_HOVER_OFF);
 
     g_grafika_scene.flags |= SCENE_FLAG_REDRAW;
-    if (toggled) {
-        LOG_TRACE("opt-gfx", "flag1=%d flag2=%d", s_opt_gfx1, s_opt_gfx2);
-    }
     return GRAFIKA_RC_KEEP_OPEN;
 }
 
-static SceneDef g_grafika_scene = {
+SceneDef g_grafika_scene = {
     .background_pic = "Grafika.pic",
     .mask_file      = "Grafika.wyc",
     .on_click       = GrafikaClick,
     .button_count   = 3,
     .flags          = SCENE_FLAG_MOUSE_ONLY,
     .buttons = {
-        { GRAFIKA_BTN_FLAG1, GRAFIKA_F1_DEF_ON, GRAFIKA_F1_HOVER_ON },
-        { GRAFIKA_BTN_FLAG2, GRAFIKA_F2_DEF_ON, GRAFIKA_F2_HOVER_ON },
+        { GRAFIKA_BTN_LIGHT, GRAFIKA_F1_DEF_ON, GRAFIKA_F1_HOVER_ON },
+        { GRAFIKA_BTN_FADES, GRAFIKA_F2_DEF_ON, GRAFIKA_F2_HOVER_ON },
         { GRAFIKA_BTN_EXIT,  GRAFIKA_EXIT_DEF,  GRAFIKA_EXIT_HOVER  },
     },
 };
@@ -380,6 +311,10 @@ static int OpszynsClick(int trigger)
 
     case OPSZYNS_BTN_SOLUND:
         RunMenuScene(1, &g_solund_scene);
+        /* NOTE: the original does this on the exit button only. After ESC
+         * it keeps the new settings but plays with the old ones until the
+         * sound is next opened. */
+        ApplySavedSettings();
         return OPSZYNS_RC_KEEP_OPEN;
 
     case OPSZYNS_BTN_SAVE:
@@ -406,7 +341,7 @@ static int OpszynsClick(int trigger)
     }
 }
 
-static SceneDef g_opszyns_scene = {
+SceneDef g_opszyns_scene = {
     .background_pic = "opszyns.pic",
     .mask_file      = "opszyns.wyc",
     .on_click       = OpszynsClick,
@@ -450,9 +385,13 @@ static void CapturePendingThumbnail(void)
  * disassembly, so we wire the panel click directly here. */
 void OpenOptionsMenu(void)
 {
+    const WackiSettings before = g_save.settings;
+
     CapturePendingThumbnail();
     int rc = RunMenuScene(0, &g_opszyns_scene);
     LOG_TRACE("opt", "opszyns closed rc=%d", rc);
+    /* The original writes the file every time. */
+    if (memcmp(&before, &g_save.settings, sizeof before) != 0) WriteSaveFile();
     /* If Pytanie confirmed quit (rc=CLOSE from QUIT case), signal scene-
      * loop break so play_demo_scene returns to the menu. */
     if (rc == OPSZYNS_RC_CLOSE && g_game_over_code == GAME_OVER_USER_QUIT) {

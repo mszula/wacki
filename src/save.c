@@ -32,6 +32,29 @@ extern uint32_t  g_entity_state[0x11C];
 extern uint32_t  g_scene_snapshot[0x1E];
 extern int       LoadStage(uint16_t stage);
 
+static const WackiSettings k_default_settings = {
+    .video_mode = 1, .fades_on = 1, .all_sound_on = 1, .speakers_swapped = 0,
+    .stereo_on = 1, .full_rate_on = 1, .dialogues_on = 1,
+    .format = WACKI_SETTINGS_FORMAT
+};
+
+/* Older versions of the port kept switches of their own in four of the bytes:
+ * SFX, music, voices and subtitles. Read as what they mean now, "music off"
+ * would mute the whole game, so those four go back to the defaults. The
+ * others have always meant the same.
+ *
+ * A file written by the original looks just like an old one of ours, so its
+ * four bytes are lost too. */
+static void upgrade_settings(WackiSettings *s)
+{
+    if (s->format != 0) return;
+    s->fades_on     = k_default_settings.fades_on;
+    s->all_sound_on = k_default_settings.all_sound_on;
+    s->stereo_on    = k_default_settings.stereo_on;
+    s->full_rate_on = k_default_settings.full_rate_on;
+    s->format       = WACKI_SETTINGS_FORMAT;
+}
+
 /* ---- LoadSaveStateOrInitialize ----------------------------------- */
 void LoadSaveStateOrInitialize(void)
 {
@@ -50,18 +73,7 @@ void LoadSaveStateOrInitialize(void)
     if (!loaded) {
         memset(&g_save, 0, sizeof g_save);
         g_save.magic = WACKI_SAVE_MAGIC;
-        /* First-launch defaults. T129 originally seeded sound_on=0 to
-         * match the original engine (the 1997 build shipped with SFX
-         * muted on first launch and required the user to toggle Solund
-         * → SFX-on to hear them). The port has NO Solund button wired
-         * to sound_on (only music/voice/subtitles/dialogues/extra),
-         * so a fresh-install user has no way to enable SFX from inside
-         * the game. Default to 1 so SFX work out of the box; users who
-         * want the original mute behavior can edit Wacki.sav byte 5. */
-        g_save.settings = (WackiSettings){
-            .video_mode = 1, .sound_on = 1, .music_on = 1, .pad0 = 0,
-            .voice_on = 1, .subtitles_on = 1, .dialogues_on = 1, .pad1 = 0
-        };
+        g_save.settings = k_default_settings;
         for (int i = 0; i < WACKI_SAVE_SLOTS; ++i) {
             WackiSlot *s = &g_save.slots[i];
             memcpy(s->world_default_snapshot,
@@ -70,6 +82,7 @@ void LoadSaveStateOrInitialize(void)
                    sizeof WACKI_DEFAULT_SLOT_NAME);
         }
     } else {
+        upgrade_settings(&g_save.settings);
         /* Slot names came from disk. A corrupt file may leave one with no
          * NUL in name[30], so the picker's strcmp / snprintf("%s", name)
          * would read past the field into script_vars. Force termination. */

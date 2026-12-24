@@ -62,9 +62,10 @@ void SDL_FreeSurface(SDL_Surface *s) { (void)s; }
 
 /* ---- platform_sdl.c stubs ------------------------------------------- */
 
+int  g_stub_presents = 0;
 void PlatformPresent(const uint8_t *shadow, const uint8_t *palette_rgb,
                       int w, int h)
-{ (void)shadow; (void)palette_rgb; (void)w; (void)h; }
+{ (void)shadow; (void)palette_rgb; (void)w; (void)h; ++g_stub_presents; }
 
 void PlatformPumpEvents(void) {}
 
@@ -98,10 +99,6 @@ int  PlatformShouldQuit(void) { return g_stub_should_quit; }
 /* From main.c — mixer_load_wav searches it for WAV files. */
 char g_data_root[260] = "";
 
-/* From menu/options.c — render.c reads the Grafika tint toggle. Tests
- * exercise the tint math directly, so report the effect as enabled. */
-int  GraphicsAlphaFxEnabled(void)                    { return 1; }
-
 /* ---- game.c stubs --------------------------------------------------- */
 
 /* From game.c — save.c LoadSaveSlot calls this. Mirror the real contract
@@ -118,7 +115,7 @@ int LoadStage(uint16_t stage)
 /* From game.c — stubs.c LoadKomnata calls these. */
 void LoadKomnataScene(uint16_t id)    { (void)id; }
 int  g_scene_loading = 0;             /* komnata_scene.c */
-void OpenOptionsMenu(void)            { }
+int  g_scene_quit = 0;
 /* ParseSamplTagsForKomnata is now provided by the real audio/sfx.c
  * linked into TEST_ENGINE_SRCS — tests can exercise the [sampl] parser
  * for real (see tests/test_sampl_parser.c). */

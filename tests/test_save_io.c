@@ -10,8 +10,7 @@
  *
  * Coverage:
  *   - LoadSaveStateOrInitialize sets correct defaults when no file exists
- *     (sound_on=1, music_on=1, voice_on=1 — port default: SFX on at
- *     first launch since there's no in-game UI to toggle sound_on)
+ *     (the same ones as the original's)
  *   - "Pusty" name on every slot
  *   - WriteSaveFile + LoadSaveStateOrInitialize roundtrip preserves bytes
  *   - Atomic write: Wacki.sav.tmp doesn't leak on success
@@ -19,6 +18,8 @@
  *     save stays byte-identical, no Wacki.sav.tmp left behind
  *   - A save the loader refused is kept as Wacki.sav.bad, not overwritten
  *   - Existing valid file is loaded (magic check)
+ *   - Saves of older versions, where some settings bytes meant something
+ *     else, never mute the game
  *
  * Reference: src/save.c.
  */
@@ -89,17 +90,14 @@ TEST(load_with_no_file_zeroes_then_sets_defaults)
     /* Magic */
     ASSERT_EQ(g_save.magic, WACKI_SAVE_MAGIC);
 
-    /* Port default: sound_on=1 so SFX work out of the box (the port has
-     * no in-game UI to toggle sound_on, unlike the original engine's
-     * Solund→Sound button). */
-    ASSERT_EQ(g_save.settings.video_mode,   1);
-    ASSERT_EQ(g_save.settings.sound_on,     1);
-    ASSERT_EQ(g_save.settings.music_on,     1);
-    ASSERT_EQ(g_save.settings.voice_on,     1);
-    ASSERT_EQ(g_save.settings.subtitles_on, 1);
-    ASSERT_EQ(g_save.settings.dialogues_on, 1);
-    ASSERT_EQ(g_save.settings.pad0,         0);
-    ASSERT_EQ(g_save.settings.pad1,         0);
+    ASSERT_EQ(g_save.settings.video_mode,       1);
+    ASSERT_EQ(g_save.settings.fades_on,         1);
+    ASSERT_EQ(g_save.settings.all_sound_on,     1);
+    ASSERT_EQ(g_save.settings.speakers_swapped, 0);
+    ASSERT_EQ(g_save.settings.stereo_on,        1);
+    ASSERT_EQ(g_save.settings.full_rate_on,     1);
+    ASSERT_EQ(g_save.settings.dialogues_on,     1);
+    ASSERT_EQ(g_save.settings.format, WACKI_SETTINGS_FORMAT);
 
     /* Every slot's name is "Pusty" + NUL. */
     for (int i = 0; i < WACKI_SAVE_SLOTS; ++i) {
@@ -119,8 +117,9 @@ TEST(write_then_load_roundtrip_preserves_state)
     /* Build a save state by hand and write. */
     memset(&g_save, 0, sizeof g_save);
     g_save.magic = WACKI_SAVE_MAGIC;
-    g_save.settings.sound_on = 1;
-    g_save.settings.music_on = 0;
+    g_save.settings.fades_on     = 1;
+    g_save.settings.all_sound_on = 0;
+    g_save.settings.format       = WACKI_SETTINGS_FORMAT;
     g_save.slots[3].stage_indicator = 42;
     g_save.slots[3].etap_id         = 2;
     memcpy(g_save.slots[3].name, "MyTestSlot", 10);
@@ -134,8 +133,8 @@ TEST(write_then_load_roundtrip_preserves_state)
     LoadSaveStateOrInitialize();
 
     ASSERT_EQ(g_save.magic, WACKI_SAVE_MAGIC);
-    ASSERT_EQ(g_save.settings.sound_on, 1);
-    ASSERT_EQ(g_save.settings.music_on, 0);
+    ASSERT_EQ(g_save.settings.fades_on, 1);
+    ASSERT_EQ(g_save.settings.all_sound_on, 0);
     ASSERT_EQ(g_save.slots[3].stage_indicator, 42);
     ASSERT_EQ(g_save.slots[3].etap_id, 2);
     ASSERT_STREQ(g_save.slots[3].name, "MyTestSlot");
@@ -209,9 +208,82 @@ TEST(loading_short_file_falls_back)
     LoadSaveStateOrInitialize();
 
     ASSERT_EQ(g_save.magic, WACKI_SAVE_MAGIC);
-    /* Defaults must be installed (port default: sound_on = 1). */
-    ASSERT_EQ(g_save.settings.sound_on, 1);
+    /* Defaults must be installed. */
+    ASSERT_EQ(g_save.settings.all_sound_on, 1);
 
+    restore_test_cwd();
+}
+
+/* ---- saves of older versions ------------------------------------------- *
+ *
+ * They wrote 0 in the last settings byte and used bytes 5, 6, 8 and 9 of the
+ * file for "SFX", "music", "voices" and "subtitles". */
+
+/* Store a save with these settings bytes, as an old version would. */
+static void write_old_save(const uint8_t bytes[8])
+{
+    memset(&g_save, 0, sizeof g_save);
+    g_save.magic = WACKI_SAVE_MAGIC;
+    memcpy(&g_save.settings, bytes, sizeof g_save.settings);
+    g_save.slots[2].stage_indicator = 7;
+    g_save.slots[2].script_vars[5]  = 0xDEADBEEFu;
+    WriteSaveFile();
+    memset(&g_save, 0xFF, sizeof g_save);
+}
+
+TEST(old_save_with_everything_off_does_not_mute_the_game)
+{
+    const uint8_t all_off[8] = { 0 };
+    set_test_cwd();
+    write_old_save(all_off);
+    LoadSaveStateOrInitialize();
+
+    ASSERT_EQ(g_save.settings.all_sound_on, 1);
+    ASSERT_EQ(g_save.settings.full_rate_on, 1);
+    ASSERT_EQ(g_save.settings.stereo_on,    1);
+    ASSERT_EQ(g_save.settings.fades_on,     1);
+    /* These two meant the same back then. */
+    ASSERT_EQ(g_save.settings.video_mode,   0);
+    ASSERT_EQ(g_save.settings.dialogues_on, 0);
+
+    /* The games themselves are left alone. */
+    ASSERT_EQ(g_save.slots[2].stage_indicator, 7);
+    ASSERT_EQ(g_save.slots[2].script_vars[5], 0xDEADBEEFu);
+    restore_test_cwd();
+}
+
+TEST(old_save_with_the_usual_settings_reads_as_the_defaults)
+{
+    const uint8_t usual[8] = { 1, 1, 1, 0, 1, 1, 1, 0 };
+    set_test_cwd();
+    write_old_save(usual);
+    LoadSaveStateOrInitialize();
+    WackiSettings loaded = g_save.settings;
+
+    remove("Wacki.sav");
+    LoadSaveStateOrInitialize();
+    ASSERT_EQ(memcmp(&loaded, &g_save.settings, sizeof loaded), 0);
+    restore_test_cwd();
+}
+
+TEST(sound_switched_off_after_the_upgrade_stays_off)
+{
+    const uint8_t usual[8] = { 1, 1, 1, 0, 1, 1, 1, 0 };
+    set_test_cwd();
+    write_old_save(usual);
+    LoadSaveStateOrInitialize();
+    g_save.settings.all_sound_on = 0;
+    g_save.settings.stereo_on    = 0;
+    g_save.settings.full_rate_on = 0;
+    g_save.settings.fades_on     = 0;
+    WriteSaveFile();
+
+    memset(&g_save, 0xFF, sizeof g_save);
+    LoadSaveStateOrInitialize();
+    ASSERT_EQ(g_save.settings.all_sound_on, 0);
+    ASSERT_EQ(g_save.settings.stereo_on,    0);
+    ASSERT_EQ(g_save.settings.full_rate_on, 0);
+    ASSERT_EQ(g_save.settings.fades_on,     0);
     restore_test_cwd();
 }
 
@@ -394,6 +466,9 @@ SUITE(save_io)
     RUN_TEST(write_does_not_leak_tmp_file);
     RUN_TEST(loading_corrupt_magic_falls_back_to_defaults);
     RUN_TEST(loading_short_file_falls_back);
+    RUN_TEST(old_save_with_everything_off_does_not_mute_the_game);
+    RUN_TEST(old_save_with_the_usual_settings_reads_as_the_defaults);
+    RUN_TEST(sound_switched_off_after_the_upgrade_stays_off);
     RUN_TEST(write_produces_exactly_save_size_bytes);
 #ifndef _WIN32
     RUN_TEST(full_disk_fails_the_write_and_keeps_the_old_save);

@@ -125,7 +125,7 @@ Muzyka menu i tło komnaty zawsze powtarzają cały plik.
 | Wylosowanie innego WAV-a z tej samej linii | `TriggerFrameSfx` |
 | Skrypt zwalnia asset (op 0x31) lub niszczy encję | `ScriptCallDestroyEnt` → `StopAllSfxForAsset` |
 | Skrypt ładuje nowy asset pod to samo id | `ScriptCallLoadAsset` → `StopAllSfxForAsset` |
-| Encja wychodzi w całości poza ekran w poziomie | `ExecEntityScript` → `SetAssetSfxOnScreen` |
+| Encja wychodzi w całości poza ekran w poziomie | `ExecEntityScript` → `PlaceAssetSfx` |
 | Zmiana komnaty, wyjście do menu | `ResetFrameSfxState` |
 
 Poza ekranem klatki startu nie dają dźwięku. Po powrocie pętla rusza
@@ -164,7 +164,8 @@ uśrednia L i R, jeśli `s_dev_chans == 1`:
 ```mermaid
 flowchart LR
     A[16 mixer channels<br/>stereo internally] --> B[s_mix_tmp<br/>stereo scratch]
-    B --> C{s_dev_chans?}
+    B --> O[apply_output_options<br/>opcje SOŁUND]
+    O --> C{s_dev_chans?}
     C -- 1 --> D[Downmix L+R → mono<br/>per frame]
     C -- 2 --> E[SDL_memcpy stereo]
     D --> F[SDL device buffer]
@@ -173,13 +174,54 @@ flowchart LR
 
 ### Panorama
 
-Kanał ma osobne wzmocnienie na stronę (`gain_l`, `gain_r`, 128 = unity), ale
-dziś wszystko gra na środku: nikt nie podaje innych wartości. Oryginał
-liczył panoramę z pozycji encji na ekranie, port tego jeszcze nie robi.
+Dźwięki z linii `[sampl]` słychać z tej strony, po której stoi ich encja.
+Co tick `ExecEntityScript` podaje do `PlaceAssetSfx` jej kolumnę na ekranie
+(kotwicę, a bez niej środek klatki), z której wychodzi panorama
+`x * 256 / 640 - 128`, od -127 do 127. Ciszej gra tylko strona dalsza: po
+0,078 dB na każdy krok, czyli do 10 dB, a na samym brzegu milknie.
+`sfx_pan_gains` zamienia to na wzmocnienia kanału (`gain_l`, `gain_r`,
+128 = unity). Muzyka i głosy w dialogach grają zawsze na środku.
+
+Domyślnie strony są odwrócone: encja z lewej gra głośniej w prawym
+głośniku. Tak robi oryginał, a przycisk z zamienionymi głośnikami w oknie
+SOŁUND to odwraca.
+
+Różnica wobec oryginału: tam panoramę pamięta każdy plik WAV z osobna,
+więc nowo wylosowany dźwięk stojącej encji zaczyna na środku. W porcie
+pamięta ją linia `[sampl]`.
 
 Opcody 0x41 i 0x42 nie mają z tym nic wspólnego. Mimo nazwy pliku
 `src/audio/sound_queue.c` to źródła światła dla sprite'ów
 (→ [entity-system.md](entity-system.md)).
+
+### Opcje z okna SOŁUND
+
+Oryginał po wyjściu z okna zamykał kartę dźwiękową i otwierał ją w nowym
+formacie albo wcale. Port trzyma stały format wyjścia, więc te same opcje
+zmieniają gotowy miks (`AudioApplySettings` → `apply_output_options`):
+
+| Przycisk | Opcja | Co robi port |
+|---|---|---|
+| 0x12 | cały dźwięk | miks jest zerowany, ale kanały lecą dalej: po włączeniu pętle i muzyka po prostu wracają |
+| 0x13 | 22 / 11 kHz | średnia z każdych dwóch ramek i prosta między średnimi: znika góra pasma, jak przy 11 kHz |
+| 0x14 | stereo / mono | (L + R) / 2 na obu stronach |
+| 0x15 | dialogi | op 0x52/0x53 są pomijane (`g_dialogues_on`), miks bez zmian |
+| 0x16 | zamienione głośniki | odwraca panoramę, `sfx_set_speakers_swapped` |
+
+Mono i zamiana głośników zmieniają tylko dźwięki z panoramą oraz muzykę
+menu, jedyny plik stereo w grze (zamiana: tylko te pierwsze). Filmiki AVI
+mają własne wyjście i opcji nie słuchają, tak jak w oryginale.
+
+Dwie różnice wobec oryginału:
+
+- Przy wyłączonym dźwięku oryginał przeskakuje kwestie dialogu, zanim
+  pokaże tekst, bo czeka na koniec nagrania, które nie gra. W porcie
+  kwestia trwa tyle co nagranie i tekst da się przeczytać.
+- Po wyjściu klawiszem ESC oryginał zapamiętuje zmiany, ale gra po
+  staremu do następnego otwarcia dźwięku. Port stosuje je od razu.
+
+Osobnych wyłączników muzyki, głosów i dymków oryginał nie ma, więc port
+też już nie.
 
 ### Muzyka
 
@@ -227,15 +269,17 @@ Bufor po konwersji zwalnia `SDL_free`, nie `SDL_FreeWAV`.
 `tests/test_mixer.c` uruchamia prawdziwe `audio.c` i `audio/sfx.c` na
 sztucznym urządzeniu (`tests/fake_audio.c`): test zapisuje WAV o znanych
 próbkach, odpala trigger i sprawdza, co mixer oddaje. Pokrywa zapętlanie,
-warunki stopu, podkradanie kanałów, uszkodzone chunki `smpl` oraz muzykę
-komnaty i menu.
+warunki stopu, podkradanie kanałów, uszkodzone chunki `smpl`, muzykę
+komnaty i menu, panoramę oraz opcje SOŁUND. Same przyciski sprawdza
+`tests/test_options.c`.
 
 ## Referencje w kodzie
 
 - **Parser**: `src/audio/sfx.c::ParseSamplTagsForKomnata`
 - **Trigger**: `src/audio/sfx.c::TriggerFrameSfx`
 - **Zapętlanie**: `src/audio.c::wav_read_loop`, `wav_scale_loop`
-- **Stop poza ekranem**: `src/audio/sfx.c::SetAssetSfxOnScreen`
+- **Panorama i stop poza ekranem**: `src/audio/sfx.c::PlaceAssetSfx`
+- **Opcje dźwięku**: `src/audio.c::AudioApplySettings`, `src/menu/options.c`
 - **Per-komnata wiring**: `src/scene/komnata.c::parse_komnata_sampl_tags`
 - **Mixer callback**: `src/audio.c::mixer_pull`
 - **Device**: `src/platform/sdl/audio_sdl.c`, `src/platform/ps2/audio_ps2.c`

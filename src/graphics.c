@@ -285,7 +285,8 @@ void RestorePrevFrameRects(void) { /* nop */ }
  * game-over transition: LERP every palette entry toward palette entry 0
  * — the scene's index-0 colour, normally black — re-presenting each
  * step. Used before death / chapter / stage-end cutscenes so the screen
- * fades instead of snapping to the AVI.
+ * fades instead of snapping to the AVI. With transitions switched off in
+ * the Grafika options the screen goes black in one step.
  *
  * Mutates g_palette_rgb in place and does NOT restore it: every caller
  * is immediately followed by an AVI (sets its own palette) or a scene
@@ -300,10 +301,11 @@ void FadeOutToBlack(void)
     uint8_t start[sizeof g_palette_rgb];
     memcpy(start, g_palette_rgb, sizeof start);
     const int tr = start[0], tg = start[1], tb = start[2];   /* entry 0 */
+    const int steps = ScreenFadesEnabled() ? FADE_OUT_STEPS : 1;
 
-    for (int s = 1; s <= FADE_OUT_STEPS; ++s) {
+    for (int s = 1; s <= steps; ++s) {
         if (PlatformShouldQuit()) break;
-        int t = (s * 256) / FADE_OUT_STEPS;                  /* 0..256 */
+        int t = (s * 256) / steps;                           /* 0..256 */
         for (int i = 0; i < 256; ++i) {
             int r = start[i * 3 + 0], g = start[i * 3 + 1], b = start[i * 3 + 2];
             g_palette_rgb[i * 3 + 0] = (uint8_t)(r + ((tr - r) * t) / 256);

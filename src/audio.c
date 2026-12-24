@@ -19,7 +19,7 @@
  *   - SFX dispatch (Wacky.scr [sampl] parser + TriggerFrameSfx +
  *                   PlaySfx / PlaySfxLoopAndGetChannel / ...)
  *   - Dialog line (PlayDialogLine)
- *   - The per-flag gates (g_audio_music_enabled, _sfx_enabled, etc.)
+ *   - The Solund options (AudioApplySettings)
  *
  * Standalone WAV files are read through the cygio shim (stdio / fileXio) on
  * every platform, so the loader carries no platform #ifdef. */
@@ -70,6 +70,75 @@ struct MixChannel s_mix[MIX_CHANNEL_COUNT];
 #define MIX_MAX_FRAMES_PER_CB   4096
 static int      s_dev_chans = MIX_OUT_CHANS;
 static int16_t  s_mix_tmp[MIX_MAX_FRAMES_PER_CB * MIX_OUT_CHANS];
+
+/* ---- Solund options ----------------------------------------------------- *
+ *
+ * The original closes the sound card and opens it again in the chosen
+ * format, or not at all. Our output format is fixed, so the options change
+ * the finished mix instead. Sounds keep running while muted: loops and music
+ * are simply there again when the sound comes back, and a dialogue line
+ * still lasts as long as its recording. */
+static struct {
+    int muted;
+    int mono;
+    int half_rate;
+
+    /* Running state of halve_sample_rate, one value per side. */
+    int odd_frame;
+    int last_in[MIX_OUT_CHANS];
+    int last_out[MIX_OUT_CHANS];
+} s_output;
+
+/* Reduce the mix to what an 11 kHz output can carry, still at 22 kHz: every
+ * two frames become their average, with a straight line between one average
+ * and the next. Plain dropping and repeating of frames would add a metallic
+ * ring that a sound card running at 11 kHz does not have. */
+static void halve_sample_rate(int16_t *mix, int n_frames)
+{
+    for (int f = 0; f < n_frames; ++f) {
+        for (int side = 0; side < MIX_OUT_CHANS; ++side) {
+            int16_t *s  = &mix[f * MIX_OUT_CHANS + side];
+            int      in = *s;
+            if (s_output.odd_frame) {
+                *s = (int16_t)s_output.last_out[side];
+            } else {
+                int avg = (s_output.last_in[side] + in) / 2;
+                *s = (int16_t)((s_output.last_out[side] + avg) / 2);
+                s_output.last_out[side] = avg;
+            }
+            s_output.last_in[side] = in;
+        }
+        s_output.odd_frame = !s_output.odd_frame;
+    }
+}
+
+static void apply_output_options(int16_t *mix, int n_frames)
+{
+    if (s_output.muted) {
+        SDL_memset(mix, 0, (size_t)n_frames * MIX_OUT_SAMPLE_BYTES);
+        return;
+    }
+    if (s_output.half_rate) halve_sample_rate(mix, n_frames);
+    if (s_output.mono) {
+        for (int f = 0; f < n_frames; ++f)
+            mix[f * 2] = mix[f * 2 + 1] =
+                (int16_t)((mix[f * 2] + mix[f * 2 + 1]) / 2);
+    }
+}
+
+void AudioApplySettings(const WackiSettings *s)
+{
+    int half_rate = !s->full_rate_on;
+
+    MIX_DEV_LOCK();
+    /* Start the filter from silence, not from what it held last time. */
+    if (half_rate != s_output.half_rate) SDL_memset(&s_output, 0, sizeof s_output);
+    s_output.muted     = !s->all_sound_on;
+    s_output.mono      = !s->stereo_on;
+    s_output.half_rate = half_rate;
+    MIX_DEV_UNLOCK();
+    sfx_set_speakers_swapped(s->speakers_swapped != 0);
+}
 
 /* The mixer's pull callback (registered with the audio HAL) — invoked on the
  * platform's audio thread (SDL's callback thread, or the PS2 audsrv feeder).
@@ -127,6 +196,8 @@ static void mixer_pull(void *stream, int len)
         }
         ch->pos = src_frame * MIX_OUT_SAMPLE_BYTES;
     }
+
+    apply_output_options(mix, n_frames);
 
     /* Write to the device buffer in whatever channel layout we got. */
     int16_t *out = (int16_t *)stream;
@@ -506,32 +577,6 @@ int mixer_load_wav_loop(const char *name, Uint8 **out_buf, Uint32 *out_len,
     return 1;
 }
 
-/* Options-menu toggles — wired by Solund handler in game.c. Defaults to
- * enabled. When music is toggled off mid-play, we stop the channel and
- * remember the last track so the toggle-back-on path can resume it. */
-/* T103 fix — flag mapping inferred from LoadSaveStateOrInitialize:
- *   speech_y_offset    → g_audio_sfx_enabled
- *   speech_text_attr   → g_audio_music_enabled
- *   speech_color_index → g_audio_sound_enabled (legacy master mute)
- *   fade_target        → g_audio_voice_enabled
- *
- * g_audio_sound_enabled is a hold-over master mute (the field was once
- * mis-mapped to "sfx" via fade_progress, which actually drives
- * dialogues_on). Kept so existing call sites continue to compile. */
-int      g_audio_music_enabled = 1;       /* speech_text_attr mirror */
-int      g_audio_sfx_enabled   = 1;       /* speech_y_offset mirror — sfx */
-int      g_audio_voice_enabled = 1;       /* fade_target mirror — dialog audio */
-int      g_audio_sound_enabled = 1;       /* speech_color_index mirror (legacy global) */
-static char  s_last_music_name[64] = "";
-static int   s_last_music_loop    = 0;
-
-/* Current room's layered BG tracks (mirror of g_scene_bg_tracks, capped at
- * the layer-channel count), remembered so a music/sound re-enable can resume
- * them. Mutually exclusive with the menu track above: whichever started last
- * is what a re-enable resumes (the other's name is cleared on switch). */
-static char  s_room_tracks[MIX_CHAN_ROOMMUS_COUNT][KOMNATA_BG_MUSIC_NAME_MAX];
-static int   s_room_track_count = 0;
-
 void StopMenuMusic(void)
 {
     /* Tear down any active stream first (so the producer won't touch the
@@ -544,24 +589,10 @@ void PlayMenuMusic(const char *dta_name, int loop)
 {
     if (!dta_name) {
         StopMenuMusic();
-        s_last_music_name[0] = 0;
-        s_last_music_loop = 0;
         return;
     }
-    /* Menu BGM and room ambience are mutually exclusive — taking the menu
-     * track stops any layered room music and switches resume-mode to "menu". */
+    /* Menu BGM and room ambience are mutually exclusive. */
     StopRoomMusic();
-    s_room_track_count = 0;
-
-    /* Remember the last requested track so AudioSetMusicEnabled(1)
-     * can resume play after a mute-toggle. */
-    snprintf(s_last_music_name, sizeof s_last_music_name, "%s", dta_name);
-    s_last_music_loop = loop ? 1 : 0;
-
-    if (!g_audio_music_enabled || !g_audio_sound_enabled) {
-        StopMenuMusic();
-        return;
-    }
     if (!mixer_ensure_open()) return;
     StopMenuMusic();
 
@@ -583,8 +614,7 @@ void PlayMenuMusic(const char *dta_name, int loop)
               dta_name, len, loop ? 1 : 0, MIX_CHAN_MUSIC);
 }
 
-/* Silence the room-music layer block. Keeps s_room_tracks so a later
- * music/sound re-enable can resume the same layers. */
+/* Silence the room-music layer block. */
 void StopRoomMusic(void)
 {
     if (!plat_audio_is_open()) return;
@@ -592,100 +622,28 @@ void StopRoomMusic(void)
         mixer_stop_channel(MIX_CHAN_ROOMMUS_START + i);
 }
 
-/* (Re)assign the remembered room tracks onto the layer channels, each looped.
- * Caller must have vetted the enable gates + opened the device. */
-static void room_music_start_layers(void)
-{
-    for (int i = 0; i < s_room_track_count; ++i) {
-        Uint8 *buf = NULL; Uint32 len = 0;
-        if (!mixer_load_wav(s_room_tracks[i], &buf, &len)) {
-            LOG_WARN("music", "room layer '%s' not found/undecodable", s_room_tracks[i]);
-            continue;
-        }
-        mixer_assign(MIX_CHAN_ROOMMUS_START + i, buf, len, 1, s_room_tracks[i]);
-        LOG_TRACE("music", "room layer %d/%d: '%s' (%u bytes, looped on ch%d)",
-                  i + 1, s_room_track_count, s_room_tracks[i], len,
-                  MIX_CHAN_ROOMMUS_START + i);
-    }
-}
-
 void PlayRoomMusic(char tracks[][KOMNATA_BG_MUSIC_NAME_MAX], int count)
 {
     /* Menu BGM and room ambience are mutually exclusive. */
     StopMenuMusic();
-    s_last_music_name[0] = 0;
     StopRoomMusic();
 
-    /* Remember up to the layer-channel count; surface any overflow. */
-    if (count < 0) count = 0;
-    int keep = count < MIX_CHAN_ROOMMUS_COUNT ? count : MIX_CHAN_ROOMMUS_COUNT;
-    for (int i = 0; i < keep; ++i)
-        snprintf(s_room_tracks[i], sizeof s_room_tracks[i], "%s", tracks[i]);
-    s_room_track_count = keep;
-    if (count > keep)
+    if (count > MIX_CHAN_ROOMMUS_COUNT) {
         LOG_WARN("music", "room has %d BG tracks but only %d layer channels — %d dropped",
-                 count, MIX_CHAN_ROOMMUS_COUNT, count - keep);
-
-    if (keep == 0) return;
-    if (!g_audio_music_enabled || !g_audio_sound_enabled) return;
-    if (!mixer_ensure_open()) return;
-    room_music_start_layers();
-}
-
-/* Resume whatever music mode is current after a mute-toggle re-enables
- * output: the layered room ambience if a room set it, otherwise the last
- * menu track. Gated by both the music and global-sound enables. */
-static void resume_current_music(void)
-{
-    if (!g_audio_music_enabled || !g_audio_sound_enabled) return;
-    if (s_room_track_count > 0) {
-        if (mixer_ensure_open()) room_music_start_layers();
-    } else if (s_last_music_name[0]) {
-        PlayMenuMusic(s_last_music_name, s_last_music_loop);
+                 count, MIX_CHAN_ROOMMUS_COUNT, count - MIX_CHAN_ROOMMUS_COUNT);
+        count = MIX_CHAN_ROOMMUS_COUNT;
     }
-}
+    if (count <= 0 || !mixer_ensure_open()) return;
 
-/* Toggle hook — called by the Solund options handler when the user clicks
- * the music on/off button. Muting stops every music channel (menu + room
- * layers); un-muting resumes whichever mode is current. */
-void AudioSetMusicEnabled(int on)
-{
-    int was = g_audio_music_enabled;
-    g_audio_music_enabled = on ? 1 : 0;
-    if (was && !on) {
-        StopMenuMusic();
-        StopRoomMusic();
-    } else if (!was && on) {
-        resume_current_music();
-    }
-}
-
-void AudioSetSfxEnabled(int on)
-{
-    g_audio_sfx_enabled = on ? 1 : 0;
-}
-
-/* T103 — voice toggle. Gates PlayDialogLine via g_audio_voice_enabled
- * check at the head. If toggled off mid-line, stops the dialog channel
- * immediately so the user-facing effect is instant. */
-void AudioSetVoiceEnabled(int on)
-{
-    int was = g_audio_voice_enabled;
-    g_audio_voice_enabled = on ? 1 : 0;
-    if (was && !on && plat_audio_is_open()) mixer_stop_channel(MIX_CHAN_DIALOG);
-}
-
-/* Global sound mute — kills both music + SFX while clear,
- * resumes music (menu or room layers) when set back on. */
-void AudioSetSoundEnabled(int on)
-{
-    int was = g_audio_sound_enabled;
-    g_audio_sound_enabled = on ? 1 : 0;
-    if (was && !on) {
-        StopMenuMusic();
-        StopRoomMusic();
-    } else if (!was && on) {
-        resume_current_music();
+    for (int i = 0; i < count; ++i) {
+        Uint8 *buf = NULL; Uint32 len = 0;
+        if (!mixer_load_wav(tracks[i], &buf, &len)) {
+            LOG_WARN("music", "room layer '%s' not found/undecodable", tracks[i]);
+            continue;
+        }
+        mixer_assign(MIX_CHAN_ROOMMUS_START + i, buf, len, 1, tracks[i]);
+        LOG_TRACE("music", "room layer %d/%d: '%s' (%u bytes, looped on ch%d)",
+                  i + 1, count, tracks[i], len, MIX_CHAN_ROOMMUS_START + i);
     }
 }
 
@@ -705,10 +663,6 @@ void TickMenuMusic(void)
 uint32_t PlayDialogLine(const char *wav_name)
 {
     if (!wav_name) return 0;
-    /* T103 — voice gate: if the user disabled voice in Solund, drop
-     * the sample silently. Caller still proceeds with text /
-     * animation. */
-    if (!g_audio_voice_enabled || !g_audio_sound_enabled) return 0;
     if (!mixer_ensure_open()) return 0;
     Uint8 *buf = NULL; Uint32 len = 0;
     if (!mixer_load_wav(wav_name, &buf, &len)) {

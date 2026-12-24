@@ -188,7 +188,7 @@ void fake_wav_write(const struct FakeWav *w)
     put32(f, (uint32_t)w->rate); put32(f, (uint32_t)w->rate * 2);
     put16(f, 2); put16(f, 16);
     fwrite("data", 1, 4, f); put32(f, (uint32_t)w->frames * 2);
-    for (int i = 0; i < w->frames; ++i) put16(f, (uint16_t)(w->base + i));
+    for (int i = 0; i < w->frames; ++i) put16(f, (uint16_t)(w->base + (w->flat ? 0 : i)));
 
     if (w->has_smpl) {
         uint8_t  body[SMPL_ONE_LOOP_BYTES] = {0};
