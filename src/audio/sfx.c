@@ -9,9 +9,13 @@
  * LoadKomnata time; a table whose trigger matches starts or stops its sound
  * on the shared mixer (channels MIX_CHAN_SFX_START..MIX_CHANNEL_COUNT).
  *
- * PlaySfx / PlaySfxPanned / PlaySfxAndGetChannel /
- * PlaySfxLoopAndGetChannel are the fire-and-forget public API used by
- * the SoundQueue (sound_queue.c) and other audio callers.
+ * Whether a sound loops is a property of its WAV file, not of the script:
+ * a file with a loop in its `smpl` chunk repeats until something stops it
+ * (its stop frame, another pick of the same line, the asset or the room
+ * going away), any other file plays once.
+ *
+ * PlaySfx / PlaySfxPanned / PlaySfxAndGetChannel are the fire-and-forget
+ * public API used by other audio callers; those always play once.
  */
 
 #include "wacki.h"
@@ -28,7 +32,6 @@ extern int      g_audio_sound_enabled;
 extern uint32_t g_tick_counter;
 
 void            PlaySfx(const char *wav_name);   /* fwd */
-extern int      PlaySfxLoopAndGetChannel(const char *wav_name, int loop);
 extern void     PlaySfxPanned(const char *wav_name,
                               uint8_t gain_l, uint8_t gain_r);
 int             PlaySfxPannedAndGetChannel(const char *wav_name,
@@ -75,6 +78,13 @@ struct SfxTable {
     int               cur_wav;      /* index of the last pick, -1 = none */
     int               channel;      /* mixer channel we were given, or -1 */
     uint32_t          serial;       /* s_mix[channel].serial of our sound */
+    unsigned          intro_heard;  /* bit per WAV: its loop has jumped back */
+};
+
+enum SfxPlayMode {
+    SFX_PLAY_ONCE,          /* ignore the file's loop */
+    SFX_PLAY_LOOP,          /* loop if the file says so */
+    SFX_PLAY_SKIP_INTRO     /* same, but begin at the loop start */
 };
 
 static struct SfxTable g_sfx_table[SFX_TABLE_MAX];
@@ -150,7 +160,8 @@ static int match_bracket_tag(const uint8_t **pp, const uint8_t *end,
  * Token rules:
  *   "[animacja] NAME.wyc"        — set current asset (lowercased)
  *   "[sampl] WAV1 WAV2 ... (F,)" — at frame F play one of the WAVs
- *   "(F,M)"                      — same, and stop it at frame M
+ *   "(F,M)"                      — same, and stop it at frame M (M does
+ *                                  not make the sound loop, its file does)
  *   "(,M)"                       — only stop at frame M
  *   end of section / file        — stop
  *
@@ -346,41 +357,42 @@ int FindKomnataBgMusic(const uint8_t *start, const uint8_t *end,
  * Playback of the tables.
  * ====================================================================== */
 
-/* Is `t`'s sound still the one playing on the channel it was given? The
- * channel may have drained and been handed to another sound since (even one
- * with the same WAV name, started by another asset), hence the serial. */
-static int sfx_is_playing(const struct SfxTable *t)
+/* The mixer channel `t`'s sound is playing on, or NULL. The channel may
+ * have drained and been handed to another sound since (even one with the
+ * same WAV name, started by another asset), hence the serial. The caller
+ * holds MIX_DEV_LOCK. */
+static struct MixChannel *sfx_own_channel(const struct SfxTable *t)
 {
     if (t->channel < MIX_CHAN_SFX_START || t->channel >= MIX_CHANNEL_COUNT)
-        return 0;
-    MIX_DEV_LOCK();
-    int playing = s_mix[t->channel].active &&
-                  s_mix[t->channel].serial == t->serial;
-    MIX_DEV_UNLOCK();
-    return playing;
+        return NULL;
+    struct MixChannel *ch = &s_mix[t->channel];
+    return ch->active && ch->serial == t->serial ? ch : NULL;
 }
 
-/* Play `t`'s sound from the beginning again. Returns 0 if it has ended. */
-static int sfx_rewind(struct SfxTable *t)
+/* The line's start frame came again and picked the WAV it is already
+ * playing. A loop is left alone, a one-shot starts over (footsteps closer
+ * together than the sample is long). Returns 0 if the sound has ended. */
+static int sfx_retrigger(struct SfxTable *t)
 {
-    if (t->channel < MIX_CHAN_SFX_START || t->channel >= MIX_CHANNEL_COUNT)
-        return 0;
     MIX_DEV_LOCK();
-    struct MixChannel *ch = &s_mix[t->channel];
-    int ours = ch->active && ch->serial == t->serial;
-    if (ours) {
+    struct MixChannel *ch = sfx_own_channel(t);
+    if (ch && !ch->loop) {
         ch->pos        = 0;
         ch->start_tick = g_tick_counter;
     }
     MIX_DEV_UNLOCK();
-    return ours;
+    return ch != NULL;
 }
 
 /* Silence `t`'s sound and forget it. Leaves the mixer channel alone when
  * it no longer belongs to `t`. */
 static void sfx_stop(struct SfxTable *t, const char *reason)
 {
-    if (sfx_is_playing(t)) {
+    MIX_DEV_LOCK();
+    struct MixChannel *ch = sfx_own_channel(t);
+    if (ch && ch->wrapped) t->intro_heard |= 1u << t->cur_wav;
+    MIX_DEV_UNLOCK();
+    if (ch) {
         LOG_TRACE("sfx", "stop '%s' (asset=%s ch=%d) — %s",
                   t->wavs[t->cur_wav], t->asset, t->channel, reason);
         mixer_stop_channel(t->channel);
@@ -390,6 +402,13 @@ static void sfx_stop(struct SfxTable *t, const char *reason)
     t->serial  = 0;
 }
 
+/* The asset is gone: stop its sound, and let a reload start afresh. */
+static void sfx_release(struct SfxTable *t, const char *reason)
+{
+    sfx_stop(t, reason);
+    t->intro_heard = 0;
+}
+
 /* Stop every [sampl] sound. Called on scene transition and on leaving the
  * game for the menu: the original frees every asset of the komnata, which
  * stops its sounds. A loop whose stop frame never came (the player left the
@@ -397,7 +416,7 @@ static void sfx_stop(struct SfxTable *t, const char *reason)
 void ResetFrameSfxState(void)
 {
     for (int i = 0; i < g_sfx_table_count; ++i)
-        sfx_stop(&g_sfx_table[i], "komnata reset");
+        sfx_release(&g_sfx_table[i], "komnata reset");
 }
 
 /* Stop the sounds of one asset. Called when the original would free it:
@@ -408,33 +427,29 @@ void StopAllSfxForAsset(const char *asset_name)
     if (!asset_name) return;
     for (int i = 0; i < g_sfx_table_count; ++i) {
         if (strcmp(g_sfx_table[i].asset, asset_name) == 0)
-            sfx_stop(&g_sfx_table[i], "asset gone");
+            sfx_release(&g_sfx_table[i], "asset gone");
     }
 }
 
-/* A table with any stop frame loops its sound until that frame comes. */
-static int sfx_table_loops(const struct SfxTable *t)
-{
-    for (int i = 0; i < t->trigger_count; ++i)
-        if (t->triggers[i].end != SFX_FRAME_NONE) return 1;
-    return 0;
-}
+static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
+                               uint8_t gain_r, enum SfxPlayMode mode);
 
 /* Start frame: play a random WAV of the line in place of whatever the line
- * played before. A loop that is already running is left alone; a one-shot
- * always starts over (footsteps closer together than the sample is long). */
+ * played before. */
 static void sfx_start(struct SfxTable *t)
 {
     if (t->wav_count == 0) return;
     int pick = (int)WackiRand((uint16_t)t->wav_count);
-    int loop = sfx_table_loops(t);
-
-    if (pick == t->cur_wav && (loop ? sfx_is_playing(t) : sfx_rewind(t)))
-        return;
+    if (pick == t->cur_wav && sfx_retrigger(t)) return;
 
     sfx_stop(t, "replaced");
     t->cur_wav = pick;
-    t->channel = PlaySfxLoopAndGetChannel(t->wavs[pick], loop);
+    /* Once a loop has jumped back, the original also starts the sound from
+     * the loop start the next time, for as long as the asset stays loaded:
+     * the film projector spins up only once. */
+    t->channel = play_on_sfx_channel(
+        t->wavs[pick], SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN,
+        (t->intro_heard >> pick) & 1u ? SFX_PLAY_SKIP_INTRO : SFX_PLAY_LOOP);
     t->serial  = t->channel >= 0 ? s_mix[t->channel].serial : 0;
 }
 
@@ -465,8 +480,8 @@ void TriggerFrameSfx(const char *asset_name, int frame)
 /* ======================================================================== *
  * Fire-and-forget public API — backed by the shared mixer channel pool
  * [MIX_CHAN_SFX_START .. MIX_CHANNEL_COUNT). Picks a free channel or
- * steals the oldest if all busy. Auto-frees the converted buffer when
- * the callback drains the channel (TickSfx).
+ * steals the oldest one-shot if all busy. Auto-frees the converted buffer
+ * when the callback drains the channel (TickSfx).
  * ====================================================================== */
 
 void PlaySfx(const char *wav_name)
@@ -482,43 +497,59 @@ void PlaySfxPanned(const char *wav_name, uint8_t gain_l, uint8_t gain_r)
     (void)PlaySfxPannedAndGetChannel(wav_name, gain_l, gain_r);
 }
 
-/* Internal — returns the mixer channel the WAV landed on, or -1 if
- * the load failed / mixer not open. Used by TriggerFrameSfx so it
- * can stop the previous WAV in flight when cur_wav swaps. */
+/* Same, returning the mixer channel the WAV landed on, or -1 if it is not
+ * playing. */
 int PlaySfxPannedAndGetChannel(const char *wav_name,
                                uint8_t gain_l, uint8_t gain_r)
+{
+    return play_on_sfx_channel(wav_name, gain_l, gain_r, SFX_PLAY_ONCE);
+}
+
+/* Put a WAV on a channel of the SFX pool. Returns the channel, or -1 if SFX
+ * are off, the file can't be loaded, or no channel is available. */
+static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
+                               uint8_t gain_r, enum SfxPlayMode mode)
 {
     if (!wav_name) return -1;
     if (!g_audio_sfx_enabled || !g_audio_sound_enabled) return -1;
     if (!mixer_ensure_open()) return -1;
 
-    /* Find a free channel — or steal the oldest if all busy. */
+    /* Find a free channel — or steal the oldest one-shot if all busy. A
+     * loop is never stolen: its start frame may not come again, so it would
+     * stay silent, while a lost one-shot is over in a moment anyway. */
     int      slot        = -1;
     uint32_t oldest      = 0xFFFFFFFFu;
-    int      oldest_slot = MIX_CHAN_SFX_START;
+    int      oldest_slot = -1;
     for (int i = MIX_CHAN_SFX_START; i < MIX_CHANNEL_COUNT; ++i) {
         if (!s_mix[i].active) { slot = i; break; }
-        if (s_mix[i].start_tick < oldest) {
+        if (!s_mix[i].loop && s_mix[i].start_tick < oldest) {
             oldest      = s_mix[i].start_tick;
             oldest_slot = i;
         }
     }
     if (slot < 0) slot = oldest_slot;
+    if (slot < 0) {
+        LOG_TRACE("sfx", "no channel for '%s' — all hold loops", wav_name);
+        return -1;
+    }
 
-    Uint8  *buf = NULL;
-    Uint32  len = 0;
-    if (!mixer_load_wav(wav_name, &buf, &len)) {
+    Uint8         *buf  = NULL;
+    Uint32         len  = 0;
+    struct MixLoop loop = { 0, 0 };
+    if (!mixer_load_wav_loop(wav_name, &buf, &len, &loop)) {
         LOG_TRACE("sfx", "cannot load '%s'", wav_name);
         return -1;
     }
-    mixer_assign(slot, buf, len, 0, wav_name);
+    mixer_assign_region(slot, buf, len, mode == SFX_PLAY_ONCE ? NULL : &loop,
+                        mode == SFX_PLAY_SKIP_INTRO ? loop.start : 0, wav_name);
     /* mixer_assign sets gain to 128/128 (identity); override here for
      * positional pan. Lock once for an atomic L+R update. */
     MIX_DEV_LOCK();
     s_mix[slot].gain_l = gain_l;
     s_mix[slot].gain_r = gain_r;
     MIX_DEV_UNLOCK();
-    LOG_TRACE("sfx", "play '%s' on mixer ch %d (%u bytes, gain L=%u R=%u)", wav_name, slot, len, gain_l, gain_r);
+    LOG_TRACE("sfx", "play '%s' on mixer ch %d (%u bytes, gain L=%u R=%u, %s)", wav_name, slot, len, gain_l, gain_r,
+              s_mix[slot].loop ? "loop" : "once");
     return slot;
 }
 
@@ -526,23 +557,6 @@ int PlaySfxAndGetChannel(const char *wav_name)
 {
     return PlaySfxPannedAndGetChannel(wav_name,
                                       SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN);
-}
-
-/* Looping variant — same as PlaySfxAndGetChannel but assigns the
- * mixer channel with `loop=1` so the audio callback wraps src_frame
- * back to 0 instead of marking the channel inactive. Used by
- * TriggerFrameSfx for `[sampl] WAV (N,M)` entries — caller must stop
- * the channel at frame M. */
-int PlaySfxLoopAndGetChannel(const char *wav_name, int loop)
-{
-    int ch = PlaySfxPannedAndGetChannel(wav_name,
-                                        SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN);
-    if (ch >= 0 && loop) {
-        MIX_DEV_LOCK();
-        s_mix[ch].loop = 1;
-        MIX_DEV_UNLOCK();
-    }
-    return ch;
 }
 
 /* ---- test-only accessors -----------------------------------------------

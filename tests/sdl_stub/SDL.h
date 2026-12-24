@@ -75,6 +75,7 @@ typedef uint32_t Uint32;
 typedef Uint16 SDL_AudioFormat;
 #define AUDIO_U8      ((SDL_AudioFormat)0x0008)
 #define AUDIO_S16SYS  ((SDL_AudioFormat)0x8010)
+#define SDL_AUDIO_BITSIZE(x)  ((x) & 0xFF)
 
 typedef struct SDL_AudioSpec {
     int             freq;

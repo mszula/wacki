@@ -23,6 +23,9 @@ extern void ResetDynamicSfxTable(void);
 extern void ResetFrameSfxState(void);
 extern void TriggerFrameSfx(const char *asset_name, int frame);
 extern void StopAllSfxForAsset(const char *asset_name);
+extern int  PlaySfxAndGetChannel(const char *wav_name);
+
+#define SFX_CHANNELS (MIX_CHANNEL_COUNT - MIX_CHAN_SFX_START)
 
 /* ---- helpers --------------------------------------------------------- */
 
@@ -52,6 +55,22 @@ static void wav(const char *name, int frames, int base)
     struct FakeWav w = { .name = name, .rate = MIX_OUT_FREQ,
                          .frames = frames, .base = (int16_t)base };
     fake_wav_write(&w);
+}
+
+/* A WAV whose `smpl` chunk repeats frames [start, end], both inclusive. */
+static void region_wav(const char *name, int frames, int base,
+                       uint32_t start, uint32_t end)
+{
+    struct FakeWav w = { .name = name, .rate = MIX_OUT_FREQ,
+                         .frames = frames, .base = (int16_t)base,
+                         .has_smpl = 1, .loop_start = start, .loop_end = end };
+    fake_wav_write(&w);
+}
+
+/* A WAV whose `smpl` chunk loops the whole file. */
+static void loop_wav(const char *name, int frames, int base)
+{
+    region_wav(name, frames, base, 0, (uint32_t)frames - 1);
 }
 
 /* Next output sample (left channel). */
@@ -151,23 +170,23 @@ TEST(asset_stop_works_after_the_asset_was_freed)
 
 TEST(stop_frame_spares_the_sound_that_took_the_channel)
 {
-    static const char *const fill[] = { "f0.wav", "f1.wav", "f2.wav",
-                                        "f3.wav", "f4.wav", "f5.wav" };
+    char name[16];
     room_open("[animacja] prop.wyc\n[sampl] one.wav (3,9)\n");
     wav("one.wav", 1000, 0);
     g_tick_counter = 1;
     TriggerFrameSfx("prop.wyc", 3);
-    /* Six more sounds for the six SFX channels: the last one takes over the
-     * channel of the oldest, one.wav. */
-    for (int i = 0; i < 6; ++i) {
-        wav(fill[i], 1000, 0);
+    /* One more sound than there are channels left: the last one takes over
+     * the channel of the oldest, one.wav. */
+    for (int i = 0; i < SFX_CHANNELS; ++i) {
+        snprintf(name, sizeof name, "f%d.wav", i);
+        wav(name, 1000, 0);
         ++g_tick_counter;
-        PlaySfx(fill[i]);
+        PlaySfx(name);
     }
-    ASSERT_STREQ(s_mix[MIX_CHAN_SFX_START].name, "f5.wav");
+    ASSERT_STREQ(s_mix[MIX_CHAN_SFX_START].name, name);
 
     TriggerFrameSfx("prop.wyc", 9);
-    ASSERT_EQ(active_sfx_channels(), 6);
+    ASSERT_EQ(active_sfx_channels(), SFX_CHANNELS);
     room_close();
 }
 
@@ -188,15 +207,6 @@ TEST(asset_stop_spares_the_same_wav_played_by_another_asset)
 }
 
 /* ---- every [sampl] line plays and stops on its own -------------------- */
-
-/* A WAV whose `smpl` chunk loops the whole file. */
-static void loop_wav(const char *name, int frames, int base)
-{
-    struct FakeWav w = { .name = name, .rate = MIX_OUT_FREQ,
-                         .frames = frames, .base = (int16_t)base,
-                         .has_smpl = 1, .loop_end = (uint32_t)frames - 1 };
-    fake_wav_write(&w);
-}
 
 TEST(two_lines_with_the_same_start_frame_both_play)
 {
@@ -268,6 +278,202 @@ TEST(second_block_of_the_same_asset_is_ignored)
     room_close();
 }
 
+/* ---- the WAV file decides whether a sound loops ----------------------- */
+
+TEST(looping_wav_without_a_stop_frame_plays_until_the_asset_goes)
+{
+    room_open("[animacja] punkcik.wyc\n[sampl] gas.wav (0,)\n");
+    loop_wav("gas.wav", 100, 1000);
+    TriggerFrameSfx("punkcik.wyc", 0);
+    fake_audio_pull(NULL, 100 * 50);
+    ASSERT_EQ(next_sample(), 1000);
+    StopAllSfxForAsset("other.wyc");
+    ASSERT_EQ(next_sample(), 1001);
+    StopAllSfxForAsset("punkcik.wyc");
+    ASSERT_EQ(next_sample(), 0);
+    room_close();
+}
+
+TEST(looping_wav_stops_on_room_change)
+{
+    room_open("[animacja] punkcik.wyc\n[sampl] gas.wav (0,)\n");
+    loop_wav("gas.wav", 100, 1000);
+    TriggerFrameSfx("punkcik.wyc", 0);
+    fake_audio_pull(NULL, 500);
+    ASSERT_EQ(active_sfx_channels(), 1);
+    ResetFrameSfxState();
+    ASSERT_EQ(active_sfx_channels(), 0);
+    /* Reading the next room's script alone must do it too. */
+    TriggerFrameSfx("punkcik.wyc", 0);
+    ASSERT_EQ(active_sfx_channels(), 1);
+    ResetDynamicSfxTable();
+    ASSERT_EQ(active_sfx_channels(), 0);
+    room_close();
+}
+
+TEST(looping_wav_stops_on_its_stop_frame)
+{
+    room_open("[animacja] fire.wyc\n[sampl] fire.wav (16,19) (20,23)\n");
+    loop_wav("fire.wav", 100, 1000);
+    TriggerFrameSfx("fire.wyc", 16);
+    fake_audio_pull(NULL, 1000);
+    TriggerFrameSfx("fire.wyc", 18);
+    ASSERT_EQ(active_sfx_channels(), 1);
+    TriggerFrameSfx("fire.wyc", 19);
+    ASSERT_EQ(active_sfx_channels(), 0);
+    room_close();
+}
+
+TEST(running_loop_is_not_restarted_by_its_start_frame)
+{
+    room_open("[animacja] punkcik.wyc\n[sampl] gas.wav (0,)\n");
+    loop_wav("gas.wav", 100, 1000);
+    TriggerFrameSfx("punkcik.wyc", 0);
+    fake_audio_pull(NULL, 30);
+    TriggerFrameSfx("punkcik.wyc", 0);
+    ASSERT_EQ(next_sample(), 1030);
+    room_close();
+}
+
+TEST(stop_frame_does_not_make_a_plain_wav_loop)
+{
+    room_open("[animacja] pije.wyc\n[sampl] drink.wav (20,32)\n");
+    wav("drink.wav", 100, 1000);
+    TriggerFrameSfx("pije.wyc", 20);
+    fake_audio_pull(NULL, 100);
+    ASSERT_EQ(next_sample(), 0);
+    ASSERT_EQ(active_sfx_channels(), 0);
+    /* The stop frame still cuts it short. */
+    TriggerFrameSfx("pije.wyc", 20);
+    ASSERT_EQ(next_sample(), 1000);
+    TriggerFrameSfx("pije.wyc", 32);
+    ASSERT_EQ(next_sample(), 0);
+    room_close();
+}
+
+TEST(partial_loop_plays_the_intro_once)
+{
+    room_open("[animacja] film.wyc\n[sampl] proj.wav (0,15)\n");
+    region_wav("proj.wav", 100, 1000, 40, 59);
+    TriggerFrameSfx("film.wyc", 0);
+    ASSERT_EQ(next_sample(), 1000);
+    fake_audio_pull(NULL, 58);
+    ASSERT_EQ(next_sample(), 1059);
+    ASSERT_EQ(next_sample(), 1040);        /* 60..99 are never heard */
+    fake_audio_pull(NULL, 18);
+    ASSERT_EQ(next_sample(), 1059);
+    ASSERT_EQ(next_sample(), 1040);
+    TriggerFrameSfx("film.wyc", 15);
+    ASSERT_EQ(next_sample(), 0);
+
+    /* The next start skips the intro, until the asset is loaded anew. */
+    TriggerFrameSfx("film.wyc", 0);
+    ASSERT_EQ(next_sample(), 1040);
+    StopAllSfxForAsset("film.wyc");
+    TriggerFrameSfx("film.wyc", 0);
+    ASSERT_EQ(next_sample(), 1000);
+    room_close();
+}
+
+TEST(loop_points_follow_the_sample_rate)
+{
+    struct FakeWav w = { .name = "fast.wav", .rate = 2 * MIX_OUT_FREQ,
+                         .frames = 200, .base = 1000, .has_smpl = 1,
+                         .loop_start = 80, .loop_end = 159 };
+    room_open("[animacja] a.wyc\n[sampl] fast.wav (0,)\n");
+    fake_wav_write(&w);
+    TriggerFrameSfx("a.wyc", 0);
+    fake_audio_pull(NULL, 79);
+    ASSERT_EQ(next_sample(), 1158);        /* output frame 79 = source 158 */
+    ASSERT_EQ(next_sample(), 1080);        /* output frame 40 = source 80  */
+    room_close();
+}
+
+/* Samples heard from 100 frames of a WAV with the given `smpl` chunk after
+ * 100, i.e. 0 for "it does not loop" and the loop start otherwise. */
+static int sample_after_end(struct FakeWav w)
+{
+    w.name = "odd.wav";  w.rate = MIX_OUT_FREQ;
+    w.frames = 100;      w.base = 1000;  w.has_smpl = 1;
+    fake_wav_write(&w);
+    ResetFrameSfxState();
+    TriggerFrameSfx("a.wyc", 0);
+    fake_audio_pull(NULL, 100);
+    return next_sample();
+}
+
+TEST(odd_smpl_chunks_are_safe)
+{
+    room_open("[animacja] a.wyc\n[sampl] odd.wav (0,)\n");
+    ASSERT_EQ(sample_after_end((struct FakeWav){ .loop_end = 99 }), 1000);
+    /* header only, and a loop entry cut off by the end of the file */
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_end = 99, .smpl_bytes = 36 }), 0);
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_end = 99, .smpl_bytes = 50, .smpl_claimed = 60 }), 0);
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_end = 99, .smpl_bytes = 4, .smpl_claimed = 0xFFFFFFFFu }), 0);
+    /* empty region */
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_start = 50, .loop_end = 50 }), 0);
+    /* swapped points */
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_start = 99, .loop_end = 40 }), 1040);
+    /* points past the data */
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_start = 40, .loop_end = 0xFFFFFFFFu }), 1040);
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_start = 100, .loop_end = 200 }), 0);
+    /* a one-frame loop */
+    ASSERT_EQ(sample_after_end((struct FakeWav){
+        .loop_start = 99, .loop_end = 100 }), 1099);
+    room_close();
+}
+
+TEST(loops_are_never_pushed_out_by_other_sounds)
+{
+    char script[1024] = "", name[16];
+    for (int i = 0; i < SFX_CHANNELS; ++i)
+        snprintf(script + strlen(script), sizeof script - strlen(script),
+                 "[animacja] a%d.wyc\n[sampl] l%d.wav (0,)\n", i, i);
+    room_open(script);
+    for (int i = 0; i < SFX_CHANNELS; ++i) {
+        snprintf(name, sizeof name, "l%d.wav", i);
+        loop_wav(name, 50, 0);
+    }
+    wav("step.wav", 100, 0);
+
+    /* Leave one channel for everything else. */
+    for (int i = 0; i < SFX_CHANNELS - 1; ++i) {
+        snprintf(name, sizeof name, "a%d.wyc", i);
+        TriggerFrameSfx(name, 0);
+    }
+    for (int i = 0; i < 4; ++i) { ++g_tick_counter; PlaySfx("step.wav"); }
+    fake_audio_pull(NULL, 200);
+    ASSERT_EQ(active_sfx_channels(), SFX_CHANNELS - 1);
+    /* With all channels looping a one-shot is dropped. */
+    snprintf(name, sizeof name, "a%d.wyc", SFX_CHANNELS - 1);
+    TriggerFrameSfx(name, 0);
+    ASSERT_EQ(PlaySfxAndGetChannel("step.wav"), -1);
+    ASSERT_EQ(active_sfx_channels(), SFX_CHANNELS);
+    room_close();
+}
+
+TEST(music_ignores_the_loop_points_of_the_file)
+{
+    char tracks[1][KOMNATA_BG_MUSIC_NAME_MAX] = { "a.wav" };
+    room_open("");
+    region_wav("a.wav", 100, 1000, 40, 59);
+    PlayRoomMusic(tracks, 1);
+    fake_audio_pull(NULL, 99);
+    ASSERT_EQ(next_sample(), 1099);
+    ASSERT_EQ(next_sample(), 1000);
+    PlayMenuMusic("a.wav", 0);
+    fake_audio_pull(NULL, 100);
+    ASSERT_EQ(next_sample(), 0);
+    room_close();
+}
+
 SUITE(mixer)
 {
     RUN_TEST(one_shot_plays_to_its_end_and_stops);
@@ -281,4 +487,14 @@ SUITE(mixer)
     RUN_TEST(one_shot_starts_over_when_triggered_again);
     RUN_TEST(pool_plays_one_wav_at_a_time);
     RUN_TEST(second_block_of_the_same_asset_is_ignored);
+    RUN_TEST(looping_wav_without_a_stop_frame_plays_until_the_asset_goes);
+    RUN_TEST(looping_wav_stops_on_room_change);
+    RUN_TEST(looping_wav_stops_on_its_stop_frame);
+    RUN_TEST(running_loop_is_not_restarted_by_its_start_frame);
+    RUN_TEST(stop_frame_does_not_make_a_plain_wav_loop);
+    RUN_TEST(partial_loop_plays_the_intro_once);
+    RUN_TEST(loop_points_follow_the_sample_rate);
+    RUN_TEST(odd_smpl_chunks_are_safe);
+    RUN_TEST(loops_are_never_pushed_out_by_other_sounds);
+    RUN_TEST(music_ignores_the_loop_points_of_the_file);
 }
