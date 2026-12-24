@@ -195,8 +195,8 @@ bytecode'u (`[op:u8][len:u8][operands:(len-1)*2 LE]`).
 Pełen opis: [audio-pipeline.md](audio-pipeline.md). Skrót:
 
 - **Mixer** (`src/audio.c`): single `SDL_AudioDevice`, 22050 Hz S16,
-  wewnętrznie zawsze stereo. 8 channels (0 = music, 1 = dialog,
-  2..7 = SFX pool). Per-channel `gain_l`/`gain_r` (0..255, 128 = unity)
+  wewnętrznie zawsze stereo. 16 kanałów (0 = music, 1 = dialog,
+  2..5 = tło komnaty, 6..15 = SFX pool). Per-channel `gain_l`/`gain_r` (0..255, 128 = unity)
   do pozycyjnego pan'u.
 - **mmiyoo compat**: gdy backend daje mono (Miyoo Mini Plus), mixer
   callback downmix'uje L+R → 1 channel po finalnym mixie. `s_dev_chans`
@@ -204,9 +204,9 @@ Pełen opis: [audio-pipeline.md](audio-pipeline.md). Skrót:
 - **`[sampl]` triggery**: `Wacky.scr` ma per-(`[etap]`,`[komnata]`)
   sekcje z `[sampl] WAV1 WAV2 ... (N,M)` definicjami. Parser
   (`src/audio/sfx.c::ParseSamplTagsForKomnata`) ładuje to do
-  `g_dynamic_sfx[]`. `TriggerFrameSfx(asset, frame)` wołane gdy
+  `g_sfx_table[]`. `TriggerFrameSfx(asset, frame)` wołane gdy
   per-entity VM advance'uje klatkę — startuje/zatrzymuje wav-y
-  zgodnie z tuplami.
+  zgodnie z tuplami. O zapętleniu decyduje chunk `smpl` w pliku WAV.
 - **Pozycyjny pan**: `SoundQueueMixForListener(lx,ly)` w
   `src/audio/sound_queue.c` zwraca packed `(R<<16)|(C<<8)|L`,
   decomposowany na `eL = L + C/2`, `eR = R + C/2` i passed do
