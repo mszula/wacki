@@ -58,6 +58,7 @@ static void reset_scene(uint16_t kind)
     vm_stubs_reset();
     EntityListClearAll();
     SoundQueueReset();
+    g_save.settings.video_mode = 1;      /* light on, see menu/options.c */
     memset(s_px, BRIGHT, sizeof s_px);
 
     memset(&s_asset, 0, sizeof s_asset);

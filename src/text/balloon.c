@@ -283,13 +283,6 @@ void ScriptCallShowText(uint16_t actor, const char *text)
 
     if (!text || !*text || !g_default_font) return;
 
-    /* Settings can disable visible subtitles (audio still plays via a
-     * separate path if voice_on is set). */
-    if (!g_subtitles_on) {
-        LOG_TRACE("say", "suppressed (subtitles_on=0): %.60s", text);
-        return;
-    }
-
     char translated[SPEECH_TEXT_MAX];
     translate_script_text(text, translated, sizeof translated);
     text = translated;

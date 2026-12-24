@@ -28,8 +28,7 @@
  *   g_dialog_active   — non-zero while any script run has a stack open
  *                       (HandleSceneInput + DispatchClickEvent annotate
  *                       logs with [dlg] when set)
- *   g_subtitles_on /  — Solund-menu gates; mirrored from g_save.settings
- *   g_dialogues_on      on boot by ApplySavedSettings.
+ *   g_dialogues_on    — Solund-menu switch; set by ApplySavedSettings.
  */
 
 #include "wacki.h"
@@ -509,10 +508,8 @@ static void dialog_play_section_lines(DialogStack *stack, uint16_t actor,
  * during the choice picker. */
 uint8_t g_dialog_active = 0;
 
-/* T103 — Solund-menu non-audio gates. Set by SolundClick + restored
- * by ApplySavedSettings on boot. */
-uint8_t g_subtitles_on = 1;       /* fade_step mirror */
-uint8_t g_dialogues_on = 1;       /* fade_progress mirror — gates op 0x52/0x53 */
+/* Solund-menu "dialogues" switch, gates op 0x52/0x53. */
+uint8_t g_dialogues_on = 1;
 
 /* Put back every speaker of `*owner` and free the stack. The interpreter
  * calls this at the end of a run, because a script may push speakers
@@ -530,9 +527,7 @@ int ScriptCallDialogBegin(DialogStack **owner, uint16_t actor,
                           const char *dialog_name,
                           const uint8_t *opts, uint32_t talk_anim_va)
 {
-    /* T103 — gate on g_dialogues_on. Original op 0x52 wraps the call
-     * in `if (fade_progress != 0)`. If dialogues are disabled in
-     * Solund, no-op the entire op. */
+    /* With dialogues off in Solund the original skips the whole op too. */
     if (!g_dialogues_on) {
         LOG_TRACE("dlg", "op 0x52 BEGIN suppressed (dialogues_on=0)");
         return 0;

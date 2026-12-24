@@ -1,6 +1,6 @@
 # Unit tests for wacki-src
 
-Custom minimal header-only test framework + 64 suites. They link most
+Custom minimal header-only test framework + 65 suites. They link most
 of the engine as it is: both script VMs, scene logic, actors, inventory,
 mixer, menus, saves, parsers and decoders. Designed as a **safety net for
 refactoring** — every test pins a contract that's load-bearing for the
@@ -22,15 +22,15 @@ make test
 ```
 
 Builds `dist/run-tests` (no SDL — uses `tests/sdl_stub/SDL.h`) and
-runs all 64 suites. Exit code 0 if every test passes. Output:
+runs all 65 suites. Exit code 0 if every test passes. Output:
 
 ```
-[wacki-tests] running 64 suites
+[wacki-tests] running 65 suites
 
-[suite 1/63] entity_layout
+[suite 1/65] entity_layout
   PASS  entity_size_at_least_e0
 …
-[wacki-tests] 665 passed, 0 failed
+[wacki-tests] 686 passed, 0 failed
 ```
 
 `make test-asan` builds and runs the same suite under AddressSanitizer +
@@ -47,11 +47,11 @@ and PR — see [CI integration](#ci-integration).
 | `pkv2` | 14 | PKv2 depack: header parse, literal mode, one hand-made compressed stream and damaged variants of it (each must be rejected without writing output) | `src/depack.c` |
 | `archive` | 11 | DTA mount + name lookup (case-fold) + miss/bad-magic handling + damaged entries and index (bad magic, stream past EOF, absurd sizes and offsets) | `src/archive.c` |
 | `save` | 9 | `.sav` wire format constants + struct sizes + field offsets | `include/wacki/types.h` |
-| `save_io` | 11 | Wacki.sav file I/O — defaults, roundtrip, atomic write, corrupt magic, full disk and failed replace (old save survives), refused save kept as `Wacki.sav.bad` | `src/save.c`, `src/platform/sdl/save_host.c` |
+| `save_io` | 14 | Wacki.sav file I/O — defaults, roundtrip, atomic write, corrupt magic, full disk and failed replace (old save survives), refused save kept as `Wacki.sav.bad`, saves of older versions never mute the game | `src/save.c`, `src/platform/sdl/save_host.c` |
 | `assets` | 16 | ANIM/MASK/FILD header parse + bbox + flag_22/kind logic + rejection of damaged frame counts, tables and offsets | `src/assets.c` |
 | `font` | 8 | `FindKeyInTaggedTable` (tagged-table walker) + `ParseFutFontFile` 1bpp | `src/font.c` |
 | `walker` | 12 | Production walk opcode 0x15 through `EntityWalkerTick`: 16.16 accumulator, exact path, no overshoot at any speed | `src/actor/vm.c` |
-| `graphics` | 22 | `DepackRleFrame` (RLE decode + marker_A==marker_B collision) + `InstallPalette` (full/partial/out-of-range/first=255 boundary) + `SetAlphaTint` + **BlitSpriteToBackbuffer** (color-key mode 0, opaque mode 1, right-edge clip, negative dx left-clip, negative dy top-clip, NULL src safety) + **PaintImageToBackbuffer** | `src/graphics.c` |
+| `graphics` | 23 | `DepackRleFrame` (RLE decode + marker_A==marker_B collision) + `InstallPalette` (full/partial/out-of-range/first=255 boundary) + `SetAlphaTint` + **BlitSpriteToBackbuffer** (color-key mode 0, opaque mode 1, right-edge clip, negative dx left-clip, negative dy top-clip, NULL src safety) + **PaintImageToBackbuffer** + `FadeOutToBlack` with transitions on and off | `src/graphics.c` |
 | `pe_loader` | 7 | Minimal PE32 build + section map + VA range check | `src/pe_loader.c` |
 | `binary_data` | 4 | `xlat_binary_ptr` / `xlat_asset_name` — NULL guard + PE integration | `src/binary_data.c` |
 | `timer` | 3 | Multimedia timer stub semantics (rc=1/0, no callback fired) | `src/timer.c` |
@@ -81,7 +81,7 @@ and PR — see [CI integration](#ci-integration).
 | `vm_corner_cases` | 8 | VAR_SET imm=0 (explicit zero), VAR_OR imm=0 (no-op), **IF_AND imm=0 always-taken** ((v & 0) == 0), LOOP limit=1 (exactly 1 iter), **chained TAILCALL** (A → B → END_FORCE via 2 PE blocks), GOTO to LABEL at offset 0, 25-VAR_SET long program smoke, ELSE-after-taken-IF skips entire ELSE body to ENDIF | `src/vm/main.c` |
 | `archive_lifecycle` | 4 | OpenDtaArchiveFile dwa razy z różnymi archives → second replaces first (lookup miss/hit flip), same path twice idempotent, **case-fold basename retry** (lowercase path → fopen fail → uppercase retry succeeds), no-uppercase fallback path | `src/archive.c` |
 | `pe_loader_lifecycle` | 6 | Free clears Loaded/Read/ContainsVA state, multiple Free safe (no double-free), **second Init replaces first** (VA range flips), Init without Free works (visible state replaced), **failed Init keeps previous mapping** (conservative), 3-cycle Free/Init alternation | `src/pe_loader.c` |
-| `save_io_extended` | 6 | All 10 slots writable independently + readable, **all WackiSettings fields** persist (video_mode/sound/music/voice/subtitles/dialogues/pad), settings+slots roundtrip together, repeated Writes preserve last-written, entity_state + scene_snapshot per-slot, file size remains WACKI_SAVE_SIZE across writes | `src/save.c` |
+| `save_io_extended` | 6 | All 10 slots writable independently + readable, **all WackiSettings fields** persist (light, transitions, sound, speakers, stereo, rate, dialogues, format), settings+slots roundtrip together, repeated Writes preserve last-written, entity_state + scene_snapshot per-slot, file size remains WACKI_SAVE_SIZE across writes | `src/save.c` |
 | `heap_cygio` | 8 | xmalloc/xfree/xcalloc (zero-init flag), fopen_cyg roundtrip read/write/seek SEEK_SET/SEEK_END/tell, fclose_cyg NULL safety | `src/heap.c` + `src/platform/sdl/file_host.c` |
 | `panel_hit_test` | 25 | PanelHitTest: 6 cells, exact pixel edges, hidden panel, NULL asset, panel origin | `src/hud/panel.c` |
 | `click_hit_test` | 27 | ClickHitTest: masks and sprites as targets, per-pixel test on raw and RLE frames, winner by foot_y, verb chosen by frame, part hidden by scenery is not clickable | `src/scene/hit_test.c` |
@@ -90,7 +90,7 @@ and PR — see [CI integration](#ci-integration).
 | `update_registration` | 15 | (kind, id) table: LIFO lookup, skip list, unregister one / all of a kind (0xFFFF) | `src/actor/registration.c` |
 | `ent_ptr_intern` | 12 | Pointer slots for 4-byte entity fields on 64-bit hosts: roundtrip, deduplication, slot 0 = NULL, bad slots | `src/actor/intern.c` |
 | `sampl_parser` | 18 | `[sampl]` tuples (`(N,)`, `(N,M)`, `(,M)`), random pools, section boundaries, room music tracks | `src/audio/sfx.c` |
-| `mixer` | 25 | Real mixer on a fake device: loops from the `smpl` chunk, stop frames, channel stealing, music, sounds of an off-screen or freed asset | `src/audio.c`, `src/audio/sfx.c` |
+| `mixer` | 34 | Real mixer on a fake device: loops from the `smpl` chunk, stop frames, channel stealing, music, sounds of an off-screen or freed asset, panning by screen position, the Solund options (mute, mono, 11 kHz, swapped speakers) | `src/audio.c`, `src/audio/sfx.c` |
 | `komnata_load` | 4 | LoadKomnata always runs two settling ticks after the enter script; a room with a panel drops the held item | `src/scene/komnata.c` |
 | `flic_decoder` | 8 | FLIC frames: valid COPY/BLACK chunks, oversized frames, short bodies, lying chunk sizes, garbage BRUN/DELTA stay in bounds | `src/flic/decoder.c` |
 | `menu` | 9 | RunMenuScene input (ESC, hotkeys, latches do not leak out) + save/load slot picker, failed save is reported | `src/menu/menu_loop.c`, `src/menu/slot_picker.c` |
@@ -106,6 +106,7 @@ and PR — see [CI integration](#ci-integration).
 | `walkbehind_masks` | 10 | Scenery masks hide sprites that stand behind them; op 0x50/0x51 | `src/actor/render.c`, `src/scene/mask_list.c` |
 | `room_release` | 7 | Leaving a room frees its assets and entities once, the heroes stay; assets dropped by op 0x31 while still shown | `src/actor/release.c`, `src/actor/list.c` |
 | `sprite_light` | 5 | Op 0x41 light on heroes and LIT sprites, seen through EntityRenderAll | `src/actor/render.c` |
+| `options` | 8 | Solund and Grafika buttons: each flips its own settings byte and picture, settings survive a restart, sound changes when the window closes | `src/menu/options.c` |
 
 ### What's NOT covered
 
@@ -117,9 +118,9 @@ window, the real game data or the whole loop:
   `src/scene/dispatch.c`. Tests replace `ProcessGameFrameTick`,
   `LoadStage`, `LoadKomnataScene` and `DispatchClickEvent` with stubs.
 - **HUD and cursor painting** — `src/scene/hud_paint.c`, `src/hud/cursor.c`.
-- **Title menu, chapter map, options** — `src/menu/main_menu.c`,
-  `chapter_select.c`, `options.c`. The menu loop and the slot picker are
-  tested.
+- **Title menu, chapter map** — `src/menu/main_menu.c`,
+  `chapter_select.c`. The menu loop, the slot picker and the option
+  screens are tested.
 - **Platform layer** — window, input events, SDL audio device, PS2 and
   Android back-ends, except `save_host.c`, `file_host.c`,
   `virtual_cursor.c`, `save_pair.c` and `touch_layout.c`.

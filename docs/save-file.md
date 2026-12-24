@@ -4,8 +4,8 @@ Wacki trzyma stan gry w jednym pliku `Wacki.sav` w katalogu roboczym
 gry (`Wacki.app` na macOS: `~/Library/Application Support/Wacki/`).
 Format jest **dosłowny dump struktury `WackiSaveFile` z RAM-u**
 (123 072 bajtów = 0x1E0C0), bez kompresji. Engine czyta go raz przy
-starcie, a pisze (atomically) po każdym save'ie i po każdym kliknięciu
-w opcjach dźwięku i grafiki.
+starcie, a pisze (atomically) po każdym save'ie i po wyjściu z menu
+opcji, jeśli gracz coś w nim zmienił.
 
 Na PS2 ten sam obraz leży na karcie pamięci w dwóch kopiach
 (→ [niżej](#ps2-dwie-kopie-na-karcie)).
@@ -45,27 +45,58 @@ flowchart LR
 #define WACKI_SAVE_FILE       "Wacki.sav"
 
 typedef struct WackiSettings {
-    uint8_t video_mode, sound_on, music_on, pad0;
-    uint8_t voice_on,   subtitles_on, dialogues_on, pad1;
+    uint8_t video_mode, fades_on,     all_sound_on, speakers_swapped;
+    uint8_t stereo_on,  full_rate_on, dialogues_on, format;
 } WackiSettings;
 ```
 
 `magic` jest jedynym validator'em — niezgodność = treated as no-file,
 silnik resetuje slot table i zapisuje defaults na pierwsze write.
 
-Nazwy pól są z portu. W oryginale te same bajty znaczą co innego, bo
-okno SOŁUND ustawiało tam format dźwięku:
+Bajty 4..10 znaczą to samo co w oryginale:
 
-| Bajt pliku | Pole | Port | Oryginał |
-|---:|---|---|---|
-| 4 | `video_mode` | światło na sprite'ach | to samo |
-| 5 | `sound_on` | SFX wł./wył., bez przycisku w menu | szybkie przejścia między pokojami |
-| 6 | `music_on` | muzyka | cały dźwięk |
-| 7 | `pad0` | nieużywany | druga kolejność głośników |
-| 8 | `voice_on` | głosy w dialogach | stereo / mono |
-| 9 | `subtitles_on` | dymki z tekstem | 22 kHz / 11 kHz |
-| 10 | `dialogues_on` | dialogi (op 0x52/0x53) | to samo |
-| 11 | `pad1` | nieużywany | nieużywany |
+| Bajt pliku | Pole | Przycisk | 1 | 0 | Domyślnie |
+|---:|---|---|---|---|---:|
+| 4 | `video_mode` | GRAFIKS 0x12 | światło na sprite'ach | bez światła | 1 |
+| 5 | `fades_on` | GRAFIKS 0x13 | ekran gaśnie stopniowo | przejście od razu | 1 |
+| 6 | `all_sound_on` | SOŁUND 0x12 | dźwięk | cisza | 1 |
+| 7 | `speakers_swapped` | SOŁUND 0x16 | głośniki zamienione | zwykła kolejność | 0 |
+| 8 | `stereo_on` | SOŁUND 0x14 | stereo | mono | 1 |
+| 9 | `full_rate_on` | SOŁUND 0x13 | 22 kHz | 11 kHz | 1 |
+| 10 | `dialogues_on` | SOŁUND 0x15 | dialogi (op 0x52/0x53) | pomijane | 1 |
+| 11 | `format` | brak | wersja znaczenia bajtów, patrz niżej | stary plik | 1 |
+
+Co opcje dźwięku robią z miksem:
+[audio-pipeline.md](audio-pipeline.md#opcje-z-okna-sołund). Przycisk
+zmienia sam bajt i obrazek, a słychać to po zamknięciu okna SOŁUND, tak
+jak w oryginale.
+
+`fades_on` działa dziś tylko przy końcu gry (`FadeOutToBlack`). Oryginał
+gasił i zapalał ekran także przy każdej zmianie pokoju, port tych przejść
+nie ma.
+
+### Stare zapisy
+
+Wcześniejsze wersje portu czytały cztery z tych bajtów inaczej: 5 jako
+SFX, 6 jako muzykę, 8 jako głosy, 9 jako dymki. Kto wyłączył samą muzykę,
+po zmianie znaczeń miałby grę bez żadnego dźwięku. Dlatego bajt 11, którego
+oryginał nie używa, a stary port zawsze zerował, mówi, według której
+umowy plik powstał:
+
+- `format == 0`: `upgrade_settings` w `src/save.c` ustawia bajty 5, 6, 8
+  i 9 na domyślne 1. Bajty 4, 7 i 10 zostają, bo znaczyły to samo albo
+  były zerem.
+- `format == 1` (`WACKI_SETTINGS_FORMAT`): bajty czytane wprost.
+
+Slotów to nie dotyczy, zapisane gry wczytują się bez zmian. Plik na dysku
+dostaje nowy format przy najbliższym zapisie.
+
+Dwa skutki uboczne:
+
+- Plik z gry z 1998 r. też ma tam 0, więc wyłączony w nim dźwięk, stereo,
+  22 kHz albo przejścia wracają do wartości domyślnych.
+- Nowy plik otwarty w starej wersji portu zostanie odczytany po staremu,
+  np. „mono" jako „bez głosów".
 
 ### WackiSlot — 0x3012 B per slot
 
@@ -188,12 +219,14 @@ zawsze poprawnym. Defaults (gdy plik nie istnieje albo jest skorumpowany):
 
 ```c
 g_save.settings = (WackiSettings){
-    .video_mode   = 1,
-    .sound_on     = 1,    /* SFX włączone (zob. niżej) */
-    .music_on     = 1,
-    .voice_on     = 1,
-    .subtitles_on = 1,
-    .dialogues_on = 1,
+    .video_mode       = 1,
+    .fades_on         = 1,
+    .all_sound_on     = 1,
+    .speakers_swapped = 0,
+    .stereo_on        = 1,
+    .full_rate_on     = 1,
+    .dialogues_on     = 1,
+    .format           = WACKI_SETTINGS_FORMAT,
 };
 
 for (i = 0; i < 10; ++i) {
@@ -202,12 +235,7 @@ for (i = 0; i < 10; ++i) {
 }
 ```
 
-Wszystkie te bajty mają w oryginale takie same wartości domyślne.
-
-**Notka o `sound_on`:** port czyta ten bajt jako włącznik SFX i nie ma do
-niego przycisku. W oryginale to przełącznik "szybkie przejścia" z okna
-GRAFIKS, więc save z oryginału, w którym był wyłączony, gra w porcie bez
-SFX. Naprawa ręczna: bajt 5 pliku `Wacki.sav` ustawić na 1.
+Bajty 4..10 mają w oryginale takie same wartości domyślne.
 
 ## Slot restore — `LoadSaveSlot`
 
@@ -269,6 +297,7 @@ Quickload to `LoadSaveSlot(idx)` z empty-slot guardem, a po nim
 | `Wacki.sav` brak na dysku | Defaults init, plik powstaje przy pierwszym zapisie gry albo zmianie opcji |
 | `Wacki.sav` ma `magic != 'SAVE'` | Treated as corrupted → defaults init, plik trafia do `Wacki.sav.bad` przy pierwszym zapisie |
 | `Wacki.sav` jest krótszy niż 0x1E0C0 | Treated as corrupted → defaults init, plik trafia do `Wacki.sav.bad` przy pierwszym zapisie |
+| Plik ze starszej wersji portu albo z oryginału (bajt 11 = 0) | Bajty 5, 6, 8 i 9 dostają 1, sloty bez zmian |
 | `Wacki.sav.tmp` zostało po crash'u | `WriteSaveFile` overwrite'uje (`fopen(tmp, "wb")` truncuje) |
 | `LoadSaveSlot(idx)` na empty slot | Zwraca 0, nie modyfikuje state'u |
 | `LoadSaveSlot(idx)` z `idx >= 10` | Zwraca 0 |
@@ -281,7 +310,8 @@ Quickload to `LoadSaveSlot(idx)` z empty-slot guardem, a po nim
 | Plik testowy | Co weryfikuje |
 |---|---|
 | `tests/test_save.c` | Compile-time invariants — slot size, file size, magic value, field offsets, defaults |
-| `tests/test_save_io.c` | Roundtrip — write + load preserves bytes, atomic write (no leaked `.tmp`), full disk keeps the old save, corrupt magic / short file falls back and is kept as `.bad`, exact file size after write |
+| `tests/test_save_io.c` | Roundtrip — write + load preserves bytes, atomic write (no leaked `.tmp`), full disk keeps the old save, corrupt magic / short file falls back and is kept as `.bad`, exact file size after write, saves of older versions never mute the game |
+| `tests/test_options.c` | Przyciski okien SOŁUND i GRAFIKS: każdy zmienia swój bajt, ustawienia wracają po restarcie, bez zmian plik nie powstaje |
 | `tests/test_save_slot.c` | `LoadSaveSlot` semantics — copies vars/state/snapshot, set etap/komnata in right order, empty/out-of-range rejection, unknown room refused, quicksave refuses pre-game |
 | `tests/test_save_io_extended.c` | Wszystkie 10 slotów niezależnie, settings field-by-field, repeated writes preserve last, entity_state per slot, size stable |
 | `tests/test_save_pair.c` | Dwie kopie z PS2 — zapis na zmianę, prąd odcięty po dowolnym bajcie, uszkodzona kopia, pełna albo wymieniona karta |
@@ -296,13 +326,16 @@ miniaturka) są takie same jak w `WACKI.EXE` z 1998 r.; sprawdzone w kodzie
 oryginału. Samej wymiany plików między portem a oryginałem żaden test nie
 pokrywa. Różnice:
 
-- Cztery bajty ustawień znaczą co innego (tabela wyżej).
+- Bajt 11, w oryginale nieużywany, trzyma w porcie wersję ustawień.
+- Oryginał pisze plik przy każdym wyjściu z opcji, port tylko po zmianie.
 - Pusty slot ma w oryginale obrazek w miejscu miniaturki, a w porcie zera.
 
 ## Referencje w kodzie
 
 - **Główna implementacja**: `src/save.c` — `LoadSaveStateOrInitialize`,
   `LoadSaveSlot`, `WriteSaveFile`, `QuickSaveToSlot`, `QuickLoadFromSlot`
+- **Opcje**: `src/menu/options.c` — `SolundClick`, `GrafikaClick`,
+  `ApplySavedSettings`, `OpenOptionsMenu`
 - **Zapis na nośnik**: `include/wacki/platform/storage.h`,
   `src/platform/sdl/save_host.c`, `src/platform/ps2/storage_ps2.c` +
   `save_pair.c`

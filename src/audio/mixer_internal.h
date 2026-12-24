@@ -132,4 +132,9 @@ void mixer_assign_region(int idx, Uint8 *buf, Uint32 len,
  * marks the channel inactive. */
 void mixer_stop_channel(int idx);
 
+/* ---- SFX dispatcher (defined in sfx.c) --------------------------- */
+
+/* The "swapped speakers" option. Also moves the sounds already playing. */
+void sfx_set_speakers_swapped(int swapped);
+
 #endif /* WACKI_AUDIO_MIXER_INTERNAL_H */

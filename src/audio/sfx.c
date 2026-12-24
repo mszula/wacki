@@ -27,8 +27,6 @@
 #include <stdio.h>
 #include <string.h>
 
-extern int      g_audio_sfx_enabled;
-extern int      g_audio_sound_enabled;
 extern uint32_t g_tick_counter;
 
 void            PlaySfx(const char *wav_name);   /* fwd */
@@ -58,6 +56,8 @@ int             PlaySfxPannedAndGetChannel(const char *wav_name,
 #define SFX_STRPOOL_BYTES           8192
 #define SFX_ASSET_NAME_MAX          32
 #define SFX_DEFAULT_GAIN            128     /* identity (centred) */
+#define SFX_PAN_MAX                 127     /* one side silent */
+#define SFX_PAN_STEP_GAIN           0.99105f /* -0.078 dB on the far side */
 
 /* One `(start,end)` tuple; either number may be SFX_FRAME_NONE. */
 struct SfxTrigger {
@@ -79,7 +79,8 @@ struct SfxTable {
     int               channel;      /* mixer channel we were given, or -1 */
     uint32_t          serial;       /* s_mix[channel].serial of our sound */
     unsigned          intro_heard;  /* bit per WAV: its loop has jumped back */
-    int               off_screen;   /* see SetAssetSfxOnScreen */
+    int               off_screen;   /* see PlaceAssetSfx */
+    int               pan;          /* -127 = left edge .. 127 = right edge */
 };
 
 enum SfxPlayMode {
@@ -93,6 +94,7 @@ static struct SfxTable g_sfx_table[SFX_TABLE_MAX];
 static int             g_sfx_table_count = 0;
 static char            g_sfx_strpool[SFX_STRPOOL_BYTES];
 static int             g_sfx_strpool_used = 0;
+static int             s_speakers_swapped = 0;
 
 /* Intern a string into the per-komnata pool (equal strings share storage). */
 static const char *strpool_intern(const char *s, size_t n)
@@ -416,6 +418,7 @@ static void sfx_release(struct SfxTable *t, const char *reason)
     sfx_stop(t, reason);
     t->intro_heard = 0;
     t->off_screen  = 0;
+    t->pan         = 0;
 }
 
 /* Stop every [sampl] sound. Called on scene transition and on leaving the
@@ -443,15 +446,58 @@ void StopAllSfxForAsset(const char *asset_name)
 static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
                                uint8_t gain_r, enum SfxPlayMode mode);
 
+/* Loudness of each side for a sound at `pan`. Only the far side gets
+ * quieter, by up to 10 dB, and it goes silent at the very edge.
+ *
+ * NOTE: with the default setting the sound comes from the side opposite to
+ * where its source is on the screen, and "swapped speakers" puts it right.
+ * That is what the original does. */
+static void sfx_pan_gains(int pan, uint8_t *gain_l, uint8_t *gain_r)
+{
+    if (!s_speakers_swapped) pan = -pan;
+
+    int   distance = pan < 0 ? -pan : pan;
+    float far_gain = distance == SFX_PAN_MAX ? 0.0f : (float)SFX_DEFAULT_GAIN;
+    for (int i = 0; i < distance; ++i) far_gain *= SFX_PAN_STEP_GAIN;
+
+    *gain_l = pan > 0 ? (uint8_t)(far_gain + 0.5f) : SFX_DEFAULT_GAIN;
+    *gain_r = pan < 0 ? (uint8_t)(far_gain + 0.5f) : SFX_DEFAULT_GAIN;
+}
+
+/* Move `t`'s sound, if it is playing, to the current pan of the line. */
+static void sfx_update_gains(const struct SfxTable *t)
+{
+    uint8_t gain_l, gain_r;
+    sfx_pan_gains(t->pan, &gain_l, &gain_r);
+
+    MIX_DEV_LOCK();
+    struct MixChannel *ch = sfx_own_channel(t);
+    if (ch) {
+        ch->gain_l = gain_l;
+        ch->gain_r = gain_r;
+    }
+    MIX_DEV_UNLOCK();
+}
+
+void sfx_set_speakers_swapped(int swapped)
+{
+    if (s_speakers_swapped == swapped) return;
+    s_speakers_swapped = swapped;
+    for (int i = 0; i < g_sfx_table_count; ++i)
+        sfx_update_gains(&g_sfx_table[i]);
+}
+
 /* Play the line's current WAV from its beginning. */
 static void sfx_play(struct SfxTable *t, enum SfxPlayMode mode)
 {
+    uint8_t gain_l, gain_r;
+    sfx_pan_gains(t->pan, &gain_l, &gain_r);
+
     /* Once a loop has jumped back, the original also starts the sound from
      * the loop start the next time, for as long as the asset stays loaded:
      * the film projector spins up only once. */
     if ((t->intro_heard >> t->cur_wav) & 1u) mode = SFX_PLAY_SKIP_INTRO;
-    t->channel = play_on_sfx_channel(t->wavs[t->cur_wav], SFX_DEFAULT_GAIN,
-                                     SFX_DEFAULT_GAIN, mode);
+    t->channel = play_on_sfx_channel(t->wavs[t->cur_wav], gain_l, gain_r, mode);
     t->serial  = t->channel >= 0 ? s_mix[t->channel].serial : 0;
 }
 
@@ -468,18 +514,39 @@ static void sfx_start(struct SfxTable *t)
     if (!t->off_screen) sfx_play(t, SFX_PLAY_LOOP);
 }
 
-/* An entity showing `asset_name` was drawn on or off the screen. The
- * original keeps an asset silent while it is off the screen: whatever it
- * plays is cut when it leaves, start frames out there make no sound, and a
- * loop resumes when it comes back. That is what ends the engine of a plane
- * that has flown away; its line has no stop frame. */
-void SetAssetSfxOnScreen(const char *asset_name, int on_screen)
+/* Pan of a sound whose source stands at column `x` of the screen. */
+static int sfx_pan_for_x(int x)
+{
+    if (x < 0)               x = 0;
+    if (x >= WACKI_SCREEN_W) x = WACKI_SCREEN_W - 1;
+    int pan = x * 256 / WACKI_SCREEN_W - 128;
+    return pan < -SFX_PAN_MAX ? -SFX_PAN_MAX : pan;
+}
+
+/* An entity showing `asset_name` was drawn at column `x`, on or off the
+ * screen. Its sounds move between the speakers with it. The original keeps
+ * an asset silent while it is off the screen: whatever it plays is cut when
+ * it leaves, start frames out there make no sound, and a loop resumes when
+ * it comes back. That is what ends the engine of a plane that has flown
+ * away; its line has no stop frame.
+ *
+ * NOTE: in the original each WAV file of a random pool remembers its own
+ * place, so a new pick starts in the middle until its source moves. Here
+ * the place belongs to the line. */
+void PlaceAssetSfx(const char *asset_name, int on_screen, int x)
 {
     if (!asset_name) return;
+    int pan = sfx_pan_for_x(x);
     for (int i = 0; i < g_sfx_table_count; ++i) {
         struct SfxTable *t = &g_sfx_table[i];
-        if (t->off_screen == !on_screen) continue;
+        int moved = on_screen && t->pan != pan;
+        if (!moved && t->off_screen == !on_screen) continue;
         if (strcmp(t->asset, asset_name) != 0) continue;
+        if (moved) {
+            t->pan = pan;
+            sfx_update_gains(t);
+        }
+        if (t->off_screen == !on_screen) continue;
         t->off_screen = !on_screen;
         if (t->cur_wav < 0) continue;
         if (t->off_screen) {
@@ -529,9 +596,7 @@ void PlaySfx(const char *wav_name)
     PlaySfxPanned(wav_name, SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN);
 }
 
-/* PlaySfxPanned — same as PlaySfx with explicit L/R gain. The caller
- * supplies the gains (frame-driven [sampl] SFX use the listener-relative
- * pan computed at trigger time). */
+/* PlaySfxPanned — same as PlaySfx with explicit L/R gain. */
 void PlaySfxPanned(const char *wav_name, uint8_t gain_l, uint8_t gain_r)
 {
     (void)PlaySfxPannedAndGetChannel(wav_name, gain_l, gain_r);
@@ -545,13 +610,12 @@ int PlaySfxPannedAndGetChannel(const char *wav_name,
     return play_on_sfx_channel(wav_name, gain_l, gain_r, SFX_PLAY_ONCE);
 }
 
-/* Put a WAV on a channel of the SFX pool. Returns the channel, or -1 if SFX
- * are off, the file can't be loaded, or no channel is available. */
+/* Put a WAV on a channel of the SFX pool. Returns the channel, or -1 if the
+ * file can't be loaded or no channel is available. */
 static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
                                uint8_t gain_r, enum SfxPlayMode mode)
 {
     if (!wav_name) return -1;
-    if (!g_audio_sfx_enabled || !g_audio_sound_enabled) return -1;
     if (!mixer_ensure_open()) return -1;
 
     /* Find a free channel — or steal the oldest one-shot if all busy. A

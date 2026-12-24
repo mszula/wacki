@@ -794,9 +794,7 @@ void RunMainGameLoop(void)
 {
     LoadSaveStateOrInitialize();
 
-    /* Push Wacki.sav settings into in-memory s_opt_* + audio mixer
-     * (options.c). Without this the saved prefs were loaded into
-     * g_save.settings but never had any effect. */
+    /* The mixer and the script VM keep their own copy of the settings. */
     ApplySavedSettings();
     install_title_palette();
 

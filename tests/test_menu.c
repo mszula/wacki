@@ -48,6 +48,12 @@ void paint_anim_button_at(AnimAsset *atlas, uint16_t frame,
 static void (*s_player)(int frame);
 static int    s_frame;
 
+void menu_set_player(void (*player)(int frame))
+{
+    s_player = player;
+    s_frame  = 0;
+}
+
 int HasPendingKey(void)
 {
     if (s_player) s_player(++s_frame);
@@ -70,10 +76,9 @@ uint16_t WaitForKey(void)
 
 static int run_scene(SceneDef *scene, void (*player)(int))
 {
-    s_player = player;
-    s_frame  = 0;
+    menu_set_player(player);
     int rc = RunMenuScene(1, scene);
-    s_player = NULL;
+    menu_set_player(NULL);
     return rc;
 }
 

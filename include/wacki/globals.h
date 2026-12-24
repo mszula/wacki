@@ -128,19 +128,9 @@ extern int          g_scale_factor;   /* --scale N: window = 640×480 × N */
 extern const char  *g_scale_mode;     /* --scaler: nearest|linear|best */
 extern int          g_fullscreen;     /* --fullscreen / F11 */
 
-/* ---- audio gates ------------------------------------------------- *
- *
- * Options-menu toggles. When music or the global sound flag flips
- * off mid-play, the music channel is stopped; when flipped back on,
- * the last-requested track resumes. SFX flag just gates new PlaySfx
- * calls. */
-extern int g_audio_music_enabled;
-extern int g_audio_sfx_enabled;
-extern int g_audio_voice_enabled;
-extern int g_audio_sound_enabled;
-/* T103 — Solund-menu non-audio gates. Set/cleared by SolundClick. */
-extern uint8_t g_subtitles_on;       /* gates op 0x09 SHOW_TEXT */
-extern uint8_t g_dialogues_on;       /* gates op 0x52/0x53 */
+/* Solund-menu "dialogues" switch, gates op 0x52/0x53. Set by
+ * ApplySavedSettings. */
+extern uint8_t g_dialogues_on;
 
 /* ---- per-frame timers -------------------------------------------- */
 

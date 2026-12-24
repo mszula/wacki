@@ -80,12 +80,22 @@ static void loop_wav(const char *name, int frames, int base)
     region_wav(name, frames, base, 0, (uint32_t)frames - 1);
 }
 
-/* Next output sample (left channel). */
-static int next_sample(void)
+/* Next output frame. */
+static void next_frame(int *l, int *r)
 {
     int16_t lr[2];
     fake_audio_pull(lr, 1);
-    return lr[0];
+    *l = lr[0];
+    *r = lr[1];
+}
+
+/* Next output sample, from the louder side: a sound at the edge of the
+ * screen is silent on the other one. */
+static int next_sample(void)
+{
+    int l, r;
+    next_frame(&l, &r);
+    return abs(l) > abs(r) ? l : r;
 }
 
 static int active_sfx_channels(void)
@@ -591,8 +601,231 @@ TEST(stop_frame_off_screen_ends_the_loop_for_good)
     room_close();
 }
 
+/* ---- where a sound comes from ---------------------------------------- */
+
+#define PLANE_WIDTH      40
+#define CENTRE_X         (WACKI_SCREEN_W / 2 - PLANE_WIDTH / 2)
+#define LOUD             10000
+
+static WackiSettings default_settings(void)
+{
+    return (WackiSettings){ .video_mode = 1, .fades_on = 1, .all_sound_on = 1,
+                            .stereo_on = 1, .full_rate_on = 1,
+                            .dialogues_on = 1, .format = WACKI_SETTINGS_FORMAT };
+}
+
+static void apply_defaults(void)
+{
+    WackiSettings s = default_settings();
+    AudioApplySettings(&s);
+}
+
+/* A constant tone on one looping line of the plane. */
+static void plane_tone_open(void)
+{
+    static const char script[] = "[animacja] plane.wyc\n[sampl] tone.wav (0,)\n";
+    struct FakeWav tone = { .name = "tone.wav", .rate = MIX_OUT_FREQ,
+                            .frames = 100, .base = LOUD, .flat = 1,
+                            .has_smpl = 1, .loop_end = 99 };
+    room_open(script);
+    fake_wav_write(&tone);
+}
+
+TEST(sound_in_the_middle_plays_on_both_sides)
+{
+    int l, r;
+    plane_tone_open();
+    plane_tick(CENTRE_X, 0);
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD);
+    ASSERT_EQ(r, LOUD);
+    room_close();
+}
+
+/* The original's default: the speaker opposite to the source is the loud
+ * one. The far side loses 0.078 dB per pan step, 128 steps to the edge. */
+TEST(sound_follows_its_source_between_the_speakers)
+{
+    int l, r;
+    plane_tone_open();
+    plane_tick(CENTRE_X - WACKI_SCREEN_W / 4, 0);       /* pan -64: -5 dB */
+    next_frame(&l, &r);
+    ASSERT_EQ(r, LOUD);
+    ASSERT_EQ(l, LOUD * 72 / 128);
+    plane_tick(CENTRE_X + WACKI_SCREEN_W / 4, 1);       /* it moves on */
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD);
+    ASSERT_EQ(r, LOUD * 72 / 128);
+    plane_tick(WACKI_SCREEN_W - PLANE_WIDTH / 2, 1);    /* at the very edge */
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD);
+    ASSERT_EQ(r, 0);
+    room_close();
+}
+
+TEST(swapped_speakers_turn_the_picture_round)
+{
+    int l, r;
+    WackiSettings s = default_settings();
+    plane_tone_open();
+    plane_tick(CENTRE_X - WACKI_SCREEN_W / 4, 0);
+    s.speakers_swapped = 1;
+    AudioApplySettings(&s);                 /* also for what is playing */
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD);
+    ASSERT_EQ(r, LOUD * 72 / 128);
+    TriggerFrameSfx("plane.wyc", 0);
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD);
+    apply_defaults();
+    room_close();
+}
+
+TEST(line_started_later_plays_from_where_its_asset_is)
+{
+    int l, r;
+    plane_tone_open();
+    plane_tick(CENTRE_X - WACKI_SCREEN_W / 4, 1);       /* silent so far */
+    TriggerFrameSfx("plane.wyc", 0);
+    next_frame(&l, &r);
+    ASSERT_EQ(r, LOUD);
+    ASSERT_EQ(l, LOUD * 72 / 128);
+    room_close();
+}
+
+TEST(music_and_speech_stay_in_the_middle)
+{
+    int l, r;
+    char track[1][KOMNATA_BG_MUSIC_NAME_MAX] = { "tone.wav" };
+    WackiSettings s = default_settings();
+    plane_tone_open();
+    s.speakers_swapped = 1;
+    AudioApplySettings(&s);
+    PlayRoomMusic(track, 1);
+    PlayDialogLine("tone.wav");
+    next_frame(&l, &r);
+    ASSERT_EQ(l, 2 * LOUD);
+    ASSERT_EQ(r, 2 * LOUD);
+    apply_defaults();
+    room_close();
+}
+
+/* ---- the Solund options ----------------------------------------------- */
+
+TEST(sound_off_silences_everything_and_sound_on_brings_it_back)
+{
+    char track[1][KOMNATA_BG_MUSIC_NAME_MAX] = { "music.wav" };
+    WackiSettings s = default_settings();
+    room_open("[animacja] prop.wyc\n[sampl] engine.wav (0,)\n");
+    loop_wav("engine.wav", 100, 1000);
+    wav("music.wav", 1000, 5000);
+    wav("line.wav",  4,    100);
+    PlayRoomMusic(track, 1);
+    TriggerFrameSfx("prop.wyc", 0);
+    ASSERT_EQ(next_sample(), 6000);
+
+    s.all_sound_on = 0;
+    AudioApplySettings(&s);
+    ASSERT_EQ(next_sample(), 0);
+
+    /* A line of speech is silent too, but still takes its time. */
+    ASSERT_TRUE(PlayDialogLine("line.wav") > 0);
+    ASSERT_EQ(next_sample(), 0);
+    ASSERT_EQ(IsDialogLinePlaying(), 1);
+    fake_audio_pull(NULL, 4);
+    ASSERT_EQ(IsDialogLinePlaying(), 0);
+
+    s.all_sound_on = 1;
+    AudioApplySettings(&s);
+    ASSERT_EQ(next_sample(), 5007 + 1007);
+    room_close();
+}
+
+TEST(mono_puts_the_average_on_both_sides)
+{
+    int l, r;
+    WackiSettings s = default_settings();
+    plane_tone_open();
+    plane_tick(WACKI_SCREEN_W - PLANE_WIDTH / 2, 0);    /* one side silent */
+    s.stereo_on = 0;
+    AudioApplySettings(&s);
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD / 2);
+    ASSERT_EQ(r, LOUD / 2);
+    s.stereo_on = 1;
+    AudioApplySettings(&s);
+    next_frame(&l, &r);
+    ASSERT_EQ(l, LOUD);
+    ASSERT_EQ(r, 0);
+    apply_defaults();
+    room_close();
+}
+
+/* Loudest output sample over `frames` frames, once the filter has settled. */
+static int peak(int frames)
+{
+    int max = 0;
+    fake_audio_pull(NULL, 4);
+    for (int i = 0; i < frames; ++i) {
+        int v = abs(next_sample());
+        if (v > max) max = v;
+    }
+    return max;
+}
+
+/* Play `period` samples +LOUD, then `period` samples -LOUD, over and over. */
+static void play_square_wave(int period)
+{
+    int    n   = 2 * period;
+    Uint8 *buf = SDL_malloc((size_t)n * MIX_OUT_SAMPLE_BYTES);
+    for (int i = 0; i < n * MIX_OUT_CHANS; ++i)
+        ((int16_t *)buf)[i] = i < period * MIX_OUT_CHANS ? LOUD : -LOUD;
+    mixer_assign(MIX_CHAN_MUSIC, buf, (Uint32)n * MIX_OUT_SAMPLE_BYTES, 1, "wave");
+}
+
+TEST(low_rate_loses_the_high_notes_only)
+{
+    WackiSettings s = default_settings();
+    room_open("");
+    play_square_wave(1);                    /* 11 kHz, above what 11 kHz carries */
+    ASSERT_EQ(peak(50), LOUD);
+
+    s.full_rate_on = 0;
+    AudioApplySettings(&s);
+    ASSERT_EQ(peak(50), 0);
+    play_square_wave(50);                   /* 220 Hz */
+    ASSERT_EQ(peak(200), LOUD);
+
+    s.full_rate_on = 1;
+    AudioApplySettings(&s);
+    play_square_wave(1);
+    ASSERT_EQ(peak(50), LOUD);
+    room_close();
+}
+
+/* The audio thread asks for any number of frames, odd ones too. */
+TEST(low_rate_does_not_depend_on_how_the_output_is_pulled)
+{
+    enum { FRAMES = 60 };
+    int16_t whole[FRAMES * 2], parts[FRAMES * 2];
+    WackiSettings s = default_settings();
+    room_open("");
+    s.full_rate_on = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        apply_defaults();
+        AudioApplySettings(&s);
+        play_square_wave(7);
+        if (pass == 0) fake_audio_pull(whole, FRAMES);
+        else for (int f = 0; f < FRAMES; f += 5) fake_audio_pull(&parts[f * 2], 5);
+    }
+    ASSERT_EQ(memcmp(whole, parts, sizeof whole), 0);
+    apply_defaults();
+    room_close();
+}
+
 SUITE(mixer)
 {
+    apply_defaults();
     RUN_TEST(one_shot_plays_to_its_end_and_stops);
     RUN_TEST(room_music_layers_wrap_to_the_start_of_the_file);
     RUN_TEST(menu_music_loops_only_when_asked);
@@ -618,4 +851,13 @@ SUITE(mixer)
     RUN_TEST(loop_is_silent_while_its_asset_is_off_screen);
     RUN_TEST(one_shot_is_cut_off_screen_and_does_not_resume);
     RUN_TEST(stop_frame_off_screen_ends_the_loop_for_good);
+    RUN_TEST(sound_in_the_middle_plays_on_both_sides);
+    RUN_TEST(sound_follows_its_source_between_the_speakers);
+    RUN_TEST(swapped_speakers_turn_the_picture_round);
+    RUN_TEST(line_started_later_plays_from_where_its_asset_is);
+    RUN_TEST(music_and_speech_stay_in_the_middle);
+    RUN_TEST(sound_off_silences_everything_and_sound_on_brings_it_back);
+    RUN_TEST(mono_puts_the_average_on_both_sides);
+    RUN_TEST(low_rate_loses_the_high_notes_only);
+    RUN_TEST(low_rate_does_not_depend_on_how_the_output_is_pulled);
 }
