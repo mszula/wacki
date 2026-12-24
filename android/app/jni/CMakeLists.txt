@@ -101,6 +101,7 @@ set(WACKI_SRCS
     ${WACKI_ROOT}/src/pe_loader.c
     ${WACKI_ROOT}/src/log.c
     ${WACKI_ROOT}/src/platform/sdl/platform_sdl.c
+    ${WACKI_ROOT}/src/platform/sdl/virtual_cursor.c
     ${WACKI_ROOT}/src/vm/script_obj.c
     ${WACKI_ROOT}/src/vm/parser.c
     ${WACKI_ROOT}/src/util/rng.c
