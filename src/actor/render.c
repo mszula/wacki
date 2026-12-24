@@ -43,7 +43,9 @@
 /* ---- field offsets used here ---------------------------------------- */
 
 /* ---- z-sort settings ------------------------------------------------ */
-#define MAX_RENDER_ENTITIES   128
+/* Same as the entity list's own cap (ENT_LIST_CAP in list.c): whatever is
+ * in the list gets drawn. */
+#define MAX_RENDER_ENTITIES   256
 
 /* AnimAsset.kind: a .msk / .fld is a 1bpp shape with nothing to draw, the
  * frames of an RLE sprite are packed. */
@@ -283,8 +285,7 @@ void EntityRenderAll(Entity *head)
 {
     (void)head;
 
-    /* Collect → sort. The cap is comfortable: a fully-populated
- * komnata typically holds 30-50 entities. */
+    /* Collect → sort. A room holds up to about 40 entities on entry. */
     Entity *list [MAX_RENDER_ENTITIES];
     Entity *masks[MAX_RENDER_ENTITIES];
     int n = 0, n_masks = 0;

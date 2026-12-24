@@ -241,6 +241,18 @@ TEST(mask_made_of_a_sprite_cuts_its_pixels_and_is_not_drawn)
     reset_scene();
 }
 
+TEST(crowded_room_draws_every_sprite)
+{
+    /* New entities go to the front of the list, so the first one added is
+     * the last one found. It stands nearest and must cover the others. */
+    enum { CROWD = 200 };
+    reset_scene();
+    add_sprite(&s_near_asset, 0, 200);
+    for (int i = 0; i < CROWD; ++i) add_sprite(&s_far_asset, 0, 100);
+    ASSERT_EQ(pixel_at(AT_X), NEAR_COLOR);
+    reset_scene();
+}
+
 SUITE(walkbehind_masks)
 {
     RUN_TEST(mask_hides_sprite_that_stands_behind_it);
@@ -252,4 +264,5 @@ SUITE(walkbehind_masks)
     RUN_TEST(op51_moves_mask_in_depth);
     RUN_TEST(ops50_51_ignore_unknown_mask);
     RUN_TEST(mask_made_of_a_sprite_cuts_its_pixels_and_is_not_drawn);
+    RUN_TEST(crowded_room_draws_every_sprite);
 }
