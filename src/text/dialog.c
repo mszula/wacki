@@ -219,8 +219,11 @@ typedef struct DialogStackSlot {
     uint32_t   talk_anim_va;    /* PE VA of mouth-cycle bytecode (op 0x52's
                                  * 4th arg). Bound to entity[+BYTECODE_SLOT]
                                  * by Activate; restored by Restore. */
-    uint32_t   atlas_backup;    /* entity[+ATLAS_SLOT] at push time */
-    uint32_t   bytecode_backup; /* entity[+BYTECODE_SLOT] at push time */
+    /* What entity[+ATLAS_SLOT] and entity[+BYTECODE_SLOT] pointed at when
+     * pushed. Real pointers, not slot numbers: a queued click can load a
+     * room while a line plays, and a room load renumbers the slots. */
+    void      *atlas_backup;
+    void      *bytecode_backup;
 } DialogStackSlot;
 
 typedef struct DialogStack {
@@ -365,9 +368,9 @@ static void DialogRestoreTopSpeaker(DialogStack *stack)
     Entity *e = slot->entity;
     if (!e) return;
 
-    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = slot->atlas_backup;
+    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(slot->atlas_backup);
     dialog_reset_speaker_state(e);
-    EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = slot->bytecode_backup;
+    EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(slot->bytecode_backup);
     EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
 }
 
@@ -398,11 +401,9 @@ static int DialogStackPush(DialogStack *stack, Entity *speaker,
     }
     slot->opts_hash = h;
 
-    /* Back up atlas + bytecode slots (intern handles — match the
-     * script-byte layout). Even if some are 0 (no current atlas) we
-     * still record. */
-    slot->atlas_backup    = EOFF(speaker, ENT_OFF_ATLAS_SLOT,    uint32_t);
-    slot->bytecode_backup = EOFF(speaker, ENT_OFF_BYTECODE_SLOT, uint32_t);
+    /* Even if some are NULL (no current atlas) we still record. */
+    slot->atlas_backup    = ent_ptr_resolve(EOFF(speaker, ENT_OFF_ATLAS_SLOT,    uint32_t));
+    slot->bytecode_backup = ent_ptr_resolve(EOFF(speaker, ENT_OFF_BYTECODE_SLOT, uint32_t));
 
     /* Original commits the slot ONLY if load succeeded; we mirror
      * that — on failure, don't bump count. */
@@ -434,10 +435,10 @@ static void DialogStackPop(DialogStack *stack)
         DialogStackSlot *slot = &stack->slot[i];
         Entity *e = slot->entity;
         if (e) {
-            EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = slot->atlas_backup;
+            EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(slot->atlas_backup);
             dialog_reset_speaker_state(e);
             EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
-            EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = slot->bytecode_backup;
+            EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(slot->bytecode_backup);
         }
         if (slot->asset) {
             FreeAsset(slot->asset);

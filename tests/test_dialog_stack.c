@@ -151,16 +151,33 @@ static uint32_t s_push_only[8];            /* push, end */
 
 /* ---- fixture ------------------------------------------------------------ */
 
-#define OWN_SCRIPT  0x1234u                /* stand-ins for the speaker's own */
-#define OWN_SHEET   0x5678u                /* script + sheet handles          */
+static uint8_t  s_own_sheet[4], s_own_script[4];   /* the speaker's own */
 
 static Entity   s_speaker;
 static int      s_nested_runs;
-static uint32_t s_sheet_before_nested, s_sheet_after_nested;
+static void    *s_sheet_before_nested, *s_sheet_after_nested;
 
-static uint32_t speaker_sheet(void)
+static void *speaker_sheet(void)
 {
-    return EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT, uint32_t);
+    return ent_ptr_resolve(EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT, uint32_t));
+}
+
+static void *speaker_script(void)
+{
+    return ent_ptr_resolve(EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t));
+}
+
+/* Stands in for a room load during a line: it keeps the actors' pointers
+ * but gives them new slot numbers. */
+static void renumber_slots(void)
+{
+    static uint8_t room_things[4];
+    void *sheet  = speaker_sheet();
+    void *script = speaker_script();
+    ent_ptr_reset();
+    for (size_t i = 0; i < sizeof room_things; ++i) ent_ptr_intern(&room_things[i]);
+    EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT,    uint32_t) = ent_ptr_intern(sheet);
+    EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(script);
 }
 
 /* Stands in for FlushQueuedClicks: one more script during the first tick. */
@@ -190,8 +207,9 @@ static int setup(void)
     g_dialogues_obj = script_obj;
 
     memset(&s_speaker, 0, sizeof s_speaker);
-    EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT,    uint32_t) = OWN_SHEET;
-    EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t) = OWN_SCRIPT;
+    ent_ptr_reset();
+    EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT,    uint32_t) = ent_ptr_intern(s_own_sheet);
+    EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(s_own_script);
     test_inject_entity_for_verb(&s_speaker, SPEAKER_VERB);
 
     size_t n = emit_push(s_talk, SPEAKER_VERB);
@@ -224,8 +242,8 @@ TEST(dialogue_restores_speaker)
     ASSERT_TRUE(setup());
     RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
     ASSERT_EQ(g_stub_dialog_line_calls, 1);
-    ASSERT_EQ(speaker_sheet(), OWN_SHEET);
-    ASSERT_EQ(EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t), OWN_SCRIPT);
+    ASSERT_TRUE(speaker_sheet() == s_own_sheet);
+    ASSERT_TRUE(speaker_script() == s_own_script);
     ASSERT_EQ(g_dialog_active, 0);
     teardown();
 }
@@ -239,11 +257,21 @@ TEST(nested_run_leaves_outer_dialogue_alone)
     RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
 
     ASSERT_EQ(g_stub_dialog_line_calls, 2);
-    ASSERT_NE(s_sheet_before_nested, OWN_SHEET);
-    ASSERT_EQ(s_sheet_after_nested, s_sheet_before_nested);
-    ASSERT_EQ(speaker_sheet(), OWN_SHEET);
-    ASSERT_EQ(EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t), OWN_SCRIPT);
+    ASSERT_TRUE(s_sheet_before_nested != s_own_sheet);
+    ASSERT_TRUE(s_sheet_after_nested == s_sheet_before_nested);
+    ASSERT_TRUE(speaker_sheet() == s_own_sheet);
+    ASSERT_TRUE(speaker_script() == s_own_script);
     ASSERT_EQ(g_dialog_active, 0);
+    teardown();
+}
+
+TEST(room_load_during_line_keeps_speaker)
+{
+    ASSERT_TRUE(setup());
+    g_stub_frame_hook = renumber_slots;
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    ASSERT_TRUE(speaker_sheet() == s_own_sheet);
+    ASSERT_TRUE(speaker_script() == s_own_script);
     teardown();
 }
 
@@ -252,7 +280,7 @@ TEST(script_end_releases_speakers)
     ASSERT_TRUE(setup());
     RunScriptInterpreter(0, 0, (uint8_t *)s_push_only);
     ASSERT_EQ(g_dialog_active, 0);
-    ASSERT_EQ(speaker_sheet(), OWN_SHEET);
+    ASSERT_TRUE(speaker_sheet() == s_own_sheet);
     teardown();
 }
 
@@ -274,6 +302,7 @@ SUITE(dialog_stack)
 {
     RUN_TEST(dialogue_restores_speaker);
     RUN_TEST(nested_run_leaves_outer_dialogue_alone);
+    RUN_TEST(room_load_during_line_keeps_speaker);
     RUN_TEST(script_end_releases_speakers);
     RUN_TEST(play_without_speaker_is_silent);
 }
