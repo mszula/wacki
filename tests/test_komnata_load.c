@@ -121,7 +121,11 @@ static void build_stage(void)
     put_u32(ARR_VA + 1 * K_STRIDE + K_ENTER,  ENTER_VA);
     put_u32(ARR_VA + 1 * K_STRIDE + K_SECOND, ENTER_VA);         /* has secondary */
 
-    /* entry 2 left zeroed → terminator. */
+    put_u32(ARR_VA + 2 * K_STRIDE + K_NAME,   NAME_VA);          /* no panel */
+    put_u16(ARR_VA + 2 * K_STRIDE + K_FLAGS,  0x0006);
+    put_u32(ARR_VA + 2 * K_STRIDE + K_ENTER,  ENTER_VA);
+
+    /* entry 3 left zeroed → terminator. */
 
     put_str(NAME_VA, "korlab5.pic");
     put_end_script(ENTER_VA);
@@ -189,9 +193,27 @@ TEST(loadkomnata_missing_room_pumps_no_ticks)
     teardown();
 }
 
+/* A room that draws the panel puts the item in hand back; a picture
+ * without the panel (the item could not be put back there) keeps it. */
+TEST(loadkomnata_with_panel_drops_held_item)
+{
+    setup();
+    g_held_item = 0x55;
+    LoadKomnata(1);
+    ASSERT_EQ(g_held_item, SCENE_NEUTRAL_VERB);
+
+    g_held_item = 0x55;
+    LoadKomnata(3);
+    ASSERT_EQ(g_held_item, 0x55);
+
+    g_held_item = SCENE_NEUTRAL_VERB;
+    teardown();
+}
+
 SUITE(komnata_load)
 {
     RUN_TEST(loadkomnata_pumps_two_ticks_without_secondary);
     RUN_TEST(loadkomnata_pumps_two_ticks_with_secondary);
     RUN_TEST(loadkomnata_missing_room_pumps_no_ticks);
+    RUN_TEST(loadkomnata_with_panel_drops_held_item);
 }
