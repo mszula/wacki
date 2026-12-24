@@ -83,6 +83,8 @@ extern void run_suite_save_pair(int *, int *);
 extern void run_suite_touch_layout(int *, int *);
 extern void run_suite_config(int *, int *);
 extern void run_suite_virtual_cursor(int *, int *);
+extern void run_suite_flic_stream(int *, int *);
+extern void run_suite_viewer_vflic(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -149,6 +151,8 @@ static const struct suite kSuites[] = {
     { "touch_layout",        run_suite_touch_layout },
     { "config",              run_suite_config },
     { "virtual_cursor",      run_suite_virtual_cursor },
+    { "flic_stream",         run_suite_flic_stream },
+    { "viewer_vflic",        run_suite_viewer_vflic },
 };
 
 int main(int argc, char **argv)

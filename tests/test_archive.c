@@ -185,6 +185,96 @@ TEST(open_rejects_bad_magic)
     remove(kTmpDta);
 }
 
+/* ---- damaged archives ---------------------------------------------------- */
+
+/* A damaged entry used to come back as success, with the raw PKv2 bytes as
+ * its contents, and stay in the RAM cache. The second load is the cache
+ * check: a cached entry would be a hit. */
+static void assert_entry_load_fails(const uint8_t *blob, size_t n)
+{
+    ASSERT_TRUE(write_file_bytes(kTmpDta, blob, n));
+    ASSERT_EQ(OpenDtaArchiveFile(kTmpDta), 1);
+    for (int pass = 0; pass < 2; ++pass) {
+        void *buf = NULL;
+        uint32_t size = 0;
+        ASSERT_EQ(LoadFileFromDta("MYFILE.BIN", &buf, &size), 0);
+        ASSERT_NULL(buf);
+        ASSERT_EQ(size, 0);
+    }
+    ASSERT_EQ(DtaPreload("MYFILE.BIN"), 0);
+    remove(kTmpDta);
+}
+
+TEST(entry_with_damaged_magic_is_a_failure_and_not_cached)
+{
+    uint8_t payload[20] = "damaged magic      ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    blob[4] ^= 0x20;
+    assert_entry_load_fails(blob, n);
+}
+
+TEST(entry_with_stream_past_eof_is_a_failure)
+{
+    /* The size fields promise more bytes than the file holds. */
+    uint8_t payload[20] = "short read         ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    uint32_t huge = 4096;
+    memcpy(blob + 4 + 4, &huge, 4);
+    assert_entry_load_fails(blob, n);
+}
+
+TEST(entry_with_absurd_size_is_a_failure)
+{
+    uint8_t payload[20] = "absurd size        ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    uint32_t huge = 0xFF00005Du;
+    memcpy(blob + 4 + 8, &huge, 4);
+    assert_entry_load_fails(blob, n);
+}
+
+TEST(entry_smaller_than_its_own_header_is_a_failure)
+{
+    /* Both sizes below 12: the buffer would not even hold the PKv2 header
+     * the decoder reads first. */
+    uint8_t payload[20] = "tiny sizes         ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    uint32_t tiny[2] = { 5, 5 };
+    memcpy(blob + 4 + 4, tiny, sizeof tiny);
+    assert_entry_load_fails(blob, n);
+}
+
+TEST(open_rejects_damaged_index)
+{
+    /* SPIS magic intact, the index stream behind it is not. */
+    uint8_t payload[20] = "damaged index      ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    blob[40] ^= 0x20;                       /* first byte of the PKv2 magic */
+    ASSERT_TRUE(write_file_bytes(kTmpDta, blob, n));
+    ASSERT_EQ(OpenDtaArchiveFile(kTmpDta), 0);
+
+    void *buf = NULL;
+    uint32_t size = 0;
+    ASSERT_EQ(LoadFileFromDta("MYFILE.BIN", &buf, &size), 0);
+    remove(kTmpDta);
+}
+
+TEST(open_rejects_absurd_index_offset)
+{
+    uint8_t payload[20] = "absurd offset      ";
+    uint8_t blob[128];
+    size_t n = build_fixture_dta(blob, "MYFILE.BIN", payload);
+    uint32_t bad = 0x7FFFFFFFu;
+    memcpy(blob + n - 4, &bad, 4);
+    ASSERT_TRUE(write_file_bytes(kTmpDta, blob, n));
+    ASSERT_EQ(OpenDtaArchiveFile(kTmpDta), 0);
+    remove(kTmpDta);
+}
+
 SUITE(archive)
 {
     RUN_TEST(open_mounts_directory_and_lookup_works);
@@ -192,4 +282,10 @@ SUITE(archive)
     RUN_TEST(lookup_miss_returns_zero);
     RUN_TEST(open_nonexistent_path_returns_zero);
     RUN_TEST(open_rejects_bad_magic);
+    RUN_TEST(entry_with_damaged_magic_is_a_failure_and_not_cached);
+    RUN_TEST(entry_with_stream_past_eof_is_a_failure);
+    RUN_TEST(entry_with_absurd_size_is_a_failure);
+    RUN_TEST(entry_smaller_than_its_own_header_is_a_failure);
+    RUN_TEST(open_rejects_damaged_index);
+    RUN_TEST(open_rejects_absurd_index_offset);
 }

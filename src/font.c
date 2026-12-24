@@ -41,6 +41,8 @@ struct FontHandle {
     uint8_t *advance_tab;   /* +0x2E — 2 B/glyph: BE16 cursor advance */
     uint8_t *kern_tab;      /* +0x32 — 2 B/glyph: BE16 signed kern */
     uint16_t plane_count;   /* +0x36 */
+    const uint8_t *file_end; /* port only: one past the font file, bounds the
+                              * glyph bitmaps at render time */
 };
 
 static inline uint32_t be32(const uint8_t *p)
@@ -80,6 +82,14 @@ static inline uint16_t be16(const uint8_t *p)
 #define FUT_OFF_PLANE_TABLE             0x9A   /* multi-plane: 4 bytes per plane */
 #define FUT_FLAG_MULTI_PLANE            0x40
 #define FUT_PLANE_OFFSET_ENTRY_BYTES    4
+#define FUT_MAX_PLANES                  8      /* FontHandle.plane[] */
+#define FUT_HEADER_BYTES                (FUT_OFF_PLANE_TABLE + \
+                                         FUT_MAX_PLANES * FUT_PLANE_OFFSET_ENTRY_BYTES)
+
+/* Per-glyph table strides. */
+#define FUT_WIDTH_ENTRY_BYTES           4      /* BE16 bit offset + BE16 width */
+#define FUT_ADVANCE_ENTRY_BYTES         2
+#define FUT_KERN_ENTRY_BYTES            2
 
 /* Fallback cell height used when `font.baseline` is zero. Futura.30
  * (the only font the shipped game uses) has a 30-row glyph cell. */
@@ -112,16 +122,54 @@ static void fut_resolve_planes(FontHandle *f, const uint8_t *raw,
     }
 }
 
+/* Is [cell_base + off, + len) inside a file of `size` bytes? */
+static int fut_range_fits(uint32_t size, uint32_t off, uint32_t len)
+{
+    uint32_t room = size - FUT_OFF_CELL_BASE;
+    return off <= room && len <= room - off;
+}
+
+/* Check the counts and offsets in the header against the file size: the
+ * three per-glyph tables must fit whole, every plane must start inside
+ * the file. How far a glyph reaches into its plane depends on the glyph,
+ * see glyph_is_drawable. */
+static int fut_layout_is_valid(const uint8_t *raw, uint32_t size)
+{
+    if (raw[FUT_OFF_LAST_CHAR] < raw[FUT_OFF_FIRST_CHAR]) return 0;
+    uint32_t glyphs = (uint32_t)raw[FUT_OFF_LAST_CHAR] - raw[FUT_OFF_FIRST_CHAR] + 1;
+
+    if (!fut_range_fits(size, be32(raw + FUT_OFF_WIDTH_TAB_OFFSET),
+                        glyphs * FUT_WIDTH_ENTRY_BYTES)   ||
+        !fut_range_fits(size, be32(raw + FUT_OFF_ADVANCE_TAB_OFFSET),
+                        glyphs * FUT_ADVANCE_ENTRY_BYTES) ||
+        !fut_range_fits(size, be32(raw + FUT_OFF_KERN_TAB_OFFSET),
+                        glyphs * FUT_KERN_ENTRY_BYTES)) return 0;
+
+    if (!fut_is_multi_plane(raw)) {
+        return fut_range_fits(size, be32(raw + FUT_OFF_PLANE0_OFFSET), 1);
+    }
+    int planes = raw[FUT_OFF_PLANE_COUNT];
+    if (planes == 0 || planes > FUT_MAX_PLANES) return 0;
+    for (int i = 0; i < planes; ++i) {
+        if (!fut_range_fits(size, be32(raw + FUT_OFF_PLANE_TABLE +
+                                       i * FUT_PLANE_OFFSET_ENTRY_BYTES), 1)) return 0;
+    }
+    return 1;
+}
+
 /* ---- ParseFutFontFile -------------------------------------------- *
  *
- * Decode a .fut font file into a FontHandle. Returns NULL on magic
- * mismatch, cell-width-sentinel mismatch, or OOM. */
-FontHandle *ParseFutFontFile(const uint8_t *raw)
+ * Decode a .fut font file of `size` bytes into a FontHandle, which keeps
+ * pointers into `raw`. Returns NULL on magic mismatch, cell-width-sentinel
+ * mismatch, a header that points outside the file, or OOM. */
+FontHandle *ParseFutFontFile(const uint8_t *raw, uint32_t size)
 {
+    if (size < FUT_HEADER_BYTES) return NULL;
     if (be32(raw + FUT_OFF_MAGIC) != FUT_MAGIC) return NULL;
     uint32_t sub = be32(raw + FUT_OFF_SUB_MAGIC);
     if (sub != FUT_SUB_MAGIC_A && sub != FUT_SUB_MAGIC_B) return NULL;
     if (raw[FUT_OFF_CELL_WIDTH_SENTINEL] != FUT_CELL_WIDTH_OK) return NULL;
+    if (!fut_layout_is_valid(raw, size)) return NULL;
 
     FontHandle *f = (FontHandle *)xmalloc(sizeof *f);
     if (!f) return NULL;
@@ -134,6 +182,7 @@ FontHandle *ParseFutFontFile(const uint8_t *raw)
     f->cell_width   = be16(raw + FUT_OFF_CELL_WIDTH);
     f->first_char   = raw[FUT_OFF_FIRST_CHAR];
     f->last_char    = raw[FUT_OFF_LAST_CHAR];
+    f->file_end     = raw + size;
 
     const uint8_t *cell_base = raw + FUT_OFF_CELL_BASE;
     fut_resolve_planes(f, raw, cell_base);
@@ -142,6 +191,18 @@ FontHandle *ParseFutFontFile(const uint8_t *raw)
     f->advance_tab = (uint8_t *)cell_base + be32(raw + FUT_OFF_ADVANCE_TAB_OFFSET);
     f->kern_tab    = (uint8_t *)cell_base + be32(raw + FUT_OFF_KERN_TAB_OFFSET);
     return f;
+}
+
+/* Does a glyph whose last row ends `extent` bytes into its plane stay
+ * inside the font file? A damaged one is skipped, the rest of the line
+ * still renders. */
+static int glyph_is_drawable(const FontHandle *f, uint32_t extent)
+{
+    if (f->plane_count <= 1 && !f->plane[0]) return 0;
+    for (int p = 0; p < f->plane_count; ++p) {
+        if (f->plane[p] && extent > (size_t)(f->file_end - f->plane[p])) return 0;
+    }
+    return 1;
 }
 
 /* ---- RenderTextLineToBuffer -------------------------------------- *
@@ -211,6 +272,8 @@ void RenderTextLineToBuffer(TextRenderTarget *t, const uint8_t *text)
         }
 
         if (glyph_w == 0) goto advance;
+        if (!glyph_is_drawable(f, (uint32_t)f->glyph_stride * (lines - 1u)
+                                  + ((uint32_t)bit_off + glyph_w + 7) / 8)) goto advance;
 
         for (uint16_t row = 0; row < lines; ++row) {
             uint8_t *dst = row0 + (uint32_t)stride * row + (uint16_t)x;

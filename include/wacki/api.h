@@ -233,7 +233,8 @@ int  OpenDtaArchiveFile(const char *path);
 int  LoadFileFromDta(const char *name, void **out_buf, uint32_t *out_size);
 int  DtaPreload(const char *name);   /* load + pin in the RAM cache (any size) */
 void DtaClearPreloads(void);         /* free pinned entries, keep the LRU */
-void DepackPkv2Buffer(void *src, void *dst, void (*progress)(int));
+/* 1 = whole output produced, 0 = damaged stream (dst holds garbage). */
+int  DepackPkv2Buffer(void *src, void *dst, void (*progress)(int));
 
 /* ---- pe_loader.c ------------------------------------------------- *
  *
@@ -323,7 +324,7 @@ void ApplySavedSettings(void);
 
 /* ---- font.c ------------------------------------------------------ */
 
-FontHandle *ParseFutFontFile(const uint8_t *raw);
+FontHandle *ParseFutFontFile(const uint8_t *raw, uint32_t size);
 int         MeasureTextLine(FontHandle *f, const uint8_t *text);
 void        RenderTextLineToBuffer(TextRenderTarget *t, const uint8_t *text);
 uint16_t    FindKeyInTaggedTable(const char *table, char tag, int16_t key);

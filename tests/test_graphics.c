@@ -20,6 +20,9 @@
 
 #include <string.h>
 
+extern Entity *g_render_list_head;
+extern void    EntityRenderAll(Entity *head);
+
 /* ---- DepackRleFrame: RLE decoder for ANIM kind=3 frames ----------------- */
 /* Stream rules (from src/graphics.c:342+):
  *   header[0] = fill_value
@@ -328,6 +331,36 @@ TEST(paint_image_to_backbuffer_copies_pixels)
     }
 }
 
+/* When the picture a room paints once failed to load, the spawn falls back
+ * to whatever else is registered under the same id: usually a mask, whose
+ * bits hold an eighth of the bytes the painter would copy. */
+TEST(oneshot_background_ignores_a_mask)
+{
+    enum { MASK_W = 64, MASK_H = 32, SHOWN = 0x77 };
+    static uint8_t bits[MASK_W / 8 * MASK_H];
+    memset(bits, 0xFF, sizeof bits);
+    uint16_t w = MASK_W, h = MASK_H;
+    uint8_t *frame = bits;
+    AnimAsset mask = { .frame_count = 1, .off_widths = &w, .off_heights = &h,
+                       .pixel_ptrs = &frame, .kind = 0 };
+
+    uint8_t init_src[2] = { 0, 0 };              /* makes the shadow exist */
+    BlitSpriteToBackbuffer(0, 0, 0, 0, 2, 1, 2, 1, init_src, 0);
+    memset(g_back_shadow, SHOWN, (size_t)g_screen_w * g_screen_h);
+
+    EntityListClearAll();
+    Entity *e = AllocEntity(1, 1, 3, 0);
+    ASSERT_NOT_NULL(e);
+    EOFF(e, 8, uint16_t) = EFLAG_FADE_OR_BG | EFLAG_ONESHOT_BG_PEND;
+    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(&mask);
+    LinkEntityToList(&g_render_list_head, e, 0);
+    EntityRenderAll(g_render_list_head);
+    EntityListClearAll();
+    FreeEntity(e);
+
+    for (int i = 0; i < MASK_W; ++i) ASSERT_EQ(g_back_shadow[i], SHOWN);
+}
+
 /* ---- edge cases: RLE marker collision, clipping, palette boundaries -- */
 
 TEST(rle_marker_a_and_b_same_byte_a_wins)
@@ -432,6 +465,7 @@ SUITE(graphics)
     RUN_TEST(blit_sprite_clips_to_screen_right_edge);
     RUN_TEST(blit_sprite_null_source_safe);
     RUN_TEST(paint_image_to_backbuffer_copies_pixels);
+    RUN_TEST(oneshot_background_ignores_a_mask);
     RUN_TEST(rle_marker_a_and_b_same_byte_a_wins);
     RUN_TEST(blit_sprite_negative_dx_left_clip);
     RUN_TEST(blit_sprite_negative_dy_top_clip);

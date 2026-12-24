@@ -240,7 +240,8 @@ TEST_SRCS = \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
 	tests/test_menu.c              tests/test_save_pair.c \
 	tests/test_touch_layout.c      tests/test_config.c \
-	tests/test_virtual_cursor.c    tests/test_engine_stubs.c \
+	tests/test_virtual_cursor.c    tests/test_flic_stream.c \
+	tests/test_viewer_vflic.c      tests/test_engine_stubs.c \
 	tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
