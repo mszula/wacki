@@ -88,21 +88,21 @@ int LoadSaveSlot(uint16_t idx)
     WackiSlot *s = &g_save.slots[idx];
     if (s->stage_indicator == 0) return 0;
 
-    /* Validate the disk-sourced etap BEFORE mutating any live state: a
-     * corrupt or hand-edited slot with an out-of-range etap_id must be
-     * refused, not poured into a half-initialised wrong-stage world.
-     * The old code ran LoadStage, ignored its result, memcpy'd the vars
-     * in regardless, and returned success — leaving g_stage pointing at
-     * the previous/fallback stage while the slot's vars said otherwise.
-     * LoadStage returns 0 for etap 0, etap > STAGE_COUNT, or an unbuilt
-     * stage, and sets g_cur_etap itself on success.
-     *
-     * T102 call order still holds: g_cur_etap is set and LoadStage runs
-     * BEFORE the memcpy, so its stage init + entry_script can't clobber
-     * the restored vars. */
-    g_cur_etap = s->etap_id;
-    if (!LoadStage(g_cur_etap)) {
-        LOG_INFO("save", "slot %u: invalid etap %u — load refused",
+    /* Validate the disk-sourced stage and room BEFORE mutating any live
+     * state: a corrupt or hand-edited slot must be refused, not poured into
+     * a half-initialised world. LoadKomnata refuses an unknown room as well,
+     * but by then the stage would be switched and the old room left on
+     * screen under the new room's number. */
+    if (!KomnataExists(s->etap_id, s->stage_indicator)) {
+        LOG_WARN("save", "slot %u: no room %u in stage %u — load refused",
+                 (unsigned)idx, (unsigned)s->stage_indicator,
+                 (unsigned)s->etap_id);
+        return 0;
+    }
+    /* T102 call order: LoadStage (which also sets g_cur_etap) runs BEFORE
+     * the memcpy, so its stage init can't clobber the restored vars. */
+    if (!LoadStage(s->etap_id)) {
+        LOG_WARN("save", "slot %u: stage %u did not load — load refused",
                  (unsigned)idx, (unsigned)s->etap_id);
         return 0;
     }

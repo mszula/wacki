@@ -134,10 +134,16 @@ int  GraphicsAlphaFxEnabled(void)                    { return 1; }
 
 /* ---- game.c stubs --------------------------------------------------- */
 
-/* From game.c — save.c LoadSaveSlot calls this. Mirror the real range
- * contract (stage 1..STAGE_COUNT valid, else 0) so LoadSaveSlot's
- * reject-invalid-etap path is exercisable; the real body pulls SDL. */
-int LoadStage(uint16_t stage)         { return (stage >= 1 && stage <= 5) ? 1 : 0; }
+/* From game.c — save.c LoadSaveSlot calls this. Mirror the real contract
+ * (stage 1..STAGE_COUNT valid and becomes g_cur_etap, else 0 and nothing
+ * changes); the real body pulls SDL. */
+extern uint16_t g_cur_etap;
+int LoadStage(uint16_t stage)
+{
+    if (stage < 1 || stage > 5) return 0;
+    g_cur_etap = stage;
+    return 1;
+}
 
 /* From game.c — stubs.c LoadKomnata calls these. */
 void LoadKomnataScene(uint16_t id)    { (void)id; }

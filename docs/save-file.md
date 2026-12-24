@@ -188,8 +188,9 @@ zachowanie mogą edytować byte 5 `Wacki.sav`.
 **Kolejność operacji ma znaczenie:**
 
 ```c
-g_cur_etap = slot.etap_id;        // 1. Set etap pierwsze
-LoadStage(g_cur_etap);             // 2. Stage init + load assets
+if (!KomnataExists(slot.etap_id, slot.stage_indicator))
+    return 0;                      // 1. Odmowa zanim cokolwiek się zmieni
+LoadStage(slot.etap_id);           // 2. Stage init + load assets (ustawia g_cur_etap)
 g_cur_komnata = slot.stage_indicator;  // 3. Set komnata po LoadStage
 memcpy(g_script_vars,    slot.script_vars,    ...);  // 4. Restore vars
 memcpy(g_entity_state,   slot.entity_state,   ...);
@@ -243,6 +244,7 @@ Quickload to po prostu `LoadSaveSlot(idx)` z empty-slot guardem.
 | `Wacki.sav.tmp` zostało po crash'u | `WriteSaveFile` overwrite'uje (`fopen(tmp, "wb")` truncuje) |
 | `LoadSaveSlot(idx)` na empty slot | Zwraca 0, nie modyfikuje state'u |
 | `LoadSaveSlot(idx)` z `idx >= 10` | Zwraca 0 |
+| Slot ze stage'em lub komnatą, których gra nie ma | `LoadSaveSlot` zwraca 0, nie modyfikuje state'u, loguje ostrzeżenie |
 | `QuickSaveToSlot` przed start'em gry (`cur_etap == 0`) | Zwraca 0, nie zapisuje |
 | Disk full / write error | Dowolny krok zapisu zwraca błąd → tmp jest usuwany, oryginał zostaje nietknięty |
 

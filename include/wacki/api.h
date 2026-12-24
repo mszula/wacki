@@ -356,6 +356,9 @@ void ScriptGoToKomnata(uint16_t id);
  * Called from ScriptGoToKomnata (op 0x20) and from F9 quickload. */
 void LoadKomnataScene(uint16_t id);
 
+/* Does stage `stage` (1..5) have a komnata `id` (1-based)? Changes nothing. */
+int KomnataExists(uint16_t stage, uint16_t id);
+
 /* Load the komnata identified by `id` (1-based) from the current
  * stage's komnata table:
  *   - locate entry in komnata array at stage+0
