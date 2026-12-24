@@ -28,6 +28,7 @@ extern void PerActorWaypointAdvanceTick(void);
 extern void ActorWaypointsSceneInit(int actor_idx);
 
 #define FJEJ               1
+#define ACTORS_ACTIVE_FLAG 0x02            /* g_komnata_flags bit 1 */
 #define ACTOR_FLAGS_VAR(i) (1 + (i))
 #define FROZEN_BIT         0x8000u
 #define HOLD_BIT           0x4000u
@@ -185,6 +186,57 @@ static void check_path_waits(uint32_t flag)
 TEST(frozen_actor_path_waits) { check_path_waits(FROZEN_BIT); }
 TEST(held_actor_path_waits)   { check_path_waits(HOLD_BIT); }
 
+/* ---- perspective scale -------------------------------------------------- */
+
+/* Set the room's ramp and return the actor's scale at that height. */
+static int scale_at(int actor_y, int base, int min, int step)
+{
+    g_cursor_speed     = (uint16_t)base;
+    g_perspective_min  = (uint16_t)min;
+    g_perspective_step = (uint16_t)step;
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_Y, int16_t) = (int16_t)actor_y;
+    UpdateActorMovement(0, 0);
+    return EOFF(&s_fjej, ENT_OFF_SCALE_PCT, int16_t);
+}
+
+TEST(scale_follows_height)
+{
+    uint16_t flags = g_komnata_flags;
+    setup_walk();
+    g_komnata_flags = ACTORS_ACTIVE_FLAG;
+
+    ASSERT_EQ(scale_at(400, 120, 4, 7), 120);
+    ASSERT_EQ(scale_at(330, 120, 4, 7), 80);
+    ASSERT_EQ(scale_at(100, 120, 4, 7), 0);        /* past the horizon */
+    ASSERT_EQ(scale_at(600, 120, 4, 7), 160);
+
+    /* Hidden, or held by a climb: the scale stays. */
+    s_fjej.flags1 |= EFLAGS1_HIDDEN;
+    ASSERT_EQ(scale_at(330, 120, 4, 7), 160);
+    s_fjej.flags1 &= (uint16_t)~EFLAGS1_HIDDEN;
+    g_actor_scale_frozen[FJEJ] = 1;
+    ASSERT_EQ(scale_at(330, 120, 4, 7), 160);
+
+    g_komnata_flags = flags;
+    teardown_walk();
+}
+
+/* Kram.pic and ten more rooms set their own ramp. The actor the player is
+ * not driving must follow it too. */
+TEST(partner_scale_follows_room_ramp)
+{
+    uint16_t flags = g_komnata_flags;
+    setup_walk();
+    g_komnata_flags = ACTORS_ACTIVE_FLAG;
+    g_active_actor  = 0;                            /* Ebek; Fjej is partner */
+    ASSERT_EQ(scale_at(330, 120, 2, 7), 100);
+    ASSERT_EQ(scale_at(260, 120, 2, 7), 80);
+
+    scale_at(400, 120, 4, 7);                       /* back to the defaults */
+    g_komnata_flags = flags;
+    teardown_walk();
+}
+
 SUITE(actor_walk)
 {
     RUN_TEST(walk_around_wall_follows_waypoints);
@@ -193,4 +245,6 @@ SUITE(actor_walk)
     RUN_TEST(partner_flag_does_not_block_walk);
     RUN_TEST(frozen_actor_path_waits);
     RUN_TEST(held_actor_path_waits);
+    RUN_TEST(scale_follows_height);
+    RUN_TEST(partner_scale_follows_room_ramp);
 }

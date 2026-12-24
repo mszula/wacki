@@ -55,14 +55,6 @@ extern void           PlayActorAnimByPath(Entity *e, const char *path,
  * only care whether the walker subsystem should be ticking. */
 #define ANIM_ACTIVE_ACTORS_ALIVE 0x02
 
-/* Perspective defaults: any change indicates a script-modified
- * perspective bias (used to mute the partner-actor's scale update so
- * the partner doesn't balloon when the active actor is shrunk for a
- * cinematic action shot). */
-#define PERSP_DEFAULT_CURSOR_SPEED   0x78
-#define PERSP_DEFAULT_MIN            4
-#define PERSP_DEFAULT_STEP           7
-
 #define PERSP_BASELINE_Y             400
 #define ACTOR_MAX_SCALE              0xA0
 
@@ -169,10 +161,10 @@ int actor_perspective_scale(Entity *a)
  * Perspective scaling: actors farther up the screen (lower Y) are
  * conceptually farther from the camera and so are drawn smaller.
  * The formula is a linear ramp keyed off (PERSP_BASELINE_Y - anchor_y),
- * clamped to [0, ACTOR_MAX_SCALE]. Scripts can override the baseline /
- * step values via op 0x40 SET_PERSPECTIVE — the "partner" actor's
- * scale is then frozen so a cinematic depth shot of one actor doesn't
- * accidentally inflate the other.
+ * clamped to [0, ACTOR_MAX_SCALE]. Many rooms set a ramp of their own in
+ * the enter script (op 0x40) and keep it, so both actors always follow
+ * the ramp. Only a hidden actor keeps its last scale; scripts that change
+ * the ramp for a close-up hide the other actor first.
  * =================================================================== */
 void UpdateActorMovement(int16_t target_x, int16_t target_y)
 {
@@ -181,20 +173,10 @@ void UpdateActorMovement(int16_t target_x, int16_t target_y)
 
     if (!(g_komnata_flags & ANIM_ACTIVE_ACTORS_ALIVE)) return;
 
-    int persp_script_modified =
-        (g_cursor_speed     != PERSP_DEFAULT_CURSOR_SPEED) ||
-        (g_perspective_min  != PERSP_DEFAULT_MIN) ||
-        (g_perspective_step != PERSP_DEFAULT_STEP);
-
     for (int i = 0; i < 2; ++i) {
         Entity *a = g_actor[i];
         if (!a) continue;
         if (a->flags1 & EFLAGS1_HIDDEN) continue;
-
-        int is_partner = ((int)(g_active_actor & 1u)) != i;
-        if (is_partner && persp_script_modified) {
-            continue;                       /* keep partner's scale frozen */
-        }
 
         if (g_actor_scale_frozen[i]) {
             continue;                       /* action/climb holds its start scale */
