@@ -197,7 +197,11 @@ void ActorWalkBothBlocking(int16_t tx, int16_t ty, int mode)
     if (mode == WALK_BOTH_MODE_WAIT_EITHER) {
         /* Go-to-exit: stop the instant EITHER actor arrives, checking
          * actor 0 (the head-start leader) first, and record which one
-         * reached the target in var[1]/var[2] — mirrors FUN_00407820. */
+         * reached the target in var[1]/var[2] — mirrors FUN_00407820.
+         * Arrival is checked before the click: a click in the very frame
+         * of the arrival did not cut the walk, and an exit script told
+         * otherwise would leave the actors standing at the edge. */
+        int interrupted = 0;
         g_lmb_clicked = 0;
         while (safety-- > 0) {
             ProcessGameFrameTick();
@@ -218,10 +222,10 @@ void ActorWalkBothBlocking(int16_t tx, int16_t ty, int mode)
                 g_script_vars[SCRIPT_VAR_ACTOR1_ARRIVED] = 1;
             }
 
-            if (g_lmb_clicked) break;
+            if (g_lmb_clicked) { interrupted = 1; break; }
             EnginePaceFrame(WALK_FRAME_DELAY_MS);
         }
-        g_script_vars[SCRIPT_VAR_INTERRUPTED_FLAG] = g_lmb_clicked ? 1 : 0;
+        g_script_vars[SCRIPT_VAR_INTERRUPTED_FLAG] = (uint32_t)interrupted;
         g_lmb_clicked = 0;
     } else {
         /* Wait until BOTH actors have drained their walkers. */

@@ -293,6 +293,16 @@ TEST(walk_to_the_exit_reports_arrival)
     teardown_walk();
 }
 
+/* A click in the frame of the arrival comes too late to cut the walk. Told it
+ * did, the exit script skips the room change. */
+TEST(click_on_arrival_does_not_cut_a_walk_to_the_exit)
+{
+    ASSERT_EQ(frames_walked(0x12, WAIT_FOR_EITHER, ARRIVAL_FRAME), ARRIVAL_FRAME);
+    ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], 0u);
+    ASSERT_EQ(g_lmb_clicked, 0);
+    teardown_walk();
+}
+
 /* An actor waiting left of the screen walks in; a click up there is cut
  * back to the last spot he can stand on. Both lines cross negative
  * coordinates. */
@@ -382,6 +392,7 @@ SUITE(actor_walk)
     RUN_TEST(click_does_not_cut_a_walk_for_both);
     RUN_TEST(click_cuts_a_walk_to_the_exit);
     RUN_TEST(walk_to_the_exit_reports_arrival);
+    RUN_TEST(click_on_arrival_does_not_cut_a_walk_to_the_exit);
     RUN_TEST(walk_through_negative_coordinates);
     RUN_TEST(scale_follows_height);
     RUN_TEST(partner_scale_follows_room_ramp);
