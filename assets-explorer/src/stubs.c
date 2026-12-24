@@ -41,3 +41,7 @@ void PlatformPresent(const uint8_t *shadow, const uint8_t *palette_rgb, int w, i
 int  PlatformShouldQuit(void)        { return 0; }
 void PumpEvents(void)                { }
 void EnginePaceFrame(uint32_t target_ms) { (void)target_ms; }
+
+/* FadeOutToBlack asks for the "Grafika" option. The viewer has no save file to
+ * read it from and never fades a screen. */
+int  ScreenFadesEnabled(void)        { return 0; }
