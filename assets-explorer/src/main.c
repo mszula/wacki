@@ -74,6 +74,7 @@
 #define PREVIEW_MAX_H    330.0f
 #define PREVIEW_MAX_ZOOM 8.0f
 #define ANIM_FRAME_MS    120
+#define FLIC_FALLBACK_FPS 10.0           /* cutscene header without a usable rate */
 #define WIN_W            1180
 #define WIN_H            720
 #define LIST_W           240             /* fixed width of the left list panel */
@@ -129,7 +130,8 @@ static VFlic   *g_flic       = NULL;
 static int      g_avi_mode   = 0;
 static int      g_flic_frame = 0;
 static int      g_flic_play  = 0;
-static uint32_t g_flic_last  = 0;
+static uint32_t g_flic_t0    = 0;        /* tick at which g_flic_t0_frame was due */
+static int      g_flic_t0_frame = 0;
 
 static char     g_cur_path[512] = "";    /* mounted file path (DTA or AVI) */
 
@@ -910,21 +912,78 @@ static void draw_anim_controls(struct nk_context *ctx)
     nk_layout_row_end(ctx);
 }
 
-/* Re-queue the cutscene's audio from the offset matching the current frame,
- * so seeking moves the sound too. No-op when not playing. */
+/* ---- cutscene transport -------------------------------------------------- *
+ *
+ * Picture and sound start together and then run on their own clocks, so every
+ * jump has to restart both: all controls (buttons, slider, keys, the loop at
+ * the end) go through flic_goto / flic_set_playing. */
+
+static double flic_rate(void)
+{
+    double fps = vflic_fps(g_flic);
+    return fps < 1.0 ? FLIC_FALLBACK_FPS : fps;
+}
+
+/* Queue the audio from the offset matching the current frame. Silence when
+ * the clip has no sound (left) there. */
 static void flic_audio_seek(void)
 {
-    if (!g_flic_play) return;
-    uint32_t len  = vflic_audio_len(g_flic);
-    int      hz   = vflic_audio_hz(g_flic);
-    int      ch   = vflic_audio_ch(g_flic);
+    vaudio_stop();
+    uint32_t len = vflic_audio_len(g_flic);
+    int      hz  = vflic_audio_hz(g_flic);
+    int      ch  = vflic_audio_ch(g_flic);
     int      bits = vflic_audio_bits(g_flic);
-    double   fps  = vflic_fps(g_flic);
-    if (!len || hz <= 0 || ch <= 0 || bits <= 0 || fps <= 0.0) return;
-    uint32_t bpf  = (uint32_t)ch * (uint32_t)(bits / 8);     /* bytes per frame */
-    uint32_t off  = (uint32_t)((double)g_flic_frame / fps * hz) * bpf;
-    if (off >= len) off = 0;
+    if (!len || hz <= 0 || ch <= 0 || bits < 8) return;
+    uint32_t bpf = (uint32_t)ch * (uint32_t)(bits / 8);      /* bytes per sample frame */
+    double   pos = (double)g_flic_frame / flic_rate() * hz;  /* in sample frames */
+    if (pos * bpf >= (double)len) return;
+    uint32_t off = (uint32_t)pos * bpf;
     vaudio_play_pcm(vflic_audio_data(g_flic) + off, len - off, hz, ch, bits);
+}
+
+/* Start both clocks at the current frame. The sound goes first: reopening the
+ * audio device can take a few hundred milliseconds. */
+static void flic_sync(void)
+{
+    flic_audio_seek();
+    g_flic_t0       = SDL_GetTicks();
+    g_flic_t0_frame = g_flic_frame;
+}
+
+static void flic_goto(int frame)
+{
+    g_flic_frame = frame;
+    flic_rebuild();
+    if (g_flic_play) flic_sync();
+}
+
+static void flic_step(int dir)
+{
+    int fc = vflic_frame_count(g_flic);
+    if (fc > 0) flic_goto((g_flic_frame + dir + fc) % fc);
+}
+
+static void flic_set_playing(int on)
+{
+    g_flic_play = on;
+    if (on) flic_sync();
+    else    vaudio_stop();
+}
+
+/* Show the frame that is due now. Counted from the start of playback, not
+ * from the previous frame: per-frame rounding up to the next screen refresh
+ * would add up and leave the picture behind the sound. */
+static void flic_advance(void)
+{
+    int fc = vflic_frame_count(g_flic);
+    if (!g_flic_play || fc <= 1) return;
+    double due = g_flic_t0_frame + (SDL_GetTicks() - g_flic_t0) * flic_rate() / 1000.0;
+    if (due >= fc) {
+        flic_goto(0);                    /* loop, sound included */
+    } else if ((int)due != g_flic_frame) {
+        g_flic_frame = (int)due;
+        flic_rebuild();
+    }
 }
 
 static void draw_cutscene(struct nk_context *ctx)
@@ -942,26 +1001,17 @@ static void draw_cutscene(struct nk_context *ctx)
     nk_layout_row_begin(ctx, NK_DYNAMIC, 28, 4);
     nk_layout_row_push(ctx, 0.18f);
     if (icon_button(ctx, g_flic_play ? IC_STOP : IC_PLAY, NULL)) {
-        g_flic_play = !g_flic_play;
-        if (g_flic_play) {
-            g_flic_frame = 0;
-            flic_rebuild();
-            if (vflic_audio_len(g_flic) > 0)
-                vaudio_play_pcm(vflic_audio_data(g_flic), vflic_audio_len(g_flic),
-                                vflic_audio_hz(g_flic), vflic_audio_ch(g_flic),
-                                vflic_audio_bits(g_flic));
-        } else {
-            vaudio_stop();
-        }
+        if (!g_flic_play) flic_goto(0);  /* the button plays from the top */
+        flic_set_playing(!g_flic_play);
     }
     nk_layout_row_push(ctx, 0.12f);
-    if (icon_button(ctx, IC_PREV, NULL)) { if (count > 0) { g_flic_frame = (g_flic_frame + count - 1) % count; flic_rebuild(); flic_audio_seek(); } }
+    if (icon_button(ctx, IC_PREV, NULL)) flic_step(-1);
     nk_layout_row_push(ctx, 0.12f);
-    if (icon_button(ctx, IC_NEXT, NULL)) { if (count > 0) { g_flic_frame = (g_flic_frame + 1) % count; flic_rebuild(); flic_audio_seek(); } }
+    if (icon_button(ctx, IC_NEXT, NULL)) flic_step(1);
     nk_layout_row_push(ctx, 0.58f);
     int f = g_flic_frame;
     if (count > 1 && nk_slider_int(ctx, 0, &f, count - 1, 1) && f != g_flic_frame) {
-        g_flic_frame = f; flic_rebuild(); flic_audio_seek();
+        flic_goto(f);
     }
     nk_layout_row_end(ctx);
 
@@ -1627,8 +1677,7 @@ static void navigate_entry(int dir)
 static void navigate_frame(int dir)
 {
     if (g_avi_mode) {
-        int fc = vflic_frame_count(g_flic);
-        if (fc > 0) { g_flic_frame = (g_flic_frame + dir + fc) % fc; flic_rebuild(); }
+        flic_step(dir);
     } else if (g_anim && g_anim->frame_count > 0) {
         int fc = g_anim->frame_count;
         g_anim_frame = (g_anim_frame + dir + fc) % fc;
@@ -1638,7 +1687,7 @@ static void navigate_frame(int dir)
 
 static void toggle_play(void)
 {
-    if (g_avi_mode) g_flic_play = !g_flic_play;
+    if (g_avi_mode) flic_set_playing(!g_flic_play);
     else if (g_anim && g_anim->frame_count > 1) g_anim_play = !g_anim_play;
 }
 
@@ -1801,19 +1850,7 @@ int main(int argc, char **argv)
             }
         }
 
-        /* Cutscene auto-advance at the file's fps. */
-        if (g_avi_mode && g_flic_play) {
-            int    fc  = vflic_frame_count(g_flic);
-            double fps = vflic_fps(g_flic);
-            if (fps < 1.0) fps = 10.0;
-            uint32_t ms  = (uint32_t)(1000.0 / fps);
-            uint32_t now = SDL_GetTicks();
-            if (fc > 1 && now - g_flic_last >= ms) {
-                g_flic_frame = (g_flic_frame + 1) % fc;
-                g_flic_last = now;
-                flic_rebuild();
-            }
-        }
+        if (g_avi_mode) flic_advance();
 
         int ww, wh;
         SDL_GetWindowSize(win, &ww, &wh);
