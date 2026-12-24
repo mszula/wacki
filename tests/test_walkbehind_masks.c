@@ -225,6 +225,22 @@ TEST(ops50_51_ignore_unknown_mask)
     ASSERT_EQ(pixel_at(OPEN_X), BACKGROUND);
 }
 
+/* ---- sprite registered as a mask ------------------------------------ */
+
+TEST(mask_made_of_a_sprite_cuts_its_pixels_and_is_not_drawn)
+{
+    /* The doll on the stage 1 kiosk: 8bpp frame, colour 0 = hole. */
+    reset_scene();
+    for (int i = 0; i < SIZE * SIZE; ++i) s_far_px[i] = (i % SIZE < SIZE / 2) ? FAR_COLOR : 0;
+    register_masks(&s_far_asset);
+    ASSERT_EQ(pixel_at(COVERED_X), BACKGROUND);
+
+    add_sprite(&s_near_asset, EFLAG_CUT_BY_MASKS, NEAR_DEPTH);
+    ASSERT_EQ(pixel_at(COVERED_X), BACKGROUND);
+    ASSERT_EQ(pixel_at(OPEN_X),    NEAR_COLOR);
+    reset_scene();
+}
+
 SUITE(walkbehind_masks)
 {
     RUN_TEST(mask_hides_sprite_that_stands_behind_it);
@@ -235,4 +251,5 @@ SUITE(walkbehind_masks)
     RUN_TEST(op50_switches_mask_without_verbs);
     RUN_TEST(op51_moves_mask_in_depth);
     RUN_TEST(ops50_51_ignore_unknown_mask);
+    RUN_TEST(mask_made_of_a_sprite_cuts_its_pixels_and_is_not_drawn);
 }

@@ -14,9 +14,10 @@
  *
  * The mask hit-test flag at +0x14 selects the per-pixel test mode:
  *
- *   asset->flag_22 bit 1 set        → 0x8001 (8bpp pixel test)
- *   else, has pixel data            → 0x8002 (1bpp packed test)
- *   else (bbox-only)                → 0x8004
+ *   sprite asset, raw frames        → 0x8001 (8bpp pixel test)
+ *   sprite asset, RLE frames        → 0x8004 (bbox-only)
+ *   mask asset, has pixel data      → 0x8002 (1bpp packed test)
+ *   mask asset without pixels       → 0x8004 (bbox-only)
  *
  * Ops 0x50 / 0x51 address one mask by asset id + frame: 0x50 switches it on
  * and off, 0x51 moves it in depth.
@@ -72,8 +73,9 @@ int  VisibleMaskGetEx(int i, AnimAsset **a, uint16_t *f,
 #define HIT_FLAG_1BPP       (MASK_FLAG_ACTIVE | MASK_SHAPE_1BPP)
 #define HIT_FLAG_BBOX       (MASK_FLAG_ACTIVE | MASK_SHAPE_BBOX)
 
-/* asset->flag_22 bit 1 = "visible asset" → switches mask to 8bpp test. */
-#define ASSET_FLAG22_VISIBLE_BIT  0x02
+/* AnimAsset.kind of a sprite asset (.wyc), by frame storage. */
+#define ATLAS_KIND_RAW      2
+#define ATLAS_KIND_RLE      3
 
 /* Link a freshly-built mask into the render-list head (so it hides the
  * sprites behind it). Verb-table builds (op 0x2F) call us with
@@ -83,13 +85,17 @@ int  VisibleMaskGetEx(int i, AnimAsset **a, uint16_t *f,
 
 /* ---- helpers ------------------------------------------------------- */
 
-/* Pick the hit-test flag for a mask entity based on the asset's
- * flag_22 visibility bit and whether the frame carries pixel data. */
+/* Pick the hit-test flag for a mask entity from the way the asset stores
+ * its frames. A few masks in the game are sprites, not .msk shapes.
+ *
+ * NOTE: the original runs the 8bpp test on RLE frames too, that is on the
+ * packed bytes and past their end. Hardly any of those bytes is zero, so
+ * it amounts to the whole rectangle, which is what we test instead. */
 static uint16_t pick_mask_hit_flag(const AnimAsset *a, const uint8_t *px)
 {
-    if (a->flag_22 & ASSET_FLAG22_VISIBLE_BIT) return HIT_FLAG_8BPP;
-    if (px)                                    return HIT_FLAG_1BPP;
-    return HIT_FLAG_BBOX;
+    if (a->kind == ATLAS_KIND_RAW) return HIT_FLAG_8BPP;
+    if (a->kind == ATLAS_KIND_RLE) return HIT_FLAG_BBOX;
+    return px ? HIT_FLAG_1BPP : HIT_FLAG_BBOX;
 }
 
 /* Build the kind=3 mask Entity used by ClickHitTest (for the mask
