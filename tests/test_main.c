@@ -77,6 +77,7 @@ extern void run_suite_ent_ptr_intern(int *, int *);
 extern void run_suite_sampl_parser(int *, int *);
 extern void run_suite_komnata_load(int *, int *);
 extern void run_suite_flic_decoder(int *, int *);
+extern void run_suite_save_pair(int *, int *);
 
 /* ---- main --------------------------------------------------------------- */
 
@@ -137,6 +138,7 @@ static const struct suite kSuites[] = {
     { "sampl_parser",        run_suite_sampl_parser },
     { "komnata_load",        run_suite_komnata_load },
     { "flic_decoder",        run_suite_flic_decoder },
+    { "save_pair",           run_suite_save_pair },
 };
 
 int main(int argc, char **argv)
