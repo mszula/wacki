@@ -28,6 +28,13 @@ extern void flic_decode_frame(const uint8_t *fdata, uint32_t fsize, int w, int h
 #define AVIH_WIDTH    32
 #define AVIH_HEIGHT   36
 
+/* 4-byte tag + 4-byte size in front of every chunk; a LIST adds its type. */
+#define CHUNK_HEADER_BYTES  8
+#define LIST_BODY_OFFSET    12
+
+#define FRAME_INDEX_START   256          /* entries, doubled as needed */
+#define AUDIO_START_BYTES   (1u << 16)   /* ditto */
+
 struct VFlic {
     FILE     *fp;
     int       w, h;
@@ -60,15 +67,35 @@ int vflic_is_avi(const char *path)
     return ok;
 }
 
+/* Move *pos from one chunk header to the next: 8 + size + pad, chunks being
+ * word-aligned. Returns 0, *pos untouched, when the chunk does not fit before
+ * `end`. The same rule as riff_next_chunk in src/flic.c, so the viewer stops
+ * where the game does; the sum is 64-bit because a damaged size wraps a
+ * 32-bit one back onto the same chunk. */
+static int next_chunk(uint32_t *pos, uint32_t sz, uint32_t end)
+{
+    uint64_t next = (uint64_t)*pos + CHUNK_HEADER_BYTES + sz + (sz & 1);
+    if (next > end) return 0;
+    *pos = (uint32_t)next;
+    return 1;
+}
+
+/* End of the chunk at `pos`, cut to `end` where the size field lies. */
+static uint32_t chunk_end(uint32_t pos, uint32_t sz, uint32_t end)
+{
+    uint64_t e = (uint64_t)pos + CHUNK_HEADER_BYTES + sz;
+    return e < end ? (uint32_t)e : end;
+}
+
 /* Walk the hdrl LIST: avih → w/h/fps, and the audio strl → format
  * (WAVEFORMATEX: channels@2, samples/sec@4, bits@14 in the strf data). */
-static void parse_hdrl(FILE *fp, long start, long end, int *w, int *h, double *fps,
-                       int *a_hz, int *a_ch, int *a_bits)
+static void parse_hdrl(FILE *fp, uint32_t start, uint32_t end, int *w, int *h,
+                       double *fps, int *a_hz, int *a_ch, int *a_bits)
 {
-    long p = start;
-    while (p + 8 <= end) {
-        uint8_t sh[8];
-        if (fseek(fp, p, SEEK_SET) != 0 || fread(sh, 1, 8, fp) != 8) break;
+    uint32_t p = start;
+    while (p + CHUNK_HEADER_BYTES <= end) {
+        uint8_t sh[CHUNK_HEADER_BYTES];
+        if (fseek(fp, (long)p, SEEK_SET) != 0 || fread(sh, 1, 8, fp) != 8) break;
         uint32_t sz = rd32(sh + 4);
         if (memcmp(sh, "avih", 4) == 0) {
             uint8_t a[48];
@@ -81,14 +108,14 @@ static void parse_hdrl(FILE *fp, long start, long end, int *w, int *h, double *f
             }
         } else if (memcmp(sh, "LIST", 4) == 0) {
             uint8_t lt[4];
-            long lp = p + 8;
-            if (fseek(fp, lp, SEEK_SET) == 0 && fread(lt, 1, 4, fp) == 4 &&
+            uint32_t lp = p + CHUNK_HEADER_BYTES;
+            if (fseek(fp, (long)lp, SEEK_SET) == 0 && fread(lt, 1, 4, fp) == 4 &&
                 memcmp(lt, "strl", 4) == 0) {
-                long sp = lp + 4, send = p + 8 + (long)sz;
+                uint32_t sp = lp + 4, send = chunk_end(p, sz, end);
                 int is_audio = 0;
-                while (sp + 8 <= send) {
-                    uint8_t s2[8];
-                    if (fseek(fp, sp, SEEK_SET) != 0 || fread(s2, 1, 8, fp) != 8) break;
+                while (sp + CHUNK_HEADER_BYTES <= send) {
+                    uint8_t s2[CHUNK_HEADER_BYTES];
+                    if (fseek(fp, (long)sp, SEEK_SET) != 0 || fread(s2, 1, 8, fp) != 8) break;
                     uint32_t s2sz = rd32(s2 + 4);
                     if (memcmp(s2, "strh", 4) == 0) {
                         uint8_t typ[4];
@@ -103,48 +130,68 @@ static void parse_hdrl(FILE *fp, long start, long end, int *w, int *h, double *f
                             *a_bits = (int)(wfe[14] | (wfe[15] << 8));
                         }
                     }
-                    sp += 8 + (long)s2sz + (s2sz & 1);
+                    if (!next_chunk(&sp, s2sz, send)) break;
                 }
             }
         }
-        p += 8 + sz + (sz & 1);            /* word-aligned */
+        if (!next_chunk(&p, sz, end)) break;
     }
 }
 
-/* Index every 00dc chunk in [start,end). Returns frame count. */
-static int index_movi(VFlic *vf, long start, long end)
+/* Make room for one more frame in the index. Returns 0 when out of memory. */
+static int grow_frame_index(VFlic *vf, int *cap)
+{
+    if (vf->fcount < *cap) return 1;
+    int       nc = *cap ? *cap * 2 : FRAME_INDEX_START;
+    uint32_t *no = (uint32_t *)realloc(vf->foff, (size_t)nc * sizeof *no);
+    if (no) vf->foff = no;
+    uint32_t *ns = (uint32_t *)realloc(vf->fsz, (size_t)nc * sizeof *ns);
+    if (ns) vf->fsz = ns;
+    if (!no || !ns) return 0;
+    *cap = nc;
+    return 1;
+}
+
+/* Append the `sz` bytes at the current file position to the audio track; a
+ * chunk that cannot be stored or read is left out. No sum overflows here:
+ * chunks do not overlap and the file is under 2 GB (see vflic_open). */
+static void append_audio(VFlic *vf, uint32_t sz)
+{
+    uint32_t need = vf->audio_len + sz;
+    if (need > vf->audio_cap) {
+        uint32_t nc = vf->audio_cap ? vf->audio_cap : AUDIO_START_BYTES;
+        while (nc < need) nc *= 2;
+        uint8_t *na = (uint8_t *)realloc(vf->audio, nc);
+        if (!na) return;
+        vf->audio     = na;
+        vf->audio_cap = nc;
+    }
+    if (fread(vf->audio + vf->audio_len, 1, sz, vf->fp) == sz)
+        vf->audio_len = need;
+}
+
+/* Index every 00dc chunk in [start,end) and collect the audio. The index ends
+ * at the first chunk that does not fit, like playback in the game. */
+static void index_movi(VFlic *vf, uint32_t start, uint32_t end)
 {
     int cap = 0;
-    long p = start;
-    while (p + 8 <= end) {
-        uint8_t sh[8];
-        if (fseek(vf->fp, p, SEEK_SET) != 0 || fread(sh, 1, 8, vf->fp) != 8) break;
-        uint32_t sz = rd32(sh + 4);
+    uint32_t p = start;
+    while (p + CHUNK_HEADER_BYTES <= end) {
+        uint8_t sh[CHUNK_HEADER_BYTES];
+        if (fseek(vf->fp, (long)p, SEEK_SET) != 0 || fread(sh, 1, 8, vf->fp) != 8) break;
+        uint32_t sz   = rd32(sh + 4);
+        uint32_t body = p + CHUNK_HEADER_BYTES;
+        if (!next_chunk(&p, sz, end)) break;
+
         if (memcmp(sh, "00dc", 4) == 0) {
-            if (vf->fcount >= cap) {
-                cap = cap ? cap * 2 : 256;
-                vf->foff = (uint32_t *)realloc(vf->foff, (size_t)cap * 4);
-                vf->fsz  = (uint32_t *)realloc(vf->fsz,  (size_t)cap * 4);
-                if (!vf->foff || !vf->fsz) return vf->fcount;
-            }
-            vf->foff[vf->fcount] = (uint32_t)(p + 8);
+            if (!grow_frame_index(vf, &cap)) break;
+            vf->foff[vf->fcount] = body;
             vf->fsz[vf->fcount]  = sz;
             vf->fcount++;
         } else if (memcmp(sh, "01wb", 4) == 0 && sz > 0) {
-            if (vf->audio_len + sz > vf->audio_cap) {
-                uint32_t nc = vf->audio_cap ? vf->audio_cap * 2 : (1u << 16);
-                while (nc < vf->audio_len + sz) nc *= 2;
-                uint8_t *na = (uint8_t *)realloc(vf->audio, nc);
-                if (na) { vf->audio = na; vf->audio_cap = nc; }
-            }
-            if (vf->audio && vf->audio_len + sz <= vf->audio_cap &&
-                fseek(vf->fp, p + 8, SEEK_SET) == 0 &&
-                fread(vf->audio + vf->audio_len, 1, sz, vf->fp) == sz)
-                vf->audio_len += sz;
+            append_audio(vf, sz);
         }
-        p += 8 + sz + (sz & 1);
     }
-    return vf->fcount;
 }
 
 VFlic *vflic_open(const char *path)
@@ -159,32 +206,34 @@ VFlic *vflic_open(const char *path)
         return NULL;
     }
     fseek(fp, 0, SEEK_END);
-    long filesz = ftell(fp);
+    long file_len = ftell(fp);
+    /* Same limit as the engine, whose file offsets are int32_t. */
+    if (file_len <= 0 || file_len > INT32_MAX) { fclose(fp); return NULL; }
+    uint32_t filesz = (uint32_t)file_len;
 
     int    w = 0, h = 0, a_hz = 0, a_ch = 0, a_bits = 0;
     double fps = 15.0;
-    long   movi_start = 0, movi_end = 0;
+    uint32_t movi_start = 0, movi_end = 0;
 
     /* Top-level chunks live after the 12-byte RIFF/AVI header. */
-    long pos = 12;
-    while (pos + 8 <= filesz) {
-        uint8_t ch[12];
-        if (fseek(fp, pos, SEEK_SET) != 0 || fread(ch, 1, 8, fp) != 8) break;
+    uint32_t pos = sizeof hdr;
+    while (pos + CHUNK_HEADER_BYTES <= filesz) {
+        uint8_t ch[CHUNK_HEADER_BYTES];
+        if (fseek(fp, (long)pos, SEEK_SET) != 0 || fread(ch, 1, 8, fp) != 8) break;
         uint32_t sz = rd32(ch + 4);
         if (memcmp(ch, "LIST", 4) == 0) {
             uint8_t lt[4];
             if (fread(lt, 1, 4, fp) == 4) {
                 if (memcmp(lt, "movi", 4) == 0) {
-                    movi_start = pos + 12;
-                    movi_end   = pos + 8 + (long)sz;
-                    if (movi_end > filesz) movi_end = filesz;
+                    movi_start = pos + LIST_BODY_OFFSET;
+                    movi_end   = chunk_end(pos, sz, filesz);
                 } else if (memcmp(lt, "hdrl", 4) == 0) {
-                    parse_hdrl(fp, pos + 12, pos + 8 + (long)sz, &w, &h, &fps,
-                               &a_hz, &a_ch, &a_bits);
+                    parse_hdrl(fp, pos + LIST_BODY_OFFSET, chunk_end(pos, sz, filesz),
+                               &w, &h, &fps, &a_hz, &a_ch, &a_bits);
                 }
             }
         }
-        pos += 8 + (long)sz + (sz & 1);
+        if (!next_chunk(&pos, sz, filesz)) break;
     }
 
     if (!movi_start || w <= 0 || h <= 0 || w > 4096 || h > 4096) {
