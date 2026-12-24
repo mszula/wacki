@@ -48,6 +48,7 @@
 #include "vflic.h"
 #include "wacki/types.h"                 /* AnimAsset */
 #include "wacki/api.h"                   /* LoadAssetFromDtaBase, FreeAsset */
+#include "wacki/dta_filename.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -1562,6 +1563,12 @@ static int run_dumpall_mode(const char *dta, const char *dir)
         const CatalogEntry *ce = catalog_entry(i);
         ViewImage img = {0};
         int done = 0;
+
+        if (!DtaNameIsPlainFile(ce->name)) {
+            fprintf(stderr, "  skip entry %d (its name is not a plain file name)\n", i);
+            ++fail;
+            continue;
+        }
 
         if (ce->type == AT_ANIM) {
             AnimAsset *a = LoadAssetFromDtaBase(ce->name);
