@@ -17,6 +17,7 @@
  */
 
 #include "test.h"
+#include "test_engine_stubs.h"
 #include "wacki.h"
 
 #include <stdio.h>
@@ -318,6 +319,47 @@ TEST(missing_asset_returns_null)
     remove(kTmpDta);
 }
 
+/* Load PAL.PAL with `size` of its bytes in the archive; all are `fill`. */
+static int load_palette_of(uint32_t size, uint8_t fill, uint8_t *rgb)
+{
+    uint8_t payload[PALETTE_RGB_BYTES + 2];
+    uint8_t blob[sizeof payload + 128] = { 0 };
+    memset(payload, fill, sizeof payload);
+    payload[sizeof payload - 1] = 0;             /* literal mode */
+    size_t n = build_dta_with_asset(blob, "PAL.PAL", payload, sizeof payload);
+    memcpy(blob + 4 + 8, &size, sizeof size);    /* the entry's unpacked size */
+    write_file_bytes(kTmpDta, blob, n);
+
+    int ok = OpenDtaArchiveFile(kTmpDta) ? LoadPaletteFromDta("PAL.PAL", rgb) : -1;
+    remove(kTmpDta);
+    return ok;
+}
+
+TEST(palette_needs_all_its_colours)
+{
+    uint8_t rgb[PALETTE_RGB_BYTES] = { 0 };
+
+    ASSERT_EQ(load_palette_of(PALETTE_RGB_BYTES, 7, rgb), 1);
+    ASSERT_EQ(rgb[0], 7);
+    ASSERT_EQ(rgb[PALETTE_RGB_BYTES - 1], 7);
+
+    /* One byte short: refused, and the colours in use stay. */
+    ASSERT_EQ(load_palette_of(PALETTE_RGB_BYTES - 1, 9, rgb), 0);
+    ASSERT_EQ(rgb[0], 7);
+    ASSERT_EQ(LoadPaletteFromDta("NOSUCH.PAL", rgb), 0);
+    ASSERT_EQ(rgb[0], 7);
+}
+
+/* The loaded file is copied, so nobody is left to free it. */
+TEST(palette_file_is_freed)
+{
+    uint8_t rgb[PALETTE_RGB_BYTES];
+    ASSERT_EQ(load_palette_of(PALETTE_RGB_BYTES, 7, rgb), 1);     /* fills the cache */
+    int before = g_live_blocks;
+    ASSERT_EQ(LoadPaletteFromDta("PAL.PAL", rgb), 1);
+    ASSERT_EQ(g_live_blocks, before);
+}
+
 /* ---- damaged headers ----------------------------------------------------- *
  *
  * Start from a valid three-frame asset, overwrite one header or table field
@@ -445,6 +487,8 @@ SUITE(assets)
     RUN_TEST(mask_asset_has_kind_zero);
     RUN_TEST(bad_magic_returns_null);
     RUN_TEST(missing_asset_returns_null);
+    RUN_TEST(palette_needs_all_its_colours);
+    RUN_TEST(palette_file_is_freed);
     RUN_TEST(intact_fixture_loads);
     RUN_TEST(frame_count_past_the_tables_is_rejected);
     RUN_TEST(zero_frame_count_is_rejected);

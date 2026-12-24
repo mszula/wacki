@@ -109,12 +109,8 @@ extern const uint8_t         *g_walk_fld_pixels;
  * 256×3 palette, so this must happen before any BG/sprite paint. */
 static void install_room_palette(void)
 {
-    void    *pal = NULL;
-    uint32_t psz = 0;
-    if (LoadFileFromDta(ROOM_PALETTE_FILENAME, &pal, &psz) && pal) {
-        InstallPalette((uint8_t *)pal, 0);
-        xfree(pal);
-    }
+    uint8_t pal[PALETTE_RGB_BYTES];
+    if (LoadPaletteFromDta(ROOM_PALETTE_FILENAME, pal)) InstallPalette(pal, 0);
 }
 
 /* Load the HUD panel asset (singleton, shared across stage-1 komnaty).

@@ -290,11 +290,8 @@ int LoadStage(uint16_t stage)
  * visible as the "HUD flash" right after picking the ACME button. */
     if (!g_stage->panel_wyc) g_komnata_flags &= ~1u;
     /* load palette */
-    if (g_stage->paleta_pal) {
-        void *pal = NULL; uint32_t n;
-        if (!LoadFileFromDta(g_stage->paleta_pal, &pal, &n)) return 0;
-        memcpy(g_palette_rgb, pal, sizeof g_palette_rgb);
-    }
+    if (g_stage->paleta_pal &&
+        !LoadPaletteFromDta(g_stage->paleta_pal, g_palette_rgb)) return 0;
     /* enter the start room */
     g_cur_komnata = g_stage->start_komnata;
     PaletteFadeInOut(100, g_palette_rgb, 0, 0, NULL);

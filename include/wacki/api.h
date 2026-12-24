@@ -270,6 +270,10 @@ const char  *xlat_asset_name(uint32_t addr);
 
 AnimAsset *LoadAssetFromDtaBase(const char *name);
 void       FreeAsset(AnimAsset *a);
+#define PALETTE_RGB_BYTES  (256 * 3)
+/* Copy the 256*3 bytes of a .pal file to `rgb`. Returns 0 and leaves `rgb`
+ * alone when the file is missing or too short to be a palette. */
+int        LoadPaletteFromDta(const char *name, uint8_t *rgb);
 
 /* ---- script VM --------------------------------------------------- */
 
