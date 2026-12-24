@@ -1,4 +1,4 @@
-# Wacki .scr bytecode VM — full opcode table
+# Main script VM — full opcode table
 
 Dispatcher: `RunScriptInterpreter` w `src/vm/main.c`. Każda instrukcja
 to `[op:u8][len:u8][a0:u16]`, a po niej `len-1` dwordów operandów
@@ -115,7 +115,7 @@ Status legenda:
 | 0x4C | GET_ENT_Y         | a0:id            | same for y                                                             | ✅   |
 | 0x4D | VAR_ADD           | a0:i, imm32      | `var[i] += imm`                                                        | ✅   |
 | 0x4E | VAR_SUB           | a0:i, imm32      | `var[i] -= imm`                                                        | ✅   |
-| 0x4F | RESULT_ZERO       | —                | RunScriptInterpreter will return 0; the script goes on                 | ✅   |
+| 0x4F | RESULT_ZERO       | —                | RunScriptInterpreter will return 0; the script goes on. After a click the object script is then skipped | ✅   |
 | 0x50 | MASK_ON_OFF       | a0:asset, a1:frame, a2:on | switch one walk-behind mask on or off                         | 🟡   |
 | 0x51 | MASK_DEPTH        | a0:asset, a1:frame, a2:y | change the depth of one walk-behind mask                       | 🟡   |
 | 0x52 | BEGIN_DIALOG      | a0:speaker, ptr:atlas name, ptr@+8:opts, ptr@+12:script | push a talking head: atlas and mouth script for the speaker | ✅ |
