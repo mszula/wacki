@@ -24,6 +24,7 @@ extern void ResetFrameSfxState(void);
 extern void TriggerFrameSfx(const char *asset_name, int frame);
 extern void StopAllSfxForAsset(const char *asset_name);
 extern int  PlaySfxAndGetChannel(const char *wav_name);
+extern void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset);
 
 #define SFX_CHANNELS (MIX_CHANNEL_COUNT - MIX_CHAN_SFX_START)
 
@@ -474,6 +475,31 @@ TEST(music_ignores_the_loop_points_of_the_file)
     room_close();
 }
 
+/* ---- a sound ends with its asset -------------------------------------- */
+
+TEST(script_that_frees_an_asset_stops_its_sound)
+{
+    static AnimAsset old_asset = { .name = "radio.wyc" };
+    static AnimAsset new_asset = { .name = "drzwi.wyc" };
+    room_open("[animacja] radio.wyc\n[sampl] music.wav (95,1)\n"
+              "[animacja] drzwi.wyc\n[sampl] creak.wav (0,)\n");
+    loop_wav("music.wav", 100, 1000);
+    loop_wav("creak.wav", 100, 5000);
+    RegisterEntityForUpdate((Entity *)&old_asset, 1, 77);
+    RegisterEntityForUpdate((Entity *)&new_asset, 1, 77);
+
+    /* No entity has id 77: an actor plays the animation. Only the older of
+     * the two assets goes. */
+    TriggerFrameSfx("radio.wyc", 95);
+    TriggerFrameSfx("drzwi.wyc", 0);
+    ASSERT_EQ(next_sample(), 6000);
+    ScriptCallDestroyEnt(77, 1);
+    ASSERT_EQ(next_sample(), 5001);
+    ScriptCallDestroyEnt(77, 1);
+    ASSERT_EQ(next_sample(), 0);
+    room_close();
+}
+
 SUITE(mixer)
 {
     RUN_TEST(one_shot_plays_to_its_end_and_stops);
@@ -497,4 +523,5 @@ SUITE(mixer)
     RUN_TEST(odd_smpl_chunks_are_safe);
     RUN_TEST(loops_are_never_pushed_out_by_other_sounds);
     RUN_TEST(music_ignores_the_loop_points_of_the_file);
+    RUN_TEST(script_that_frees_an_asset_stops_its_sound);
 }
