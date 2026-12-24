@@ -145,7 +145,12 @@ static void stamp_paint_mask(int x0, int y0, int w, int h)
  * painted after their source entity is destroyed. */
 static void paint_oneshot_bg(Entity *e, uint16_t flags, AnimAsset *atlas)
 {
+    enum { ATLAS_KIND_RAW = 2 };     /* AnimAsset.kind: plain 8bpp frames */
+
     if (!atlas || !atlas->frame_count || !atlas->pixel_ptrs) return;
+    /* The pixels are copied as they are. A mask gets here when the picture
+     * failed to load and the spawn found the mask under the same id. */
+    if (atlas->kind != ATLAS_KIND_RAW) return;
 
     uint16_t f = EOFF(e, ENT_OFF_FRAME, uint16_t);
     if (f >= atlas->frame_count) f = 0;
