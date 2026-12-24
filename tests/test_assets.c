@@ -23,6 +23,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern int   RunScriptInterpreter(uint16_t this_id, uint16_t that_id, uint8_t *bytecode);
+extern void *FindUpdateRegistration(uint16_t kind, uint16_t id);
+extern void  UnregisterEntityForUpdate(uint16_t kind, uint16_t id);
+
 /* ---- DTA fixture builder (mirrors test_archive.c) ----------------------- */
 
 static void write_pkv2_literal(uint8_t *out, const uint8_t *payload, uint32_t unp)
@@ -404,6 +408,36 @@ TEST(fild_band_table_past_the_end_is_rejected)
     ASSERT_EQ(patched_asset_loads(ASSET_MAGIC_FILD, 0x40, 0x40, 0, 2), 1);
 }
 
+/* Op 0x2D files the asset under the id in the script, also when that id is
+ * 0x28, which most other ops read as "this". */
+TEST(script_load_keeps_id_0x28)
+{
+    enum { THIS_ID = 0x94, PROP_ID = 0x28, KIND_ASSET = 1 };
+    uint8_t asset[96] = { 0 };
+    uint32_t asset_len = build_anim_asset(asset, ASSET_MAGIC_ANIM, 0,
+                                          1, 4, 2, 3, 1, 2);
+    asset[asset_len - 1] = 0;
+    uint8_t blob[256] = { 0 };
+    size_t n = build_dta_with_asset(blob, "ASSET.WYC", asset, asset_len);
+    ASSERT_TRUE(write_file_bytes(kTmpDta, blob, n));
+    ASSERT_EQ(OpenDtaArchiveFile(kTmpDta), 1);
+
+    /* Header, id, the file name in place, then END. */
+    uint16_t prog[10] = { 0x2D | (4u << 8), PROP_ID };
+    memcpy(&prog[2], "ASSET.WYC", sizeof "ASSET.WYC");
+    prog[8] = 0x55 | (1u << 8);
+    UnregisterEntityForUpdate(KIND_ASSET, 0xFFFF);
+    RunScriptInterpreter(THIS_ID, 0, (uint8_t *)prog);
+
+    AnimAsset *a        = FindUpdateRegistration(KIND_ASSET, PROP_ID);
+    void      *misfiled = FindUpdateRegistration(KIND_ASSET, THIS_ID);
+    UnregisterEntityForUpdate(KIND_ASSET, 0xFFFF);
+    remove(kTmpDta);
+    ASSERT_NOT_NULL(a);
+    ASSERT_NULL(misfiled);
+    FreeAsset(a);
+}
+
 SUITE(assets)
 {
     RUN_TEST(anim_header_parsed_correctly);
@@ -419,4 +453,5 @@ SUITE(assets)
     RUN_TEST(frame_offset_past_the_end_is_rejected);
     RUN_TEST(frame_larger_than_the_data_is_rejected);
     RUN_TEST(fild_band_table_past_the_end_is_rejected);
+    RUN_TEST(script_load_keeps_id_0x28);
 }

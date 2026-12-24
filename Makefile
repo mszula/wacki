@@ -241,8 +241,9 @@ TEST_SRCS = \
 	tests/test_menu.c              tests/test_save_pair.c \
 	tests/test_touch_layout.c      tests/test_config.c \
 	tests/test_virtual_cursor.c    tests/test_flic_stream.c \
-	tests/test_viewer_vflic.c      tests/test_engine_stubs.c \
-	tests/fake_audio.c
+	tests/test_viewer_vflic.c      tests/test_actor_walk.c \
+	tests/test_dialog_stack.c      tests/test_scene_input.c \
+	tests/test_engine_stubs.c      tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
 	tests/embedded_wacki_pe_stub.c                 \
@@ -257,6 +258,7 @@ TEST_ENGINE_SRCS = \
 	src/scene/click_queue.c src/scene/hit_test.c src/scene/mask_list.c \
 	src/scene/navigation.c src/scene/actor_walk.c src/scene/stage.c \
 	src/scene/bg_mask.c src/scene/spawn.c src/scene/komnata.c     \
+	src/scene/scene_input.c                                       \
 	src/audio/sound_queue.c   src/audio/sfx.c                    \
 	src/audio.c   src/audio/music_stream.c                        \
 	src/script_bridge/palette.c src/script_bridge/entity.c        \

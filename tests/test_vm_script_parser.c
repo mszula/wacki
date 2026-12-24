@@ -125,6 +125,54 @@ TEST(find_stage_and_room_returns_section)
     cleanup_fixture();
 }
 
+/* Every stage has an "init" block of its own. */
+TEST(find_room_stays_inside_its_stage)
+{
+    const char *body =
+        "[etap]1\n[komnata]init ONE\n[komnata]A aaa\n"
+        "[etap]2\n[komnata]init TWO\n[komnata]B bbb\n";
+    write_fixture(body);
+
+    uint8_t obj[SCRIPT_OBJ_BYTES] = { 0 };
+    ASSERT_EQ(LoadScriptFile(obj, kTmpScr), 1);
+
+    ASSERT_EQ(FindScriptByStageAndRoom(obj, "2", "init"), 1);
+    ASSERT_TRUE(memcmp(ScriptObjGetSectionStart(obj), " TWO", 4) == 0);
+
+    /* A room of another stage, before or after, is not found. */
+    ASSERT_EQ(FindScriptByStageAndRoom(obj, "2", "A"), 0);
+    ASSERT_EQ(FindScriptByStageAndRoom(obj, "1", "B"), 0);
+    ASSERT_NULL(ScriptObjGetSectionStart(obj));
+
+    /* The last room of a stage ends with the stage; the section leaves
+     * out the tag that ends it. */
+    ASSERT_EQ(FindScriptByStageAndRoom(obj, "1", "A"), 1);
+    const char want[] = " aaa\n";
+    ASSERT_EQ((int)(ScriptObjGetSectionEnd(obj) - ScriptObjGetSectionStart(obj)),
+              (int)(sizeof want - 1));
+    ASSERT_TRUE(memcmp(ScriptObjGetSectionStart(obj), want, sizeof want - 1) == 0);
+
+    /* A lookup by tag still searches the whole file. */
+    ASSERT_EQ(ScriptObjFindSection(obj, "[komnata]", "B", NULL), 1);
+    ASSERT_EQ(ScriptObjFindSection(obj, "[komnata]", "A", NULL), 1);
+
+    cleanup_fixture();
+}
+
+/* The EXE names the room LewyBrz.pic, Wacky.scr has lewybrz.pic. */
+TEST(find_room_ignores_case)
+{
+    write_fixture("[ETAP] 4\n[komnata] lewybrz.pic\nBODY\n[Komnata] x\n");
+
+    uint8_t obj[SCRIPT_OBJ_BYTES] = { 0 };
+    ASSERT_EQ(LoadScriptFile(obj, kTmpScr), 1);
+    ASSERT_EQ(FindScriptByStageAndRoom(obj, "4", "LewyBrz.pic"), 1);
+    ASSERT_TRUE(memcmp(ScriptObjGetSectionStart(obj), "\nBODY\n", 6) == 0);
+    ASSERT_EQ((int)(ScriptObjGetSectionEnd(obj) - ScriptObjGetSectionStart(obj)), 6);
+
+    cleanup_fixture();
+}
+
 TEST(find_stage_and_room_unknown_room_returns_zero)
 {
     const char *body = "[etap]1\n[komnata]A\nABC";
@@ -272,6 +320,8 @@ SUITE(vm_script_parser)
     RUN_TEST(load_from_filesystem_path);
     RUN_TEST(load_from_nonexistent_path_returns_zero);
     RUN_TEST(find_stage_and_room_returns_section);
+    RUN_TEST(find_room_stays_inside_its_stage);
+    RUN_TEST(find_room_ignores_case);
     RUN_TEST(find_stage_and_room_unknown_room_returns_zero);
     RUN_TEST(find_stage_and_room_unknown_stage_returns_zero);
     RUN_TEST(find_section_with_altparam_terminator);

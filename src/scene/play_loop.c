@@ -10,8 +10,7 @@
  *
  * Per-frame work:
  *   - Exit polls (PlatformShouldQuit, g_scene_quit, g_game_over_code)
- *   - update_actor_perspective_scale  — entity[+0x58] scale_pct
- *   - ProcessGameFrameTickInner       — BG paint + entity tick + HUD + cursor
+ *   - ProcessGameFrameTickInner — BG paint + entity tick + HUD + cursor
  *   - FlushFrameToPrimary + TickMenuMusic
  *   - Keyboard handlers (SPACE / ESC)
  *   - F5 / F9 quicksave / quickload latches
@@ -58,11 +57,6 @@
  * script / room init calls. Replicated here to keep this module
  * independent of game.c's title-constants block. */
 #define SCENE_NEUTRAL_VERB          0x26
-
-/* Perspective scale clamps for the +0x58 scale_pct write. */
-#define PERSPECTIVE_BASELINE_Y      400
-#define PERSPECTIVE_SCALE_MIN_PCT   30
-#define PERSPECTIVE_SCALE_MAX_PCT   160
 
 /* g_game_over_code value for "user-confirmed quit to main menu". */
 #define GAME_OVER_USER_QUIT         2
@@ -198,27 +192,6 @@ static void publish_scene_walk_bounds(const DemoScene *scene)
 
 /* ---- per-frame helpers ------------------------------------------- */
 
-/* Recompute the perspective scale_pct at entity[+0x58] each frame for
- * both actors, matching the prologue of the original UpdateActorMovement.
- * The walker itself doesn't write +0x58. */
-static void update_actor_perspective_scale(void)
-{
-    extern int g_actor_scale_frozen[2];
-    for (int i = 0; i < 2; ++i) {
-        if (!g_actor[i]) continue;
-        if (g_actor_scale_frozen[i]) continue;   /* action/climb holds its scale */
-        uint8_t *eb = (uint8_t *)g_actor[i];
-        int16_t anchor_y = EOFF(eb, ENT_OFF_ANCHOR_Y, int16_t);
-        int     scale_pct =
-            (int)g_cursor_speed
-            - ((PERSPECTIVE_BASELINE_Y - anchor_y) * (int)g_perspective_min)
-              / (int)g_perspective_step;
-        if (scale_pct < PERSPECTIVE_SCALE_MIN_PCT) scale_pct = PERSPECTIVE_SCALE_MIN_PCT;
-        if (scale_pct > PERSPECTIVE_SCALE_MAX_PCT) scale_pct = PERSPECTIVE_SCALE_MAX_PCT;
-        EOFF(eb, ENT_OFF_SCALE_PCT, uint16_t) = (uint16_t)scale_pct;
-    }
-}
-
 /* Drain SPACE (toggle active actor) / ESC (user-confirmed quit) from
  * the platform key queue.
  *
@@ -332,8 +305,6 @@ const char *play_demo_scene(const DemoScene *scene)
         if (PlatformShouldQuit()) break;
         if (g_scene_quit) { g_scene_quit = 0; quit = 1; break; }
         if (g_game_over_code) { quit = 1; break; }
-
-        update_actor_perspective_scale();
 
         ProcessGameFrameTickInner();
         FlushFrameToPrimary();

@@ -65,7 +65,7 @@ extern int   FindScriptByStageAndRoom(void *self, const char *etap, const char *
 #define KOMNATA_OFF_SECOND_VA       10
 
 /* Komnata flag bits. */
-#define KOMNATA_FLAG_HAS_MASK       0x0001  /* (flags & 1) → use BG mask asset */
+#define KOMNATA_FLAG_HAS_PANEL      0x0001  /* (flags & 1) → draws the inventory panel */
 #define KOMNATA_FLAG_HAS_PERIMETER  0x0002  /* (flags & 2) → reserved perim bands */
 
 /* Perspective baseline restored at room entry — overrides any op 0x40
@@ -316,6 +316,8 @@ const char *LoadKomnata(uint16_t id)
     /* --- 4: page-swap the inventory panel + run scripts ------------ */
     g_komnata_flags = flags;
     PanelPageSwap();
+    /* Drawing the panel for a new room puts the item in hand back. */
+    if (flags & KOMNATA_FLAG_HAS_PANEL) g_held_item = SCENE_NEUTRAL_VERB;
     run_enter_script(enter_va);
 
     /* Settle the enter script's one-shot BG entities onto the BG before

@@ -117,6 +117,8 @@ int LoadStage(uint16_t stage)
 
 /* From game.c — stubs.c LoadKomnata calls these. */
 void LoadKomnataScene(uint16_t id)    { (void)id; }
+int  g_scene_loading = 0;             /* komnata_scene.c */
+void OpenOptionsMenu(void)            { }
 /* ParseSamplTagsForKomnata is now provided by the real audio/sfx.c
  * linked into TEST_ENGINE_SRCS — tests can exercise the [sampl] parser
  * for real (see tests/test_sampl_parser.c). */
@@ -134,6 +136,8 @@ int g_stub_go_to_komnata_calls = 0;
 uint16_t g_stub_dispatch_obj [DISPATCH_CAPTURE_MAX];
 uint16_t g_stub_dispatch_verb[DISPATCH_CAPTURE_MAX];
 int      g_stub_dispatch_count = 0;
+/* Settable: runs inside every stubbed dispatch, in place of its script. */
+void   (*g_stub_dispatch_hook)(uint16_t obj_id, uint16_t verb_id) = NULL;
 void DispatchClickEvent(uint16_t obj_id, uint16_t verb_id)
 {
     if (g_stub_dispatch_count < DISPATCH_CAPTURE_MAX) {
@@ -141,6 +145,7 @@ void DispatchClickEvent(uint16_t obj_id, uint16_t verb_id)
         g_stub_dispatch_verb[g_stub_dispatch_count] = verb_id;
     }
     ++g_stub_dispatch_count;
+    if (g_stub_dispatch_hook) g_stub_dispatch_hook(obj_id, verb_id);
 }
 
 /* ---- actor.c is NOW LINKED ----------------------------------------- *
@@ -216,6 +221,7 @@ void test_inject_entity_for_verb(Entity *e, uint16_t verb_id)
      *
      * Set up a click descriptor (kind=1) whose owner = `e` and verb
      * table contains the requested `verb_id`. */
+    EntityListClearAll();       /* first: it renumbers the pointer slots */
     memset(s_click_desc_buf, 0, sizeof s_click_desc_buf);
     *(uint16_t *)(s_click_desc_buf + 0x08) = 1;                /* click_kind = 1 */
     *(uint32_t *)(s_click_desc_buf + 0x0A) = ent_ptr_intern(e);/* owner slot */
@@ -230,8 +236,7 @@ void test_inject_entity_for_verb(Entity *e, uint16_t verb_id)
      * (frame >= count → vt[count]=vt[1]; frame < count → vt[idx+1]=vt[1]).
      * Tests that need a specific frame set it themselves. */
 
-    Entity *list[1] = { (Entity *)s_click_desc_buf };
-    test_set_click_list(list, 1);
+    LinkEntityToList(&g_click_list_head, (Entity *)s_click_desc_buf, 0);
 }
 
 /* FindUpdateRegistration / Except — production actor.c provides. */
@@ -261,6 +266,8 @@ int       g_scene_bg_track_count;
 uint32_t  g_tick_counter;
 uint8_t   g_lmb_handled;
 uint8_t   g_lmb_clicked;
+uint8_t   g_rmb_clicked;
+const DemoScene *g_current_scene = NULL;
 uint16_t  g_held_item    = 0x26;          /* default = empty/sentinel */
 uint32_t  g_stage_va     = 0;
 /* g_panel_verb_tab is now defined by src/hud/panel.c (in TEST_ENGINE_SRCS). */
@@ -268,14 +275,25 @@ uint32_t  g_stage_va     = 0;
 /* ProcessGameFrameTick — game.c provides. Wait loops in script.c
  * (op 0x14/0x15/0x26/0x3D) call it; stub is no-op + counter. */
 int g_stub_process_frame_calls = 0;
-void ProcessGameFrameTick(void) { ++g_stub_process_frame_calls; }
+/* Settable: runs inside every stubbed frame tick (e.g. a queued script). */
+void (*g_stub_frame_hook)(void) = NULL;
+void ProcessGameFrameTick(void)
+{
+    ++g_stub_process_frame_calls;
+    if (g_stub_frame_hook) g_stub_frame_hook();
+}
 
 /* paint_rawb_pic — game.c provides. op 0x54 SHOW_PICTURE calls it. */
 int paint_rawb_pic(const void *blob, uint32_t size, int as_overlay)
 { (void)blob; (void)size; (void)as_overlay; return 1; }
 
-/* is_walkable_at — game.c provides. actor.c walker checks walkability. */
-int is_walkable_at(int sx, int sy) { (void)sx; (void)sy; return 1; }
+/* is_walkable_at — game.c provides. actor.c walker checks walkability.
+ * Everything is walkable unless a test installs its own floor. */
+int (*g_stub_is_walkable)(int sx, int sy) = NULL;
+int is_walkable_at(int sx, int sy)
+{
+    return g_stub_is_walkable ? g_stub_is_walkable(sx, sy) : 1;
+}
 
 /* TriggerFrameSfx — real implementation linked from audio/sfx.c. */
 
