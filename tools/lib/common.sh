@@ -16,8 +16,9 @@
 # host-owned checkout ("dubious ownership"), so an in-container `git describe`
 # silently degrades to "unknown" — which is what used to ship on the menu.
 # Callers capture this and pass it into the container (WACKI_VERSION=...).
+# --match: engine tags only, never the Explorer's assets-explorer-v* ones.
 wacki_version() {
-    git describe --tags --always --dirty 2>/dev/null || echo unknown
+    git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo unknown
 }
 
 # ---- preflight checks ------------------------------------------------------

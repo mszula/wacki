@@ -50,8 +50,12 @@ CFLAGS   ?= -O2 -Wall -Wextra -Wpedantic \
 # Version string baked into the startup banner. Defaults to git describe so dev
 # builds carry "<last-tag>-<n>-g<sha>[-dirty]" (users paste it into bug reports);
 # falls back to "unknown" outside a git checkout (extracted release tarball).
-WACKI_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
-CFLAGS        += -DWACKI_VERSION='"$(WACKI_VERSION)"'
+# --match limits it to the engine's v* tags: the repo also carries
+# assets-explorer-v* tags, which describe would otherwise pick when newer. Same
+# pattern in tools/lib/common.sh, tools/pack-macos-app.sh, build.yml, android/.
+WACKI_VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo unknown)
+VERSION_DEF   := -DWACKI_VERSION='"$(WACKI_VERSION)"'
+CFLAGS        += $(VERSION_DEF)
 
 # All built binaries land in $(DIST) — gitignored, so artefacts never sit at the
 # repo root or next to the sources they're built from.
@@ -154,7 +158,7 @@ DEBUG_CFLAGS = -O0 -g -fno-omit-frame-pointer \
                -fno-strict-aliasing \
                -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign \
                -Wno-language-extension-token \
-               -DWACKI_VERBOSE \
+               -DWACKI_VERBOSE $(VERSION_DEF) \
                -std=gnu99 -I include
 DEBUG_LDFLAGS = -fsanitize=address -fsanitize=undefined
 

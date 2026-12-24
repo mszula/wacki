@@ -392,6 +392,25 @@ static int run_cutscene_test_mode(const CliArgs *args)
 
 /* ---- WackiMain + main ------------------------------------------- */
 
+/* Build version from the build system (-DWACKI_VERSION, git describe). */
+#ifndef WACKI_VERSION
+#define WACKI_VERSION "unknown"
+#endif
+
+/* One line naming the exact build. Bug reports quote it, so it has to be in
+ * the log of a release build too, whose default threshold (WARN) hides every
+ * other INFO line. Only an errors-only log (-q) leaves it out. */
+static void log_version_banner(void)
+{
+    WackiLogLevel configured_level = g_log_min_level;
+
+    if (g_log_min_level == WL_WARN)
+        g_log_min_level = WL_INFO;
+    LOG_INFO("wacki", "Wacki port %s (build " __DATE__ " " __TIME__ ")",
+             WACKI_VERSION);
+    g_log_min_level = configured_level;
+}
+
 int WackiMain(int argc, char **argv)
 {
     /* Earliest process setup, before config/data: PS2 IOP fileio bring-up
@@ -414,6 +433,8 @@ int WackiMain(int argc, char **argv)
     CliArgs args;
     parse_cli_args(argc, argv, &args);
     apply_env_overrides(&args);
+    /* Before the data search, so a "no data" log carries the version too. */
+    log_version_banner();
     apply_early_cli_effects(&args);
 
     plat_trace_mark(0x0002u);                 /* reached data-root search */
@@ -441,11 +462,6 @@ int WackiMain(int argc, char **argv)
                                  "Wacki — brak danych", msg, NULL);
         return 1;
     }
-#ifndef WACKI_VERSION
-#define WACKI_VERSION "unknown"
-#endif
-    LOG_INFO("wacki", "Wacki port %s (build " __DATE__ " " __TIME__ ")",
-             WACKI_VERSION);
     LOG_INFO("wacki", "data source: %s", g_data_root);
 
     /* WACKI.EXE's .rdata + .data sections are linked into the binary

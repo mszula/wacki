@@ -97,8 +97,9 @@ jobs:
       # same git that did the checkout, so no dubious-ownership trap) and
       # passing it via $GITHUB_ENV fixes Windows and keeps every platform
       # consistent: the Makefile's `WACKI_VERSION ?=` honours the env.
+      # --match keeps the Explorer's assets-explorer-v* tags out of it.
       - name: Resolve build version
-        run: echo "WACKI_VERSION=$(git describe --tags --always --dirty)" >> "$GITHUB_ENV"
+        run: echo "WACKI_VERSION=$(git describe --tags --match 'v[0-9]*' --always --dirty)" >> "$GITHUB_ENV"
 
       # ---- Linux: install SDL2's build-time deps so the static SDL2 can
       #   embed its dlopen stubs against system libs (libasound,
