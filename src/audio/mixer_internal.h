@@ -63,10 +63,14 @@ struct MixChannel {
     int      loop;         /* 1 = loop back to 0; 0 = one-shot */
     int      active;       /* 1 = currently playing */
     uint32_t start_tick;   /* for SFX age-based stealing */
+    uint32_t serial;       /* unique per mixer_assign, never 0. Channels are
+                            * reused, so whoever remembers a channel must
+                            * remember the serial too and check it before
+                            * touching the channel again. */
     /* T36 — per-channel stereo gain. 0..255 each, 128 = unity. */
     uint8_t  gain_l;
     uint8_t  gain_r;
-    char     name[64];     /* debug name + asset-key for replay guard */
+    char     name[64];     /* debug name */
 };
 
 /* Shared mixer-channel array (defined in audio.c). */

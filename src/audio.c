@@ -205,7 +205,10 @@ int mixer_load_wav(const char *name, Uint8 **out_buf, Uint32 *out_len);
 void mixer_assign(int idx, Uint8 *buf, Uint32 len, int loop,
                          const char *name)
 {
+    static uint32_t s_last_serial;
+
     if (idx < 0 || idx >= MIX_CHANNEL_COUNT) return;
+    if (++s_last_serial == 0) ++s_last_serial;     /* 0 = "no sound" */
     MIX_DEV_LOCK();
     if (s_mix[idx].buf) SDL_free(s_mix[idx].buf);
     s_mix[idx].buf    = buf;
@@ -219,6 +222,7 @@ void mixer_assign(int idx, Uint8 *buf, Uint32 len, int loop,
     s_mix[idx].gain_r = MIX_GAIN_IDENTITY;
     extern uint32_t g_tick_counter;
     s_mix[idx].start_tick = g_tick_counter;
+    s_mix[idx].serial     = s_last_serial;
     if (name) {
         size_t n = strlen(name);
         if (n >= sizeof s_mix[idx].name) n = sizeof s_mix[idx].name - 1;

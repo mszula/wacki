@@ -394,7 +394,8 @@ struct SfxState {
     int         frame;
     const char *wav;            /* interned — matched by pointer identity */
     uint8_t     playing_flag;   /* mirror of wav_state[].playing_flag */
-    int8_t      channel;        /* current mixer channel or -1 if free */
+    int8_t      channel;        /* mixer channel we were given, -1 = none */
+    uint32_t    serial;         /* s_mix[channel].serial of our sound */
 };
 
 static struct SfxState g_sfx_state[SFX_STATE_MAX];
@@ -402,20 +403,32 @@ static int             g_sfx_state_count = 0;
 static int             g_sfx_cur_wav     = -1;   /* mirror of t->cur_wav */
 static const char     *g_sfx_cur_asset   = NULL; /* interned copy */
 
-/* Stop `st`'s mixer channel iff it's still playing our WAV (the slot
- * may have been stolen for another sound). Logs the reason. */
-static void sfx_stop_channel_if_ours(struct SfxState *st, const char *reason)
+/* Is `st`'s sound still the one playing on the channel it was given? The
+ * channel may have drained and been handed to another sound since (even one
+ * with the same WAV name, started by another asset), hence the serial. */
+static int sfx_is_currently_playing(const struct SfxState *st)
 {
     if (st->channel < MIX_CHAN_SFX_START ||
-        st->channel >= MIX_CHANNEL_COUNT || !st->wav)
-        return;
+        st->channel >= MIX_CHANNEL_COUNT)
+        return 0;
     MIX_DEV_LOCK();
-    int ours = s_mix[st->channel].active &&
-               strcmp(s_mix[st->channel].name, st->wav) == 0;
+    int playing = s_mix[st->channel].active &&
+                  s_mix[st->channel].serial == st->serial;
     MIX_DEV_UNLOCK();
-    if (!ours) return;
-    LOG_TRACE("sfx", "stop '%s' (asset=%s ch=%d) — %s", st->wav, st->asset ? st->asset : "(null)", st->channel, reason);
-    mixer_stop_channel(st->channel);
+    return playing;
+}
+
+/* Silence `st`'s sound and forget it. Leaves the mixer channel alone when
+ * it no longer belongs to `st`. */
+static void sfx_stop(struct SfxState *st, const char *reason)
+{
+    if (sfx_is_currently_playing(st)) {
+        LOG_TRACE("sfx", "stop '%s' (asset=%s ch=%d) — %s", st->wav, st->asset, st->channel, reason);
+        mixer_stop_channel(st->channel);
+    }
+    st->channel      = -1;
+    st->serial       = 0;
+    st->playing_flag = 0;
 }
 
 /* Reset all SFX state. Called on scene transition (the original frees
@@ -436,7 +449,7 @@ static void sfx_stop_channel_if_ours(struct SfxState *st, const char *reason)
 void ResetFrameSfxState(void)
 {
     for (int i = 0; i < g_sfx_state_count; ++i) {
-        sfx_stop_channel_if_ours(&g_sfx_state[i], "komnata reset");
+        sfx_stop(&g_sfx_state[i], "komnata reset");
     }
     g_sfx_state_count = 0;
     g_sfx_cur_wav     = -1;
@@ -468,7 +481,7 @@ static struct SfxState *sfx_state_for(const char *asset, int frame,
     asset = strpool_intern(asset, strlen(asset));
     if (!asset) return NULL;
     g_sfx_state[g_sfx_state_count] =
-        (struct SfxState){asset, frame, wav, 0, -1};
+        (struct SfxState){asset, frame, wav, 0, -1, 0};
     return &g_sfx_state[g_sfx_state_count++];
 }
 
@@ -483,9 +496,7 @@ void StopAllSfxForAsset(const char *asset_name)
     for (int i = 0; i < g_sfx_state_count; ++i) {
         struct SfxState *st = &g_sfx_state[i];
         if (!st->asset || strcmp(st->asset, asset_name) != 0) continue;
-        sfx_stop_channel_if_ours(st, "asset reload");
-        st->channel      = -1;
-        st->playing_flag = 0;
+        sfx_stop(st, "asset reload");
     }
 }
 
@@ -518,30 +529,14 @@ static void sfx_handle_end_frames(const char *asset_name, int frame)
                 struct SfxState *sst = &g_sfx_state[j];
                 if (!sst->asset || strcmp(sst->asset, asset_name) != 0)
                     continue;
-                if (!sst->playing_flag && sst->channel < 0) continue;
-                LOG_TRACE("sfx", "stop-only frame=%d asset=%s wav='%s' ch=%d",
-                          frame, asset_name, sst->wav, sst->channel);
-                if (sst->channel >= MIX_CHAN_SFX_START &&
-                    sst->channel < MIX_CHANNEL_COUNT) {
-                    mixer_stop_channel(sst->channel);
-                }
-                sst->channel      = -1;
-                sst->playing_flag = 0;
+                sfx_stop(sst, "stop-only frame");
             }
             continue;
         }
 
         struct SfxState *st = sfx_state_for(e->asset, e->frame_start, e->wav);
         if (!st) continue;
-        if (!st->playing_flag && st->channel < 0) continue;     /* already stopped */
-        LOG_TRACE("sfx", "stop '%s' at end-frame %d (asset=%s start=%d ch=%d)",
-                  e->wav, frame, asset_name, e->frame_start, st->channel);
-        if (st->channel >= MIX_CHAN_SFX_START &&
-            st->channel < MIX_CHANNEL_COUNT) {
-            mixer_stop_channel(st->channel);
-        }
-        st->channel      = -1;
-        st->playing_flag = 0;
+        sfx_stop(st, "end frame");
     }
 }
 
@@ -574,28 +569,7 @@ static void stop_previous_pool_pick(const char *asset_name, int frame,
     if (g_sfx_cur_wav < 0 || g_sfx_cur_wav >= pool_n) return;
     struct SfxState *prev = sfx_state_for(asset_name, frame,
                                           pool[g_sfx_cur_wav]);
-    if (!prev) return;
-    prev->playing_flag = 0;
-    if (prev->channel >= 0) {
-        mixer_stop_channel(prev->channel);
-        prev->channel = -1;
-    }
-}
-
-/* True iff `st` is currently active on its mixer channel playing
- * exactly `wav`. The lock is held only for the channel snapshot. */
-static int sfx_is_currently_playing(struct SfxState *st, const char *wav)
-{
-    if (st->channel < MIX_CHAN_SFX_START ||
-        st->channel >= MIX_CHANNEL_COUNT)
-        return 0;
-    int playing = 0;
-    MIX_DEV_LOCK();
-    if (s_mix[st->channel].active &&
-        strcmp(s_mix[st->channel].name, wav) == 0)
-        playing = 1;
-    MIX_DEV_UNLOCK();
-    return playing;
+    if (prev) sfx_stop(prev, "another pool pick");
 }
 
 void TriggerFrameSfx(const char *asset_name, int frame)
@@ -629,7 +603,7 @@ void TriggerFrameSfx(const char *asset_name, int frame)
      * on its mixer channel AND has fired at least once. The sticky
      * playing_flag alone never blocks replay — it just records that
      * we've started this trigger before. */
-    if (st->playing_flag && sfx_is_currently_playing(st, wav)) return;
+    if (st->playing_flag && sfx_is_currently_playing(st)) return;
     st->playing_flag = 1;
 
     /* loop=1 when this start-trigger has any explicit end frame
@@ -654,6 +628,7 @@ void TriggerFrameSfx(const char *asset_name, int frame)
     int want_loop = (pool_end[random_idx] != SFX_FRAME_END_NONE) ||
                     has_sibling_stop;
     st->channel = (int8_t)PlaySfxLoopAndGetChannel(wav, want_loop);
+    st->serial  = st->channel >= 0 ? s_mix[st->channel].serial : 0;
 }
 
 /* ======================================================================== *

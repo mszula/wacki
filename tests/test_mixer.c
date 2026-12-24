@@ -147,10 +147,52 @@ TEST(asset_stop_works_after_the_asset_was_freed)
     room_close();
 }
 
+/* ---- a reused channel belongs to its new sound ------------------------ */
+
+TEST(stop_frame_spares_the_sound_that_took_the_channel)
+{
+    static const char *const fill[] = { "f0.wav", "f1.wav", "f2.wav",
+                                        "f3.wav", "f4.wav", "f5.wav" };
+    room_open("[animacja] prop.wyc\n[sampl] one.wav (3,9)\n");
+    wav("one.wav", 1000, 0);
+    g_tick_counter = 1;
+    TriggerFrameSfx("prop.wyc", 3);
+    /* Six more sounds for the six SFX channels: the last one takes over the
+     * channel of the oldest, one.wav. */
+    for (int i = 0; i < 6; ++i) {
+        wav(fill[i], 1000, 0);
+        ++g_tick_counter;
+        PlaySfx(fill[i]);
+    }
+    ASSERT_STREQ(s_mix[MIX_CHAN_SFX_START].name, "f5.wav");
+
+    TriggerFrameSfx("prop.wyc", 9);
+    ASSERT_EQ(active_sfx_channels(), 6);
+    room_close();
+}
+
+TEST(asset_stop_spares_the_same_wav_played_by_another_asset)
+{
+    room_open("[animacja] a.wyc\n[sampl] step.wav (1,)\n"
+              "[animacja] b.wyc\n[sampl] step.wav (1,)\n");
+    wav("step.wav", 100, 1000);
+    TriggerFrameSfx("a.wyc", 1);
+    fake_audio_pull(NULL, 101);
+    TriggerFrameSfx("b.wyc", 1);              /* same name, same channel */
+    ASSERT_EQ(active_sfx_channels(), 1);
+    StopAllSfxForAsset("a.wyc");
+    ASSERT_EQ(active_sfx_channels(), 1);
+    StopAllSfxForAsset("b.wyc");
+    ASSERT_EQ(active_sfx_channels(), 0);
+    room_close();
+}
+
 SUITE(mixer)
 {
     RUN_TEST(one_shot_plays_to_its_end_and_stops);
     RUN_TEST(room_music_layers_wrap_to_the_start_of_the_file);
     RUN_TEST(menu_music_loops_only_when_asked);
     RUN_TEST(asset_stop_works_after_the_asset_was_freed);
+    RUN_TEST(stop_frame_spares_the_sound_that_took_the_channel);
+    RUN_TEST(asset_stop_spares_the_same_wav_played_by_another_asset);
 }
