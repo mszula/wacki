@@ -24,7 +24,7 @@
 
 extern WackiSaveFile g_save;
 extern void LoadSaveStateOrInitialize(void);
-extern void WriteSaveFile(void);
+extern int  WriteSaveFile(void);
 
 static char s_orig_cwd[1024];
 static char s_tmp_dir[1024];

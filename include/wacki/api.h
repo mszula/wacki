@@ -310,7 +310,9 @@ void ActorWalkToBlocking(int idx, int16_t tx, int16_t ty);
 
 void LoadSaveStateOrInitialize(void);
 int  LoadSaveSlot(uint16_t slot);
-void WriteSaveFile(void);
+/* 1 = stored on disk, 0 = the write failed. Same for QuickSaveToSlot. */
+int  WriteSaveFile(void);
+void ShowSaveFailedMessage(void);
 /* T53 — F5/F9 helpers. Slot 0 reserved for the quicksave cycle. */
 int  QuickSaveToSlot(uint16_t slot);
 int  QuickLoadFromSlot(uint16_t slot);

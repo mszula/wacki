@@ -68,6 +68,11 @@ void PlatformPresent(const uint8_t *shadow, const uint8_t *palette_rgb,
 { (void)shadow; (void)palette_rgb; (void)w; (void)h; }
 
 void PlatformPumpEvents(void) {}
+
+/* Counts the error dialogs the player would have seen. */
+int  g_stub_message_boxes = 0;
+void PlatformShowMessageBox(const char *title, const char *body)
+{ (void)title; (void)body; ++g_stub_message_boxes; }
 void PumpEvents(void) {}
 
 /* Headless: graphics.c FadeOutToBlack early-returns on this, so the fade

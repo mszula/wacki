@@ -126,6 +126,19 @@ Implementacja per-platform zachowuje atomicity — między `WriteSaveFile`
 a kolejnym `LoadSaveStateOrInitialize` zawsze widoczna jest dokładnie
 jedna z dwóch wersji pliku.
 
+Gdy zapis się nie uda, `WriteSaveFile` i `QuickSaveToSlot` zwracają 0,
+a F5 i menu Save pokazują graczowi okno błędu (`PlatformShowMessageBox`).
+Slot zostaje wypełniony w pamięci, więc F9 działa do końca sesji, a
+następny udany zapis utrwali go na dysku.
+
+### Uszkodzony save
+
+Plik, którego loader nie przyjął (za krótki albo zły magic), nie jest
+kasowany: `plat_save_write` przed pierwszą podmianą przenosi go do
+`Wacki.sav.bad`. Kopia jest zawsze jedna — następny uszkodzony plik ją
+zastępuje. Dotyczy to implementacji plikowej (`save_host.c`); karta
+pamięci PS2 takiej kopii nie robi.
+
 ## Boot init — `LoadSaveStateOrInitialize`
 
 ```mermaid
@@ -210,8 +223,7 @@ int QuickSaveToSlot(uint16_t idx) {
     memcpy(slot->entity_state,   g_entity_state,   ...);
     memcpy(slot->scene_snapshot, g_scene_snapshot, ...);
     /* Slot name owned by caller — don't clobber here. */
-    WriteSaveFile();
-    return 1;
+    return WriteSaveFile();   /* 0 = zapis na dysk się nie udał */
 }
 ```
 
@@ -226,8 +238,8 @@ Quickload to po prostu `LoadSaveSlot(idx)` z empty-slot guardem.
 | Sytuacja | Co robi engine |
 |---|---|
 | `Wacki.sav` brak na dysku | Defaults init, nie pisze nic do dyskue dopóki user nie zapisze |
-| `Wacki.sav` ma `magic != 'SAVE'` | Treated as corrupted → defaults init |
-| `Wacki.sav` jest krótszy niż 0x1E0C0 | Treated as corrupted → defaults init |
+| `Wacki.sav` ma `magic != 'SAVE'` | Treated as corrupted → defaults init, plik trafia do `Wacki.sav.bad` przy pierwszym zapisie |
+| `Wacki.sav` jest krótszy niż 0x1E0C0 | Treated as corrupted → defaults init, plik trafia do `Wacki.sav.bad` przy pierwszym zapisie |
 | `Wacki.sav.tmp` zostało po crash'u | `WriteSaveFile` overwrite'uje (`fopen(tmp, "wb")` truncuje) |
 | `LoadSaveSlot(idx)` na empty slot | Zwraca 0, nie modyfikuje state'u |
 | `LoadSaveSlot(idx)` z `idx >= 10` | Zwraca 0 |

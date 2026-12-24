@@ -246,7 +246,7 @@ static void handle_quicksave_quickload_requests(void)
         WackiSlot *qs = &g_save.slots[QUICK_SAVE_SLOT];
         memset(qs->name, 0, sizeof qs->name);
         snprintf(qs->name, sizeof qs->name, QUICK_SAVE_DISPLAY_NAME);
-        QuickSaveToSlot(QUICK_SAVE_SLOT);
+        if (!QuickSaveToSlot(QUICK_SAVE_SLOT)) ShowSaveFailedMessage();
     }
     if (g_quickload_request) {
         g_quickload_request = 0;

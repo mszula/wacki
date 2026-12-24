@@ -17,6 +17,7 @@
  *   - Atomic write: Wacki.sav.tmp doesn't leak on success
  *   - Failed write (disk full, target not replaceable): reported, the old
  *     save stays byte-identical, no Wacki.sav.tmp left behind
+ *   - A save the loader refused is kept as Wacki.sav.bad, not overwritten
  *   - Existing valid file is loaded (magic check)
  *
  * Reference: src/save.c.
@@ -39,7 +40,7 @@
 /* Externs from save.c — these are not in wacki.h. */
 extern WackiSaveFile g_save;
 extern void LoadSaveStateOrInitialize(void);
-extern void WriteSaveFile(void);
+extern int  WriteSaveFile(void);
 
 /* save.c also pulls extern uint32_t g_script_vars[0x200], extern uint16_t
  * g_active_actor / g_cur_etap / g_cur_komnata, extern uint32_t
@@ -63,12 +64,14 @@ static void set_test_cwd(void)
     chdir(s_tmp_dir);
     remove("Wacki.sav");
     remove("Wacki.sav.tmp");
+    remove("Wacki.sav.bad");
 }
 
 static void restore_test_cwd(void)
 {
     remove("Wacki.sav");
     remove("Wacki.sav.tmp");
+    remove("Wacki.sav.bad");
     if (s_orig_cwd[0]) chdir(s_orig_cwd);
     rmdir(s_tmp_dir);
 }
@@ -291,16 +294,96 @@ TEST(full_disk_fails_the_write_and_keeps_the_old_save)
 TEST(failed_replace_is_reported_and_leaves_no_tmp)
 {
     set_test_cwd();
-    /* A directory in the save's place can be neither opened nor replaced. */
+    /* A directory in the save's place can be neither loaded nor replaced,
+     * and the non-empty one next to it stops it from being set aside. */
     test_mkdir("Wacki.sav");
+    test_mkdir("Wacki.sav.bad");
+    test_mkdir("Wacki.sav.bad/x");
 
     fill_save_image(0x33);
     int ok = plat_save_write(&g_save, (int)sizeof g_save);
     int tmp_left = file_exists("Wacki.sav.tmp");
     rmdir("Wacki.sav");
+    rmdir("Wacki.sav.bad/x");
+    rmdir("Wacki.sav.bad");
 
     ASSERT_EQ(ok, 0);
     ASSERT_FALSE(tmp_left);
+    restore_test_cwd();
+}
+
+/* Write `size` bytes of `fill` behind a magic, i.e. a truncated save. */
+static void write_damaged_save(uint8_t fill, size_t size)
+{
+    static uint8_t raw[WACKI_SAVE_SIZE];
+    uint32_t magic = WACKI_SAVE_MAGIC;
+    memset(raw, fill, sizeof raw);
+    memcpy(raw, &magic, sizeof magic);
+
+    FILE *fp = fopen("Wacki.sav", "wb");
+    if (fp) { fwrite(raw, 1, size, fp); fclose(fp); }
+}
+
+/* Size of the kept copy (-1 = none); its last byte goes to `last`. */
+static long damaged_copy_size(int *last)
+{
+    FILE *fp = fopen("Wacki.sav.bad", "rb");
+    if (!fp) return -1;
+    fseek(fp, -1, SEEK_END);
+    *last = fgetc(fp);
+    long size = ftell(fp);
+    fclose(fp);
+    return size;
+}
+
+TEST(refused_save_is_kept_when_defaults_are_written)
+{
+    enum { TRUNCATED_SIZE = WACKI_SAVE_SIZE - 172, FILL = 0x44 };
+    int last = 0;
+
+    set_test_cwd();
+    write_damaged_save(FILL, TRUNCATED_SIZE);
+    LoadSaveStateOrInitialize();
+    ASSERT_STREQ(g_save.slots[0].name, WACKI_DEFAULT_SLOT_NAME);
+
+    ASSERT_EQ(WriteSaveFile(), 1);
+    ASSERT_EQ(damaged_copy_size(&last), TRUNCATED_SIZE);
+    ASSERT_EQ(last, FILL);
+
+    /* The save is good again, so later writes leave the copy alone. */
+    ASSERT_EQ(WriteSaveFile(), 1);
+    ASSERT_EQ(damaged_copy_size(&last), TRUNCATED_SIZE);
+    restore_test_cwd();
+}
+
+TEST(only_the_latest_refused_save_is_kept)
+{
+    int last = 0;
+
+    set_test_cwd();
+    write_damaged_save(0x55, 1000);
+    ASSERT_EQ(WriteSaveFile(), 1);
+    write_damaged_save(0x66, 2000);
+    ASSERT_EQ(WriteSaveFile(), 1);
+
+    ASSERT_EQ(damaged_copy_size(&last), 2000);
+    ASSERT_EQ(last, 0x66);
+    restore_test_cwd();
+}
+
+TEST(good_or_empty_save_is_not_set_aside)
+{
+    int last = 0;
+
+    set_test_cwd();
+    fill_save_image(0x11);
+    ASSERT_EQ(WriteSaveFile(), 1);
+    ASSERT_EQ(WriteSaveFile(), 1);
+    ASSERT_EQ(damaged_copy_size(&last), -1);
+
+    fclose(fopen("Wacki.sav", "wb"));
+    ASSERT_EQ(WriteSaveFile(), 1);
+    ASSERT_EQ(damaged_copy_size(&last), -1);
     restore_test_cwd();
 }
 
@@ -316,4 +399,7 @@ SUITE(save_io)
     RUN_TEST(full_disk_fails_the_write_and_keeps_the_old_save);
 #endif
     RUN_TEST(failed_replace_is_reported_and_leaves_no_tmp);
+    RUN_TEST(refused_save_is_kept_when_defaults_are_written);
+    RUN_TEST(only_the_latest_refused_save_is_kept);
+    RUN_TEST(good_or_empty_save_is_not_set_aside);
 }

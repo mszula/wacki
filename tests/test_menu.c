@@ -112,6 +112,8 @@ extern SceneDef g_load_menu_scene;
 #define CURRENT_STAGE    4
 #define FRAME_ESC        6
 
+extern int      g_stub_message_boxes;   /* test_engine_stubs.c */
+
 static SceneDef *s_open_picker;
 static int       s_commit_rc;
 
@@ -257,6 +259,33 @@ TEST(save_picker_saves_the_chosen_slot_under_the_typed_name)
     teardown_picker();
 }
 
+static void pick_and_commit_then_esc(int frame)
+{
+    if (frame == FRAME_PRESS) {
+        s_open_picker->on_click(BTN_SLOT(OTHER_SLOT));
+        s_commit_rc = s_open_picker->on_click(BTN_COMMIT);
+    }
+    if (frame == FRAME_ESC) g_key_state = KEY_ESC;
+}
+
+TEST(failed_save_keeps_the_picker_open_and_tells_the_player)
+{
+    setup_picker();
+    uint32_t quicksaves = g_stats.total_quicksaves;
+    g_stub_message_boxes = 0;
+
+    /* The temporary file cannot be created over a directory. */
+    test_mkdir(WACKI_SAVE_FILE ".tmp");
+    int rc = run_picker(&g_save_menu_scene, pick_and_commit_then_esc);
+    rmdir(WACKI_SAVE_FILE ".tmp");
+
+    ASSERT_EQ(s_commit_rc, 0);                  /* still open ... */
+    ASSERT_EQ(rc, RC_ESC);                      /* ... until ESC */
+    ASSERT_EQ(g_stub_message_boxes, 1);
+    ASSERT_EQ(g_stats.total_quicksaves, quicksaves);
+    teardown_picker();
+}
+
 SUITE(menu)
 {
     RUN_TEST(hotkeys_pressed_in_a_menu_die_with_it);
@@ -266,4 +295,5 @@ SUITE(menu)
     RUN_TEST(slot_picked_in_load_menu_is_not_armed_in_save_menu);
     RUN_TEST(esc_while_typing_a_name_switches_text_input_off);
     RUN_TEST(save_picker_saves_the_chosen_slot_under_the_typed_name);
+    RUN_TEST(failed_save_keeps_the_picker_open_and_tells_the_player);
 }

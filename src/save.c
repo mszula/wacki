@@ -39,9 +39,13 @@ void LoadSaveStateOrInitialize(void)
 
     /* The save image is read through the storage HAL — a file on desktop/
      * handheld, the memory card (libmc) on PS2. */
-    if (plat_save_read(&g_save, (int)sizeof g_save) == (int)sizeof g_save &&
-        g_save.magic == WACKI_SAVE_MAGIC)
+    int got = plat_save_read(&g_save, (int)sizeof g_save);
+    if (got == (int)sizeof g_save && g_save.magic == WACKI_SAVE_MAGIC)
         loaded = 1;
+    else if (got > 0)
+        LOG_WARN("save", "save is damaged (%d of %d bytes, magic %08x) — "
+                         "starting with empty slots",
+                 got, (int)sizeof g_save, (unsigned)g_save.magic);
 
     if (!loaded) {
         memset(&g_save, 0, sizeof g_save);
@@ -111,15 +115,28 @@ int LoadSaveSlot(uint16_t idx)
 
 /* ---- WriteSaveFile ----------------------------------------------- *
  *
- * Originally embedded in RunGameStageLoop; extracted here. */
-void WriteSaveFile(void)
+ * Originally embedded in RunGameStageLoop; extracted here. Returns 1 when
+ * the save reached the disk, 0 when it exists in memory only. */
+int WriteSaveFile(void)
 {
     /* Written through the storage HAL — an atomic tmp+rename file commit on
      * desktop/handheld, the memory card (libmc) on PS2. Either way the engine
      * never observes a half-written save. */
     g_save.magic = WACKI_SAVE_MAGIC;
-    if (!plat_save_write(&g_save, (int)sizeof g_save))
-        LOG_INFO("save", "save write failed — not persisted");
+    if (!plat_save_write(&g_save, (int)sizeof g_save)) {
+        LOG_ERROR("save", "save not written — it will be lost when the game exits");
+        return 0;
+    }
+    return 1;
+}
+
+/* Tell the player that a save they asked for did not reach the disk. */
+void ShowSaveFailedMessage(void)
+{
+    PlatformShowMessageBox("Wacki",
+        "Nie uda\xC5\x82o si\xC4\x99 zapisa\xC4\x87 gry na dysku.\n"
+        "Sprawd\xC5\xBA wolne miejsce i uprawnienia do zapisu, "
+        "a potem spr\xC3\xB3" "buj ponownie.");
 }
 
 /* ---- T53 quicksave / quickload (port extension) ------------------ *
@@ -129,7 +146,11 @@ void WriteSaveFile(void)
  * The slot's display name is set by the caller (the Save menu uses
  * the user's inline-edit input or a default; the F5 path stamps
  * "Quick%u"). Slot 0 is conventionally reserved for the F5/F9
- * cycle. */
+ * cycle.
+ *
+ * Returns 0 when nothing was stored on disk. After a failed write the slot
+ * is still filled in memory, so it can be loaded until the game exits and
+ * the next successful write stores it too. */
 int QuickSaveToSlot(uint16_t idx)
 {
     if (idx >= WACKI_SAVE_SLOTS) return 0;
@@ -147,7 +168,7 @@ int QuickSaveToSlot(uint16_t idx)
     memcpy(s->scene_snapshot, g_scene_snapshot, sizeof s->scene_snapshot);
     /* Slot name is owned by the caller — don't clobber it here. */
 
-    WriteSaveFile();
+    if (!WriteSaveFile()) return 0;
     g_stats.total_quicksaves++;             /* T56 */
     LOG_INFO("save", "quicksave → slot %u (etap=%u komnata=%u)", idx, g_cur_etap, g_cur_komnata);
     return 1;

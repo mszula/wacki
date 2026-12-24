@@ -13,8 +13,12 @@
 #include "wacki/platform/storage.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+/* Where a save the loader refused is kept (see keep_damaged_save). */
+#define DAMAGED_SAVE_FILE  WACKI_SAVE_FILE ".bad"
 
 /* Windows rename() refuses to overwrite an existing destination, breaking
  * the tmp+rename pattern; MoveFileExA with MOVEFILE_REPLACE_EXISTING is the
@@ -84,6 +88,39 @@ static int write_file(const char *path, const void *buf, int size)
     return ok;
 }
 
+/* Would the loader refuse the save that is on disk now? Same rule as
+ * LoadSaveStateOrInitialize: a complete image that starts with the magic.
+ * A missing or empty file has nothing worth keeping, so it does not count. */
+static int existing_save_is_damaged(int size)
+{
+    FILE *fp = fopen(WACKI_SAVE_FILE, "rb");
+    if (!fp) return 0;
+
+    uint32_t magic = 0;
+    size_t   got   = fread(&magic, 1, sizeof magic, fp);
+    fseek(fp, 0, SEEK_END);
+    long     len   = ftell(fp);
+    fclose(fp);
+
+    if (len == 0) return 0;
+    return got != sizeof magic || magic != WACKI_SAVE_MAGIC || len < size;
+}
+
+/* A refused save leaves the player with ten empty slots, and the first
+ * write after that — toggling an option is enough — would destroy the
+ * original for good. Set it aside so it can still be repaired by hand.
+ * There is only ever one such copy. */
+static void keep_damaged_save(int size)
+{
+    if (!existing_save_is_damaged(size)) return;
+    if (atomic_replace(WACKI_SAVE_FILE, DAMAGED_SAVE_FILE) == 0)
+        LOG_WARN("save", "%s was damaged — kept as %s",
+                 WACKI_SAVE_FILE, DAMAGED_SAVE_FILE);
+    else
+        LOG_ERROR("save", "%s is damaged and could not be kept as %s",
+                  WACKI_SAVE_FILE, DAMAGED_SAVE_FILE);
+}
+
 int plat_save_write(const void *buf, int size)
 {
     const char *tmp_path = WACKI_SAVE_FILE ".tmp";
@@ -94,6 +131,7 @@ int plat_save_write(const void *buf, int size)
         remove(tmp_path);
         return 0;
     }
+    keep_damaged_save(size);
     if (atomic_replace(tmp_path, WACKI_SAVE_FILE) != 0) {
         LOG_ERROR("save", "replacing %s failed — keeping the previous save",
                   WACKI_SAVE_FILE);
