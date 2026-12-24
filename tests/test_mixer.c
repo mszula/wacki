@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Mateusz Szuła
+ *
+ * tests/test_mixer.c — frame-triggered SFX and music on the real mixer.
+ *
+ * The real audio.c / audio/sfx.c run here on top of tests/fake_audio.c. A
+ * test writes a WAV whose sample frame i holds `base + i`, fires a [sampl]
+ * trigger, and then pulls PCM the way the audio thread does. The pulled
+ * values say which sound is playing and from which position.
+ */
+
+#include "test.h"
+#include "wacki.h"
+#include "fake_audio.h"
+#include "../src/audio/mixer_internal.h"
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end);
+extern void ResetDynamicSfxTable(void);
+extern void ResetFrameSfxState(void);
+extern void TriggerFrameSfx(const char *asset_name, int frame);
+extern void StopAllSfxForAsset(const char *asset_name);
+
+/* ---- helpers --------------------------------------------------------- */
+
+static void room_open(const char *script)
+{
+    fake_audio_enable(1);
+    fake_wav_dir_enter();
+    mixer_ensure_open();
+    ResetFrameSfxState();
+    ResetDynamicSfxTable();
+    ParseSamplTagsForKomnata((const uint8_t *)script,
+                             (const uint8_t *)script + strlen(script));
+}
+
+static void room_close(void)
+{
+    StopMenuMusic();
+    StopRoomMusic();
+    ResetFrameSfxState();
+    for (int i = 0; i < MIX_CHANNEL_COUNT; ++i) mixer_stop_channel(i);
+    fake_wav_dir_leave();
+    fake_audio_enable(0);
+}
+
+static void wav(const char *name, int frames, int base)
+{
+    struct FakeWav w = { .name = name, .rate = MIX_OUT_FREQ,
+                         .frames = frames, .base = (int16_t)base };
+    fake_wav_write(&w);
+}
+
+/* Next output sample (left channel). */
+static int next_sample(void)
+{
+    int16_t lr[2];
+    fake_audio_pull(lr, 1);
+    return lr[0];
+}
+
+static int active_sfx_channels(void)
+{
+    int n = 0;
+    for (int i = MIX_CHAN_SFX_START; i < MIX_CHANNEL_COUNT; ++i)
+        n += s_mix[i].active ? 1 : 0;
+    return n;
+}
+
+/* ---- one-shots and music --------------------------------------------- */
+
+TEST(one_shot_plays_to_its_end_and_stops)
+{
+    room_open("[animacja] prop.wyc\n[sampl] one.wav (3,)\n");
+    wav("one.wav", 100, 1000);
+
+    TriggerFrameSfx("prop.wyc", 2);
+    ASSERT_EQ(active_sfx_channels(), 0);
+    TriggerFrameSfx("prop.wyc", 3);
+    ASSERT_EQ(next_sample(), 1000);
+    fake_audio_pull(NULL, 98);
+    ASSERT_EQ(next_sample(), 1099);
+    ASSERT_EQ(next_sample(), 0);
+    ASSERT_EQ(active_sfx_channels(), 0);
+    room_close();
+}
+
+TEST(room_music_layers_wrap_to_the_start_of_the_file)
+{
+    char tracks[2][KOMNATA_BG_MUSIC_NAME_MAX] = { "a.wav", "b.wav" };
+    room_open("");
+    wav("a.wav", 100, 1000);
+    wav("b.wav", 70,  5000);
+
+    PlayRoomMusic(tracks, 2);
+    ASSERT_EQ(next_sample(), 6000);
+    fake_audio_pull(NULL, 69);
+    ASSERT_EQ(next_sample(), 1070 + 5000);    /* b wrapped, a still running */
+    fake_audio_pull(NULL, 29);
+    ASSERT_EQ(next_sample(), 1000 + 5030);    /* a wrapped too */
+    StopRoomMusic();
+    ASSERT_EQ(next_sample(), 0);
+    room_close();
+}
+
+TEST(menu_music_loops_only_when_asked)
+{
+    room_open("");
+    wav("menu.wav", 100, 1000);
+
+    PlayMenuMusic("menu.wav", 1);
+    fake_audio_pull(NULL, 100);
+    ASSERT_EQ(next_sample(), 1000);
+    PlayMenuMusic("menu.wav", 0);
+    ASSERT_EQ(next_sample(), 1000);
+    fake_audio_pull(NULL, 99);
+    ASSERT_EQ(next_sample(), 0);
+    room_close();
+}
+
+SUITE(mixer)
+{
+    RUN_TEST(one_shot_plays_to_its_end_and_stops);
+    RUN_TEST(room_music_layers_wrap_to_the_start_of_the_file);
+    RUN_TEST(menu_music_loops_only_when_asked);
+}

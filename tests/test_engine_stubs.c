@@ -12,11 +12,10 @@
  *               SDL_Create*Surface / SDL_SaveBMP / etc.)
  *
  * NOT linked (deeply coupled — actor.c pulls graphics tick state,
- * game.c is the main loop, audio.c is SDL_AudioDevice, flic.c is
- * AVI decoder, platform_sdl.c is the window/event layer, main.c is
- * the entry point):
+ * game.c is the main loop, flic.c is AVI decoder, platform_sdl.c is
+ * the window/event layer, main.c is the entry point):
  *
- *   actor.c game.c audio.c flic.c platform_sdl.c main.c
+ *   actor.c game.c flic.c platform_sdl.c main.c
  *
  * This file provides:
  *   1. SDL function stubs (debug screenshot path in stubs.c) — no-ops.
@@ -80,48 +79,14 @@ int g_headless = 1;
 int g_stub_should_quit = 0;
 int  PlatformShouldQuit(void) { return g_stub_should_quit; }
 
-/* ---- audio.c stubs -------------------------------------------------- *
+/* ---- audio ---------------------------------------------------------- *
  *
- * src/audio/sfx.c IS linked into the test binary (so tests can hit
- * ParseSamplTagsForKomnata, ResetDynamicSfxTable, TriggerFrameSfx,
- * StopAllSfxForAsset etc.). Its dependencies on audio.c — the mixer
- * device, channel array, lock/unlock — are stubbed here as no-ops.
- *
- * Audio device + channels: zero-init so sfx.c's replay-guard reads
- * find inactive channels.
- *
- * mixer_ensure_open returns 0 → PlaySfxPannedAndGetChannel bails before
- * touching the device, which is exactly what we want under tests. */
+ * The mixer (audio.c, audio/sfx.c, audio/music_stream.c) is the real one;
+ * tests/fake_audio.c plays the sound card behind it. The device is closed
+ * unless a test opens it, so the other suites stay silent. */
 
-#include "../src/audio/mixer_internal.h"
-
-struct MixChannel  s_mix[MIX_CHANNEL_COUNT];
-
-/* Defined in audio.c, used by sfx.c gates. With mixer_ensure_open
- * returning 0 these never gate anything meaningful — sfx_handle_end_
- * frames and the parser don't read them at all — but the symbols
- * need to resolve at link time. */
-int g_audio_sfx_enabled   = 1;
-int g_audio_sound_enabled = 1;
-
-int  mixer_ensure_open(void)                          { return 0; }
-int  mixer_load_wav(const char *n, Uint8 **buf, Uint32 *len)
-{ (void)n; if (buf) *buf = NULL; if (len) *len = 0; return 0; }
-void mixer_assign(int idx, Uint8 *buf, Uint32 len, int loop,
-                  const char *name)
-{ (void)idx; (void)buf; (void)len; (void)loop; (void)name; }
-void mixer_stop_channel(int idx)                      { (void)idx; }
-
-/* Audio-output HAL — sfx.c's MIX_DEV_LOCK routes here now (was the SDL
- * device lock). No real device under tests, so they're inert. */
-int  plat_audio_is_open(void)                         { return 0; }
-void plat_audio_lock(void)                            { }
-void plat_audio_unlock(void)                          { }
-
-void StopMenuMusic(void)                              {}
-uint32_t PlayDialogLine(const char *wav)              { (void)wav; return 0; }
-void StopDialogLine(void)                             {}
-int  IsDialogLinePlaying(void)                       { return 0; }
+/* From main.c — mixer_load_wav searches it for WAV files. */
+char g_data_root[260] = "";
 
 /* From menu/options.c — render.c reads the Grafika tint toggle. Tests
  * exercise the tint math directly, so report the effect as enabled. */
