@@ -224,7 +224,7 @@ TEST_SRCS = \
 	tests/test_click_queue.c       tests/test_update_registration.c \
 	tests/test_ent_ptr_intern.c    tests/test_sampl_parser.c   \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
-	tests/test_save_pair.c                                     \
+	tests/test_save_pair.c         tests/test_touch_layout.c   \
 	tests/test_engine_stubs.c
 
 TEST_ENGINE_SRCS = \
@@ -249,7 +249,7 @@ TEST_ENGINE_SRCS = \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c src/anim/alpha_blit.c \
 	src/flic/decoder.c                                            \
-	src/platform/ps2/save_pair.c
+	src/platform/ps2/save_pair.c src/platform/android/touch_layout.c
 
 # Tests reuse the engine's warnings but use a stub SDL.h (tests/sdl_stub) instead
 # of the system SDL2 headers; -I tests/sdl_stub MUST come first so the stub wins
