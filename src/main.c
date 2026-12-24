@@ -457,9 +457,12 @@ int WackiMain(int argc, char **argv)
             "  • zmiennej WACKI_PATH\n\n"
             "Skopiuj pliki z oryginalnej płyty do dowolnego z tych "
             "miejsc i uruchom grę ponownie.";
-        LOG_INFO("log", "%s", msg);
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
-                                 "Wacki — brak danych", msg, NULL);
+        LOG_ERROR("data-root", "%s", msg);
+        /* No dialog in headless mode: nobody is there to close it, and the
+         * run would hang on it instead of failing. */
+        if (!g_headless)
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                                     "Wacki — brak danych", msg, NULL);
         return 1;
     }
     LOG_INFO("wacki", "data source: %s", g_data_root);
