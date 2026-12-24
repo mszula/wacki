@@ -156,9 +156,12 @@ static int load_menu_scene_assets(SceneDef *scene,
 }
 
 /* Decide whether a .pic is a sub-fullscreen overlay (Pytanie-sized)
- * vs a full-screen scene background. */
-static int rawb_is_overlay(const void *bg_raw)
+ * vs a full-screen scene background. A .pic cut off in the header is
+ * neither; paint_rawb_pic refuses it. */
+static int rawb_is_overlay(const void *bg_raw, uint32_t bg_size)
 {
+    if (bg_size < RAWB_HEADER_OFF_HEIGHT + 2) return 0;
+
     const uint8_t *bp = (const uint8_t *)bg_raw;
     int bg_w = bp[RAWB_HEADER_OFF_WIDTH]
              | (bp[RAWB_HEADER_OFF_WIDTH + 1] << 8);
@@ -173,7 +176,7 @@ static int rawb_is_overlay(const void *bg_raw)
  * remnants don't accumulate in the margins. */
 static void paint_menu_background(const void *bg_raw, uint32_t bg_size)
 {
-    int overlay = rawb_is_overlay(bg_raw);
+    int overlay = rawb_is_overlay(bg_raw, bg_size);
     if (overlay) {
         if (s_menu_bg_snapshot_valid && g_back_shadow) {
             memcpy(g_back_shadow, s_menu_bg_snapshot,

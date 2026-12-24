@@ -99,7 +99,7 @@ ENGINE_SRCS = \
 	src/game.c    src/graphics.c  src/audio.c     \
 	src/archive.c  src/depack.c  src/assets.c    src/vm/main.c   \
 	src/actor/intern.c    src/actor/registration.c \
-	src/actor/list.c src/actor/vm.c \
+	src/actor/list.c src/actor/release.c src/actor/vm.c \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c                            \
 	src/save.c    src/font.c      src/flic.c   src/flic/decoder.c \
@@ -244,12 +244,13 @@ TEST_SRCS = \
 	tests/test_viewer_vflic.c      tests/test_actor_walk.c \
 	tests/test_dialog_stack.c      tests/test_scene_input.c \
 	tests/test_walkbehind_masks.c  tests/test_sprite_light.c \
+	tests/test_room_release.c \
 	tests/test_engine_stubs.c      tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
 	tests/embedded_wacki_pe_stub.c                 \
 	src/depack.c    src/archive.c  src/graphics.c \
-	src/pe_loader.c src/heap.c     src/platform/sdl/file_host.c \
+	src/pe_loader.c tests/counting_heap.c src/platform/sdl/file_host.c \
 	src/assets.c    src/font.c     src/save.c     \
 	src/platform/sdl/save_host.c                   \
 	src/binary_data.c src/timer.c  src/vm/main.c  src/log.c \
@@ -266,7 +267,7 @@ TEST_ENGINE_SRCS = \
 	src/text/balloon.c src/text/dialog.c                          \
 	src/anim/resolver.c                                           \
 	src/stubs.c     src/actor/intern.c    src/actor/registration.c \
-	src/actor/list.c src/actor/vm.c \
+	src/actor/list.c src/actor/release.c src/actor/vm.c \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c src/anim/alpha_blit.c \
 	src/menu/menu_loop.c           src/menu/slot_picker.c \

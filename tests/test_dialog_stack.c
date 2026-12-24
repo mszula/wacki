@@ -16,6 +16,7 @@
 #include "../src/audio/mixer_internal.h"
 #include "test_engine_stubs.h"
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,8 @@ extern void    test_set_click_list(Entity **list, int n);
 extern void   *g_dialogues_obj;
 extern uint8_t g_dialog_active;
 
+extern Entity *g_render_list_head;
+extern Entity *FindEntityByVerbId(uint16_t verb);
 extern void   (*g_stub_frame_hook)(void);
 
 #define LINE_FRAMES    16                  /* length of the line's WAV */
@@ -51,6 +54,7 @@ extern void   (*g_stub_frame_hook)(void);
 #define ASSET_VA    0x00401000u            /* "TALK.WYC" */
 #define OPTS_VA     0x00401020u            /* ""         */
 #define SECTION_VA  0x00401030u            /* "hello"    */
+#define VERBS_VA    0x00401040u            /* click verbs: 1, SPEAKER_VERB */
 
 static uint8_t s_pe[SEC_RPTR + SEC_SIZE];
 
@@ -75,6 +79,8 @@ static void build_pe(void)
     put(0x10C, SEC_RPTR, 4);
     strcpy((char *)s_pe + SEC_RPTR + (ASSET_VA   - IMAGE_BASE - SEC_VA_REL), "TALK.WYC");
     strcpy((char *)s_pe + SEC_RPTR + (SECTION_VA - IMAGE_BASE - SEC_VA_REL), "hello");
+    put(SEC_RPTR + (VERBS_VA - IMAGE_BASE - SEC_VA_REL), 1, 2);
+    put(SEC_RPTR + (VERBS_VA - IMAGE_BASE - SEC_VA_REL) + 2, SPEAKER_VERB, 2);
 }
 
 /* ---- archive with one tiny sprite sheet -------------------------------- */
@@ -214,6 +220,7 @@ static int setup(void)
 {
     static const char kGadki[] = "[rozmowa] hello\r\n[sampl] a.wav\r\n[nic]\r\n";
 
+    g_actor[0] = g_actor[1] = NULL;
     vm_stubs_reset();
     build_pe();
     PeLoaderFree();
@@ -305,6 +312,109 @@ TEST(room_load_during_line_keeps_speaker)
     teardown();
 }
 
+/* ---- a room load frees what the dialogue holds ------------------------- */
+
+#define PROP_ID        5
+#define EBEK_ID        1
+#define KIND_ASSET     1
+
+extern AnimAsset *g_ebek_atlas;
+extern Entity    *SpawnActorEntity(uint16_t id, AnimAsset *atlas, uint16_t frame,
+                                   int16_t x, int16_t y);
+extern void      *FindUpdateRegistration(uint16_t kind, uint16_t id);
+extern void       ScriptCallLoadAsset(const char *name, uint16_t id);
+extern void       ScriptCallSpawnEntity(uint16_t id, uint16_t flags,
+                                        uint32_t click, uint32_t script);
+extern void       ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset);
+extern void       ScriptCallAttachProp(uint16_t actor, uint16_t prop, int keep);
+
+static Entity *s_next_tenant;
+
+/* Leave the room and let the next one spawn an entity, very likely where
+ * the speaker was. */
+static void leave_room_once(void)
+{
+    if (s_next_tenant) return;
+    ReleaseRoom();
+    s_next_tenant = AllocEntity(0, 0, 1, 0);
+    memset(s_next_tenant, 0x5A, sizeof *s_next_tenant);
+}
+
+TEST(speaker_that_left_with_the_room_is_not_touched)
+{
+    ASSERT_TRUE(setup());
+    test_set_click_list(NULL, 0);          /* no static speaker here */
+    ScriptCallLoadAsset("TALK.WYC", PROP_ID);
+    ScriptCallSpawnEntity(PROP_ID, 0, VERBS_VA, 0);
+    ASSERT_NOT_NULL(FindEntityByVerbId(SPEAKER_VERB));
+
+    s_next_tenant = NULL;
+    s_during_line = leave_room_once;
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    ASSERT_NOT_NULL(s_next_tenant);
+    for (size_t i = 0; i < offsetof(Entity, pixels); ++i)
+        ASSERT_EQ(((uint8_t *)s_next_tenant)[i], 0x5A);
+    ASSERT_EQ(g_dialog_active, 0);
+
+    s_next_tenant->pixels = NULL;
+    FreeEntity(s_next_tenant);
+    teardown();
+}
+
+/* Ebek talks while he wears a sheet of the room: it is gone when the line
+ * ends in the next room. */
+TEST(hero_ends_the_line_in_his_own_sheet)
+{
+    static AnimAsset walk_sheet = { .name = "ebek.wyc" };
+    ASSERT_TRUE(setup());
+    test_set_click_list(NULL, 0);          /* no static speaker here */
+    g_ebek_atlas = &walk_sheet;
+    g_actor[0]   = SpawnActorEntity(EBEK_ID, g_ebek_atlas, 0, 0, 0);
+    ScriptCallLoadAsset("TALK.WYC", PROP_ID);
+    ScriptCallAttachProp(EBEK_ID, PROP_ID, 0);
+    size_t n = emit_push(s_talk, EBEK_ID);
+    n += emit_play(s_talk + n);
+    emit_end(s_talk + n);
+
+    s_next_tenant = NULL;
+    s_during_line = leave_room_once;
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    ASSERT_TRUE(ent_ptr_resolve(EOFF(g_actor[0], ENT_OFF_ATLAS_SLOT, uint32_t))
+                == &walk_sheet);
+
+    s_next_tenant->pixels = NULL;
+    FreeEntity(s_next_tenant);
+    g_actor[0] = NULL;
+    ReleaseRoom();
+    g_ebek_atlas = NULL;
+    teardown();
+}
+
+/* A script drops the sheet the speaker wears, in the same room: the speaker
+ * gets it back after the line, so it has to be there still. */
+static void destroy_prop(void) { ScriptCallDestroyEnt(PROP_ID, 1); }
+
+TEST(sheet_dropped_during_line_is_kept_for_the_speaker)
+{
+    ASSERT_TRUE(setup());
+    FreeAsset(LoadAssetFromDtaBase("TALK.WYC"));   /* the archive caches it */
+    int before = g_live_blocks;
+    ScriptCallLoadAsset("TALK.WYC", PROP_ID);
+    AnimAsset *sheet = (AnimAsset *)FindUpdateRegistration(KIND_ASSET, PROP_ID);
+    EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(sheet);
+    LinkEntityToList(&g_render_list_head, &s_speaker, 0);
+
+    s_during_line = destroy_prop;
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    ASSERT_TRUE(speaker_sheet() == sheet);
+    ASSERT_EQ(sheet->frame_count, 1);
+
+    UnlinkEntity(&s_speaker);
+    SweepRetiredAssets();
+    ASSERT_EQ(g_live_blocks, before);
+    teardown();
+}
+
 TEST(script_end_releases_speakers)
 {
     ASSERT_TRUE(setup());
@@ -333,6 +443,9 @@ SUITE(dialog_stack)
     RUN_TEST(dialogue_restores_speaker);
     RUN_TEST(nested_run_leaves_outer_dialogue_alone);
     RUN_TEST(room_load_during_line_keeps_speaker);
+    RUN_TEST(speaker_that_left_with_the_room_is_not_touched);
+    RUN_TEST(hero_ends_the_line_in_his_own_sheet);
+    RUN_TEST(sheet_dropped_during_line_is_kept_for_the_speaker);
     RUN_TEST(script_end_releases_speakers);
     RUN_TEST(play_without_speaker_is_silent);
 }

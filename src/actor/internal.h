@@ -36,9 +36,22 @@ struct UpdateRegEntry {
     uint16_t  id;
 };
 
+/* UpdateRegEntry.kind. An asset is not an entity: its `e` is an AnimAsset. */
+#define REG_KIND_ASSET    1
+#define REG_KIND_SPRITE   2
+#define REG_KIND_MASK     3
+#define REG_KIND_CLICK    4
+#define REG_KIND_RETIRED  5     /* asset taken off its id, see RetireAsset */
+
 #define ACTOR_UPDATE_TABLE_SIZE 500
 
 extern struct UpdateRegEntry g_update_table[ACTOR_UPDATE_TABLE_SIZE];
 extern int                   g_update_table_count;
+
+/* EntityListClearAll that hands over everything it takes off the lists and
+ * out of the table. `drop` gets each pointer once, however many times it was
+ * registered or linked, and may free it. NULL = just forget them. */
+typedef void (*EntityDropFn)(Entity *e, uint16_t kind);
+void EntityListClearWith(EntityDropFn drop);
 
 #endif /* WACKI_ACTOR_INTERNAL_H */

@@ -141,6 +141,14 @@ void test_inject_entity_for_verb(struct Entity *e, uint16_t verb_id);
  * SUBANIM tests. */
 void test_inject_entity_for_update(struct Entity *e, uint16_t kind, uint16_t id);
 
+/* A heap copy of `model` (its pictures stay shared), for tests that register
+ * an asset in the engine: the engine frees what is registered. */
+struct AnimAsset;
+struct AnimAsset *test_asset_copy(const struct AnimAsset *model);
+
+/* Heap blocks the engine has in use (tests/counting_heap.c). */
+extern int g_live_blocks;
+
 extern struct vm_stub_counters g_stub;
 extern struct vm_stub_last_args g_stub_last;
 

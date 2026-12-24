@@ -22,6 +22,7 @@
  * Scene transitions: EntityListClearAll preserves the two actor
  * entities (g_actor[0]/[1]) and their click payloads across scene
  * boundaries — actors are spawned once at game start, not per-scene.
+ * It only forgets the rest; ReleaseRoom (release.c) also frees it.
  * Walker state on the actors is explicitly reset so mid-walk state from
  * the previous scene doesn't conflict with the new scene's entry chain.
  */
@@ -136,17 +137,58 @@ int EntityListCount(int click_list)
  * entity_offsets.h) is an intern handle for the sprite/mask that the
  * payload "belongs to" — looked up via ent_ptr_resolve to compare
  * against g_actor[0]/[1]. */
-#define ACTOR_KIND_SPRITE 2     /* update_table.kind for actor entity */
-#define ACTOR_KIND_CLICK  4     /* update_table.kind for actor click payload */
 #define ACTOR_ID_EBEK     1
 #define ACTOR_ID_FJEJ     2
 
 #define MAX_PROTECTED_CLICK_PAYLOADS 8
 
+extern Entity *g_actor[2];
+extern Entity *g_speech_balloon;
+
+static int is_in(Entity *const *arr, int n, const Entity *e)
+{
+    for (int i = 0; i < n; ++i) {
+        if (arr[i] == e) return 1;
+    }
+    return 0;
+}
+
+static int is_actor(const Entity *e)
+{
+    return e && (e == g_actor[0] || e == g_actor[1]);
+}
+
+/* What a clear takes away: at most the whole update table, both lists and
+ * the speech balloon. */
+#define DROPPED_CAP  (ACTOR_UPDATE_TABLE_SIZE + 2 * ENT_LIST_CAP + 1)
+
+static struct {
+    Entity   *e;
+    uint16_t  kind;
+} s_dropped[DROPPED_CAP];
+static int s_dropped_count = 0;
+
+/* Note `e` as dropped, once. A sprite is in the table and in a list, and a
+ * script may register one asset under two ids. */
+static void note_dropped(Entity *e, uint16_t kind)
+{
+    if (!e) return;
+    for (int i = 0; i < s_dropped_count; ++i) {
+        if (s_dropped[i].e == e) return;
+    }
+    s_dropped[s_dropped_count].e    = e;
+    s_dropped[s_dropped_count].kind = kind;
+    ++s_dropped_count;
+}
+
 void EntityListClearAll(void)
 {
-    extern Entity *g_actor[2];
-    extern Entity *g_speech_balloon;
+    EntityListClearWith(NULL);
+}
+
+void EntityListClearWith(EntityDropFn drop)
+{
+    s_dropped_count = 0;
 
     /* Snapshot which click payloads we want to keep — kind=4 entries
  * whose owner pointer resolves to one of the two actor entities. */
@@ -156,7 +198,7 @@ void EntityListClearAll(void)
          r < g_update_table_count && keep_n < MAX_PROTECTED_CLICK_PAYLOADS;
          ++r)
     {
-        if (g_update_table[r].kind != ACTOR_KIND_CLICK) continue;
+        if (g_update_table[r].kind != REG_KIND_CLICK) continue;
         if (g_update_table[r].id   != ACTOR_ID_EBEK &&
             g_update_table[r].id   != ACTOR_ID_FJEJ) continue;
 
@@ -165,18 +207,34 @@ void EntityListClearAll(void)
 
         uint32_t owner_slot = EOFF(e, CLICK_OFF_OWNER_SLOT, uint32_t);
         void    *owner      = owner_slot ? ent_ptr_resolve(owner_slot) : NULL;
-        if (owner != g_actor[0] && owner != g_actor[1]) continue;
+        /* An actor that is gone (stage 5) keeps nothing. */
+        if (!is_actor((const Entity *)owner)) continue;
 
         keep_click[keep_n++] = e;
     }
 
-    /* Render list: keep only actor entries. */
+    /* Update table: keep actor entries (kind=2) and their click
+ * payloads (kind=4). Same owner-check reasoning as keep_click[]:
+ * id=1/2 also gets used by per-scene masks, so we have to
+ * disambiguate by entity identity, not just the id field.
+ * This goes before the lists: only the table knows what is an asset. */
     int w = 0;
+    for (int r = 0; r < g_update_table_count; ++r) {
+        Entity *e    = g_update_table[r].e;
+        int     keep = (g_update_table[r].kind == REG_KIND_SPRITE && is_actor(e)) ||
+                       (g_update_table[r].kind == REG_KIND_CLICK &&
+                        is_in(keep_click, keep_n, e));
+        if (keep) g_update_table[w++] = g_update_table[r];
+        else      note_dropped(e, g_update_table[r].kind);
+    }
+    g_update_table_count = w;
+
+    /* Render list: keep only actor entries. */
+    w = 0;
     for (int r = 0; r < g_render_list_tbl.count; ++r) {
         Entity *e = g_render_list_tbl.entities[r];
-        if (e == g_actor[0] || e == g_actor[1]) {
-            g_render_list_tbl.entities[w++] = e;
-        }
+        if (is_actor(e)) g_render_list_tbl.entities[w++] = e;
+        else             note_dropped(e, REG_KIND_SPRITE);
     }
     g_render_list_tbl.count = w;
     g_render_list_head      = w ? g_render_list_tbl.entities[0] : NULL;
@@ -185,44 +243,16 @@ void EntityListClearAll(void)
     w = 0;
     for (int r = 0; r < g_click_list_tbl.count; ++r) {
         Entity *e = g_click_list_tbl.entities[r];
-        for (int i = 0; i < keep_n; ++i) {
-            if (e == keep_click[i]) {
-                g_click_list_tbl.entities[w++] = e;
-                break;
-            }
-        }
+        if (is_in(keep_click, keep_n, e)) g_click_list_tbl.entities[w++] = e;
+        else                              note_dropped(e, REG_KIND_CLICK);
     }
     g_click_list_tbl.count = w;
     g_click_list_head      = w ? g_click_list_tbl.entities[0] : NULL;
 
-    /* Update table: keep actor entries (kind=2) and their click
- * payloads (kind=4). Same owner-check reasoning as keep_click[]:
- * id=1/2 also gets used by per-scene masks, so we have to
- * disambiguate by entity identity, not just the id field. */
-    w = 0;
-    for (int r = 0; r < g_update_table_count; ++r) {
-        int keep = 0;
-        if (g_update_table[r].kind == ACTOR_KIND_SPRITE &&
-            (g_update_table[r].e == g_actor[0] ||
-             g_update_table[r].e == g_actor[1]))
-        {
-            keep = 1;
-        } else if (g_update_table[r].kind == ACTOR_KIND_CLICK) {
-            for (int i = 0; i < keep_n; ++i) {
-                if (g_update_table[r].e == keep_click[i]) {
-                    keep = 1;
-                    break;
-                }
-            }
-        }
-        if (keep) g_update_table[w++] = g_update_table[r];
-    }
-    g_update_table_count = w;
-
     /* Walker-state sync: clear mid-walk state on the surviving actors
      * so the new scene's entry-chain starts from a known idle state.
-     * Anchor (ANCHOR_X / ANCHOR_Y) and atlas (ATLAS_SLOT) are
-     * intentionally left untouched. */
+     * The anchor (ANCHOR_X / ANCHOR_Y) stays; the atlas is up to
+     * ReleaseRoom. */
     for (int i = 0; i < 2; ++i) {
         Entity *a = g_actor[i];
         if (!a) continue;
@@ -243,7 +273,8 @@ void EntityListClearAll(void)
         EOFF(a, ENT_OFF_WALKER_DY_REM, uint32_t) = 0;
     }
 
-    /* Speech balloon (kind=1 entity) is per-scene scenery, not persisted. */
+    /* The speech balloon belongs to the scene too. */
+    note_dropped(g_speech_balloon, REG_KIND_SPRITE);
     g_speech_balloon = NULL;
 
     /* Reclaim the pointer-slot intern table. Every interned slot lives in
@@ -289,4 +320,10 @@ void EntityListClearAll(void)
             EOFF(keep_click[i], CLICK_OFF_VERB_TABLE_SLOT, uint32_t) = c_verb [i] ? ent_ptr_intern(c_verb [i]) : 0;
         }
     }
+
+    /* Last: nothing above may look at an entity that is already freed. */
+    for (int i = 0; drop && i < s_dropped_count; ++i) {
+        drop(s_dropped[i].e, s_dropped[i].kind);
+    }
+    s_dropped_count = 0;
 }

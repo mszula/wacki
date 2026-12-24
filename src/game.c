@@ -226,10 +226,6 @@ int LoadStage(uint16_t stage)
      * held-from-previous-stage items get dropped. */
     ResetInventory();
 
-    /* find Wacky.scr section for "[etap]N" */
-    char buf[2] = { (char)('0' + g_cur_etap), 0 };
-    FindScriptByStageAndRoom(g_scripts_obj, buf, "[komnata]");
-
     /* Load stage panel. The asset has 6 frames (one per button slot)
      * sharing a single (panel_x, panel_y) origin on its 0th frame,
      * used by PanelHitTest to convert cursor coords into panel-local
@@ -290,11 +286,8 @@ int LoadStage(uint16_t stage)
  * visible as the "HUD flash" right after picking the ACME button. */
     if (!g_stage->panel_wyc) g_komnata_flags &= ~1u;
     /* load palette */
-    if (g_stage->paleta_pal) {
-        void *pal = NULL; uint32_t n;
-        if (!LoadFileFromDta(g_stage->paleta_pal, &pal, &n)) return 0;
-        memcpy(g_palette_rgb, pal, sizeof g_palette_rgb);
-    }
+    if (g_stage->paleta_pal &&
+        !LoadPaletteFromDta(g_stage->paleta_pal, g_palette_rgb)) return 0;
     /* enter the start room */
     g_cur_komnata = g_stage->start_komnata;
     PaletteFadeInOut(100, g_palette_rgb, 0, 0, NULL);
@@ -458,7 +451,7 @@ static void ensure_stage_va_default(void)
 }
 
 /* Drive one stage's gameplay loop: load the start komnata, run
- * play_demo_scene until it returns, then clear entity list + silence
+ * play_demo_scene until it returns, then free the last room + silence
  * any looping per-room SFX. */
 static void run_initial_komnata_scene(uint16_t cur_komnata)
 {
@@ -474,9 +467,8 @@ static void run_initial_komnata_scene(uint16_t cur_komnata)
 
     (void)play_demo_scene((const DemoScene *)g_current_scene);
 
-    extern void EntityListClearAll(void);
     extern void ResetFrameSfxState(void);
-    EntityListClearAll();
+    ReleaseRoom();
     /* Silence any looping (N,M) SFX still mixing — the original frees
      * every per-komnata asset on gameplay exit; SampleTable destructors
      * stop their wavs. Without this, a [sampl] WAV (N,M) loop started

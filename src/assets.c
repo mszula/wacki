@@ -261,6 +261,21 @@ static void anim_parse_fild_bands(AnimAsset *a)
     }
 }
 
+/* ---- LoadPaletteFromDta ------------------------------------------ */
+
+int LoadPaletteFromDta(const char *name, uint8_t *rgb)
+{
+    void    *pal  = NULL;
+    uint32_t size = 0;
+    if (!LoadFileFromDta(name, &pal, &size)) return 0;
+
+    int complete = size >= PALETTE_RGB_BYTES;
+    if (complete) memcpy(rgb, pal, PALETTE_RGB_BYTES);
+    else          LOG_INFO("assets", "*** %s: %u bytes is no palette", name, size);
+    xfree(pal);
+    return complete;
+}
+
 /* ---- LoadAssetFromDtaBase ---------------------------------------- *
  *
  * Load a .wyc / .fld / .pic-like asset out of the .DTA archive,

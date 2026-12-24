@@ -13,6 +13,7 @@
  * — the consumer can re-parse it with assets.c::LoadAssetFromDtaBase.
  */
 #include "../include/wacki.h"
+#include "../include/wacki/dta_filename.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,12 @@ int main(int argc, char **argv)
     for (int i = 0; i < s_dir_count; ++i) {
         char nm[16]; memcpy(nm, s_dir[i].name, 12); nm[12] = 0;
         for (int j = 0; nm[j]; ++j) nm[j] = (char)tolower((unsigned char)nm[j]);
+
+        if (!DtaNameIsPlainFile(nm)) {
+            fprintf(stderr, "  skip entry %d (its name is not a plain file name)\n", i);
+            ++failed;
+            continue;
+        }
 
         void *buf = NULL; uint32_t sz = 0;
         if (!LoadFileFromDta(nm, &buf, &sz)) {

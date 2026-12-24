@@ -69,6 +69,7 @@ Entity *AllocEntity(uint16_t w, uint16_t h, uint16_t kind, uint16_t flags)
 void FreeEntity(Entity *e)
 {
     if (!e) return;
+    WeakRefsExpire(e);
     if (e->pixels) xfree(e->pixels);
     xfree(e);
 }

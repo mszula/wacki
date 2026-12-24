@@ -162,6 +162,14 @@ static int HandlePytanieClick(int trigger)
 
 /* ---- HandleMainMenuClick helpers ---------------------------------- */
 
+/* Install the Tlo.pal background palette. Done here because we haven't
+ * ported the original InitializeStage that does it on engine boot. */
+static void install_title_palette(void)
+{
+    uint8_t pal[PALETTE_RGB_BYTES];
+    if (LoadPaletteFromDta(TITLE_PALETTE_FILENAME, pal)) InstallPalette(pal, 0);
+}
+
 /* Install the Tlo.pal primary + load menu.pal into the secondary
  * (blend-target) palette buffer. The original engine cross-fades
  * between the two on entry; the port doesn't have the blend pipeline
@@ -170,10 +178,7 @@ static void install_main_menu_palettes(void)
 {
     void    *pal = NULL;
     uint32_t psz = 0;
-    if (LoadFileFromDta(TITLE_PALETTE_FILENAME, &pal, &psz) && pal) {
-        InstallPalette((uint8_t *)pal, 0);
-        xfree(pal);
-    }
+    install_title_palette();
     if (LoadFileFromDta(TITLE_BLEND_PALETTE_FILENAME, &pal, &psz) && pal) {
         xfree(pal);
     }
@@ -626,18 +631,6 @@ static SceneDef make_pytanie_scene(void)
         },
     };
     return s;
-}
-
-/* Install the Tlo.pal background palette. Done here because we haven't
- * ported the original InitializeStage that does it on engine boot. */
-static void install_title_palette(void)
-{
-    void    *pal = NULL;
-    uint32_t psz = 0;
-    if (LoadFileFromDta(TITLE_PALETTE_FILENAME, &pal, &psz) && pal) {
-        InstallPalette((uint8_t *)pal, 0);
-        xfree(pal);
-    }
 }
 
 /* Mirror RunGameStageLoop's flag-2 FULL RESET cleanup: zero script

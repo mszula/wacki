@@ -196,6 +196,56 @@ TEST(hotkeys_pressed_in_a_menu_die_with_it)
     ASSERT_EQ(g_rmb_clicked,        0);
 }
 
+#define CUT_PIC_NAME   "CUT.PIC"
+#define CUT_PIC_BYTES  4u       /* 'RAWB' and nothing more: no width, no height */
+#define CUT_PIC_BODY   20u      /* what the archive stores, a raw stream's minimum */
+
+static void put_pkv2(FILE *f, uint32_t body, uint32_t unpacked)
+{
+    const uint32_t head[3] = { PKV2_MAGIC, 12 + body, unpacked };
+    fwrite(head, sizeof head, 1, f);
+}
+
+/* Mount an archive that holds only a background cut off after its magic. */
+static int mount_cut_pic(const char *path)
+{
+    const uint32_t base = DTA_MAGIC_BASE, spis = DTA_MAGIC_SPIS;
+    const uint32_t entry_off = 4, spis_size = 12 + 32;
+    const char body[CUT_PIC_BODY] = "RAWB";
+    uint8_t dir[32] = CUT_PIC_NAME;
+    memcpy(dir + DTA_NAME_LEN, &entry_off, sizeof entry_off);
+
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    fwrite(&base, 4, 1, f);
+    put_pkv2(f, CUT_PIC_BODY, CUT_PIC_BYTES);
+    fwrite(body, sizeof body, 1, f);
+    fwrite(&spis, 4, 1, f);
+    put_pkv2(f, sizeof dir, sizeof dir);
+    fwrite(dir, sizeof dir, 1, f);
+    fwrite(&spis_size, 4, 1, f);
+    fclose(f);
+
+    int ok = OpenDtaArchiveFile(path);
+    remove(path);
+    return ok;
+}
+
+static void just_watch(int frame) { (void)frame; }
+
+/* The width and height used to be read past the end of the file (seen by
+ * the ASan build; the second visit gets a buffer of exactly its size). */
+TEST(menu_with_a_cut_off_background_still_runs)
+{
+    char path[64];
+    snprintf(path, sizeof path, "/tmp/wacki-test-cut-%d.dta", (int)getpid());
+    SceneDef scene = { .on_click = close_on_frame, .background_pic = CUT_PIC_NAME };
+
+    ASSERT_EQ(mount_cut_pic(path), 1);
+    ASSERT_EQ(run_scene(&scene, just_watch), RC_CLOSED);
+    ASSERT_EQ(run_scene(&scene, just_watch), RC_CLOSED);
+}
+
 TEST(esc_closes_the_menu_and_is_consumed)
 {
     SceneDef scene = { 0 };
@@ -291,6 +341,7 @@ TEST(failed_save_keeps_the_picker_open_and_tells_the_player)
 SUITE(menu)
 {
     RUN_TEST(hotkeys_pressed_in_a_menu_die_with_it);
+    RUN_TEST(menu_with_a_cut_off_background_still_runs);
     RUN_TEST(esc_closes_the_menu_and_is_consumed);
     RUN_TEST(discard_pending_input_clears_clicks_and_keys);
     RUN_TEST(save_picker_forgets_the_slot_after_esc);
