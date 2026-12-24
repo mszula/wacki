@@ -70,6 +70,18 @@ static int active_sfx_channels(void)
     return n;
 }
 
+/* Fire a trigger the way the entity VM does: with a name that lives in the
+ * asset, which is gone (overwritten and freed) right after the call. */
+static void trigger_and_free_asset(const char *asset, int frame)
+{
+    size_t n    = strlen(asset) + 1;
+    char  *name = malloc(n);
+    memcpy(name, asset, n);
+    TriggerFrameSfx(name, frame);
+    memset(name, 'x', n - 1);
+    free(name);
+}
+
 /* ---- one-shots and music --------------------------------------------- */
 
 TEST(one_shot_plays_to_its_end_and_stops)
@@ -121,9 +133,24 @@ TEST(menu_music_loops_only_when_asked)
     room_close();
 }
 
+/* ---- the asset name must not be needed after the trigger -------------- */
+
+TEST(asset_stop_works_after_the_asset_was_freed)
+{
+    room_open("[animacja] prop.wyc\n[sampl] one.wav (3,)\n");
+    wav("one.wav", 100, 1000);
+
+    trigger_and_free_asset("prop.wyc", 3);
+    ASSERT_EQ(active_sfx_channels(), 1);
+    StopAllSfxForAsset("prop.wyc");
+    ASSERT_EQ(active_sfx_channels(), 0);
+    room_close();
+}
+
 SUITE(mixer)
 {
     RUN_TEST(one_shot_plays_to_its_end_and_stops);
     RUN_TEST(room_music_layers_wrap_to_the_start_of_the_file);
     RUN_TEST(menu_music_loops_only_when_asked);
+    RUN_TEST(asset_stop_works_after_the_asset_was_freed);
 }

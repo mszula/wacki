@@ -390,7 +390,7 @@ int FindKomnataBgMusic(const uint8_t *start, const uint8_t *end,
 #define SFX_DEFAULT_GAIN        128     /* identity (centred) */
 
 struct SfxState {
-    const char *asset;          /* matched by strcmp — see sfx_state_for */
+    const char *asset;          /* interned copy, matched by strcmp */
     int         frame;
     const char *wav;            /* interned — matched by pointer identity */
     uint8_t     playing_flag;   /* mirror of wav_state[].playing_flag */
@@ -400,7 +400,7 @@ struct SfxState {
 static struct SfxState g_sfx_state[SFX_STATE_MAX];
 static int             g_sfx_state_count = 0;
 static int             g_sfx_cur_wav     = -1;   /* mirror of t->cur_wav */
-static const char     *g_sfx_cur_asset   = NULL;
+static const char     *g_sfx_cur_asset   = NULL; /* interned copy */
 
 /* Stop `st`'s mixer channel iff it's still playing our WAV (the slot
  * may have been stolen for another sound). Logs the reason. */
@@ -449,9 +449,11 @@ void ResetFrameSfxState(void)
  * TriggerFrameSfx passes `atlas->name` (a buffer inside AnimAsset),
  * while sfx_handle_end_frames and StopAllSfxForAsset pass interned
  * pointers from g_dynamic_sfx_strpool. Both strings compare equal but
- * the pointers don't, so we strcmp on asset. `wav` is always interned
- * (both paths derive it from g_dynamic_sfx[].wav) so pointer-equality
- * is fine there. */
+ * the pointers don't, so we strcmp on asset. The slot outlives the
+ * caller's AnimAsset (a sound can still ring after its asset is freed),
+ * so it keeps the interned name, never the pointer it was given. `wav`
+ * is always interned (both paths derive it from g_dynamic_sfx[].wav) so
+ * pointer-equality is fine there. */
 static struct SfxState *sfx_state_for(const char *asset, int frame,
                                       const char *wav)
 {
@@ -462,7 +464,9 @@ static struct SfxState *sfx_state_for(const char *asset, int frame,
             strcmp(g_sfx_state[i].asset, asset) == 0)
             return &g_sfx_state[i];
     }
-    if (g_sfx_state_count >= SFX_STATE_MAX) return NULL;
+    if (g_sfx_state_count >= SFX_STATE_MAX || !asset) return NULL;
+    asset = strpool_intern(asset, strlen(asset));
+    if (!asset) return NULL;
     g_sfx_state[g_sfx_state_count] =
         (struct SfxState){asset, frame, wav, 0, -1};
     return &g_sfx_state[g_sfx_state_count++];
@@ -567,7 +571,6 @@ static int collect_random_sfx_pool(const char *asset_name, int frame,
 static void stop_previous_pool_pick(const char *asset_name, int frame,
                                     const char **pool, int pool_n)
 {
-    if (g_sfx_cur_asset != asset_name) return;
     if (g_sfx_cur_wav < 0 || g_sfx_cur_wav >= pool_n) return;
     struct SfxState *prev = sfx_state_for(asset_name, frame,
                                           pool[g_sfx_cur_wav]);
@@ -611,19 +614,21 @@ void TriggerFrameSfx(const char *asset_name, int frame)
     int         random_idx = (int)WackiRand((uint16_t)n);
     const char *wav        = pool[random_idx];
 
+    struct SfxState *st = sfx_state_for(asset_name, frame, wav);
+    if (!st) return;
+
     /* If the previous pick was a different WAV from this asset, stop
      * it before launching the new one. */
-    if (g_sfx_cur_asset == asset_name && g_sfx_cur_wav != random_idx)
+    if (g_sfx_cur_asset && strcmp(g_sfx_cur_asset, asset_name) == 0 &&
+        g_sfx_cur_wav != random_idx)
         stop_previous_pool_pick(asset_name, frame, pool, n);
-    g_sfx_cur_asset = asset_name;
+    g_sfx_cur_asset = st->asset;
     g_sfx_cur_wav   = random_idx;
 
     /* Replay guard: skip only when the same WAV is BOTH still active
      * on its mixer channel AND has fired at least once. The sticky
      * playing_flag alone never blocks replay — it just records that
      * we've started this trigger before. */
-    struct SfxState *st = sfx_state_for(asset_name, frame, wav);
-    if (!st) return;
     if (st->playing_flag && sfx_is_currently_playing(st, wav)) return;
     st->playing_flag = 1;
 
