@@ -29,6 +29,7 @@ extern int  BindActorWalker(int actor_idx, int target_x, int target_y);
 extern void PerActorWaypointAdvanceTick(void);
 extern void ActorWaypointsSceneInit(int actor_idx);
 
+#define EBEK               0
 #define FJEJ               1
 #define ACTORS_ACTIVE_FLAG 0x02            /* g_komnata_flags bit 1 */
 #define ACTOR_FLAGS_VAR(i) (1 + (i))
@@ -48,11 +49,13 @@ extern void ActorWaypointsSceneInit(int actor_idx);
 #define BAND_RIGHT_X      210
 #define BAND_Y            310
 
+static Entity s_ebek;                      /* only in the tests with both */
 static Entity s_fjej;
 
 /* A walk script: one filler instruction, then op 0x15 WALK_TO with an x/y
  * operand pair that the bind patches in place. */
 static uint16_t s_walk_script[8];
+static uint16_t s_ebek_walk_script[8];
 static uint16_t s_action_script[4];
 
 static int floor_with_wall(int sx, int sy)
@@ -92,10 +95,14 @@ static void teardown_walk(void)
 {
     g_stub_is_walkable  = NULL;
     g_persp_band_count  = 0;
+    g_actor[EBEK]       = NULL;
     g_actor[FJEJ]       = NULL;
     g_actor_scale_frozen[FJEJ] = 0;
     memset(g_script_vars, 0, sizeof g_script_vars);
-    for (int dir = 0; dir < 6; ++dir) g_actor_walk_anim[FJEJ][dir] = NULL;
+    for (int dir = 0; dir < 6; ++dir) {
+        g_actor_walk_anim[EBEK][dir] = NULL;
+        g_actor_walk_anim[FJEJ][dir] = NULL;
+    }
     ActorWaypointsSceneInit(FJEJ);
 }
 
@@ -227,6 +234,7 @@ extern void   (*g_stub_frame_hook)(void);
 /* The walk-together start keeps the second actor back for 50 ticks, 17 frames
  * at this rate; both events come later than that. */
 #define TICKS_PER_FRAME  3
+#define HEAD_START_FRAMES 17
 #define CLICK_FRAME      25
 #define ARRIVAL_FRAME    40
 
@@ -240,9 +248,9 @@ static void walk_with_click(void)
     if (s_walk_frame == ARRIVAL_FRAME) finish_leg();
 }
 
-/* Fjej walks straight to the target, the player clicks on the way (or not,
- * with click_frame 0). Returns the frame the script went on. */
-static int frames_walked(uint8_t op, int mode, int click_frame)
+/* Fjej stands ready to walk straight to the target. The player clicks on the
+ * way, or not, with click_frame 0. */
+static void setup_blocking_walk(int click_frame)
 {
     extern uint16_t g_frame_delta_ticks;
     setup_walk();
@@ -252,13 +260,23 @@ static int frames_walked(uint8_t op, int mode, int click_frame)
     g_lmb_clicked     = 0;
     s_walk_frame      = 0;
     s_click_frame     = click_frame;
-    g_stub_frame_hook = walk_with_click;
+}
 
+/* Returns the frame the script went on. */
+static int run_blocking_walk(uint8_t op, int mode)
+{
+    g_stub_frame_hook = walk_with_click;
     if (op == 0x11) ActorWalkToBlocking(FJEJ, TARGET_X, TARGET_Y);
     else            ActorWalkBothBlocking(TARGET_X, TARGET_Y, mode);
 
     g_stub_frame_hook = NULL;
     return s_walk_frame;
+}
+
+static int frames_walked(uint8_t op, int mode, int click_frame)
+{
+    setup_blocking_walk(click_frame);
+    return run_blocking_walk(op, mode);
 }
 
 /* Franc has to stand by the sandbox before he amuses the girl: a second
@@ -300,6 +318,32 @@ TEST(click_on_arrival_does_not_cut_a_walk_to_the_exit)
     ASSERT_EQ(frames_walked(0x12, WAIT_FOR_EITHER, ARRIVAL_FRAME), ARRIVAL_FRAME);
     ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], 0u);
     ASSERT_EQ(g_lmb_clicked, 0);
+    teardown_walk();
+}
+
+/* Ebek sits in the car, frozen, and the player sends Fjej to the exit. As in
+ * the original, the wait does not hold for a frozen actor: he counts as
+ * arrived in the first frame after the head start. The zero written then also
+ * clears his frozen bit, and no script of the next room does that for him. */
+TEST(frozen_actor_ends_a_walk_to_the_exit)
+{
+    setup_blocking_walk(0);
+    memcpy(s_ebek_walk_script, s_walk_script, sizeof s_ebek_walk_script);
+    memset(&s_ebek, 0, sizeof s_ebek);
+    EOFF(&s_ebek, ENT_OFF_ANCHOR_X, int16_t) = START_X;
+    EOFF(&s_ebek, ENT_OFF_ANCHOR_Y, int16_t) = START_Y;
+    EOFF(&s_ebek, ENT_OFF_BYTECODE_SLOT, uint32_t) =
+        ent_ptr_intern(s_action_script);
+    g_actor[EBEK] = &s_ebek;
+    for (int dir = 0; dir < 6; ++dir)
+        g_actor_walk_anim[EBEK][dir] = (const char *)s_ebek_walk_script;
+    g_script_vars[ACTOR_FLAGS_VAR(EBEK)] = FROZEN_BIT;
+
+    ASSERT_EQ(run_blocking_walk(0x12, WAIT_FOR_EITHER), HEAD_START_FRAMES + 1);
+    ASSERT_EQ(g_script_vars[ACTOR_FLAGS_VAR(EBEK)], 0u);
+    ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], 0u);
+    ASSERT_TRUE(ent_ptr_resolve(EOFF(&s_ebek, ENT_OFF_BYTECODE_SLOT, uint32_t))
+                == s_action_script);
     teardown_walk();
 }
 
@@ -393,6 +437,7 @@ SUITE(actor_walk)
     RUN_TEST(click_cuts_a_walk_to_the_exit);
     RUN_TEST(walk_to_the_exit_reports_arrival);
     RUN_TEST(click_on_arrival_does_not_cut_a_walk_to_the_exit);
+    RUN_TEST(frozen_actor_ends_a_walk_to_the_exit);
     RUN_TEST(walk_through_negative_coordinates);
     RUN_TEST(scale_follows_height);
     RUN_TEST(partner_scale_follows_room_ramp);

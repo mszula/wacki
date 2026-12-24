@@ -74,10 +74,11 @@ extern void ProcessGameFrameTick(void);
 
 /* op 0x12 (a2 == 0) writes which actor reached the target into the
  * per-actor flag words var[1] (actor 0 / Ebek) and var[2] (actor 1 /
- * Fjej): 0 = arrived, 1 = still walking. These alias the same words
- * walker.c uses for the frozen bit (SCRIPT_VAR_ACTOR_FLAGS_BASE), but
- * neither actor is frozen while walking together, so the original's
- * whole-word write is non-destructive. */
+ * Fjej): 0 = arrived, 1 = still walking. These are the same words
+ * walker.c reads the frozen bit from (SCRIPT_VAR_ACTOR_FLAGS_BASE), and
+ * the write replaces the whole word, as in the original. Leaving the first
+ * room while Ebek sits frozen in the car depends on that: it is what frees
+ * him to walk in the next room. */
 #define SCRIPT_VAR_ACTOR0_ARRIVED           1
 #define SCRIPT_VAR_ACTOR1_ARRIVED           2
 
@@ -163,7 +164,9 @@ static int any_bound_actor_busy(const int bound[2])
 
 /* Returns 1 once actor `i` has reached the target. A present actor whose
  * walker has drained counts as arrived; so does one that never bound a
- * walker (already at the target). Absent actors never satisfy the wait.
+ * walker: he is already at the target, or a script has frozen him. The
+ * original does not hold the walk to an exit for a frozen actor either, so
+ * the room changes at once. Absent actors never satisfy the wait.
  *
  * NOTE: a drained walker (+0x4C/+0x50 == 0) read right after a full
  * ProcessGameFrameTick reliably means "arrived at the FINAL target", not
