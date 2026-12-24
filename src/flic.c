@@ -78,6 +78,12 @@ static inline uint16_t rd_u16(const uint8_t *p) {
  * room and bounds worst-case ring memory regardless of interleave. */
 #define VIDEO_RING_MAX              32
 
+/* Frame time when the header has none, and the longest one believed. The
+ * shipped clips run at ~10 fps. The wait between frames does not poll input,
+ * so a damaged field (up to 71 minutes) would freeze the game. */
+#define DEFAULT_FRAME_US            100000u
+#define MAX_FRAME_US                1000000u
+
 /* ---- file reader (storage HAL) ----------------------------------------- *
  *
  * The streaming loop issues one read per movi sub-chunk (an 8-byte header
@@ -171,11 +177,16 @@ typedef struct {
 #define WFE_OFF_SAMPLES_PER_SEC         4
 #define WFE_OFF_BITS_PER_SAMPLE         14
 
-/* RIFF chunks are word-aligned: each chunk advances by 8 + size + pad,
- * where pad = (size & 1). */
-static inline uint32_t riff_chunk_advance(uint32_t sz)
+/* Move *pos from one chunk header to the next: 8 + size + pad, chunks being
+ * word-aligned. Returns 0, *pos untouched, when that lands past `end`. The
+ * sum is 64-bit because a damaged size near 4 GB wraps a 32-bit one back
+ * onto the same chunk, and the walk never ends. */
+static int riff_next_chunk(uint32_t *pos, uint32_t sz, uint32_t end)
 {
-    return RIFF_CHUNK_HEADER_BYTES + sz + (sz & 1);
+    uint64_t next = (uint64_t)*pos + RIFF_CHUNK_HEADER_BYTES + sz + (sz & 1);
+    if (next > end) return 0;
+    *pos = (uint32_t)next;
+    return 1;
 }
 
 /* ---- video look-ahead ring ---------------------------------------------- */
@@ -229,11 +240,10 @@ static void parse_avih(AviStream *s, const uint8_t *buf, uint32_t bufsz, uint32_
 }
 
 /* Parse one strl LIST: walk strh (decide audio vs video) + strf
- * (WAVEFORMATEX for audio streams). q points at the first sub-chunk. */
-static void parse_strl(AviStream *s, const uint8_t *buf, uint32_t bufsz,
-                       uint32_t q, uint32_t end)
+ * (WAVEFORMATEX for audio streams). q points at the first sub-chunk,
+ * `end` (≤ the buffer size) past the last one. */
+static void parse_strl(AviStream *s, const uint8_t *buf, uint32_t q, uint32_t end)
 {
-    if (end > bufsz) end = bufsz;
     int is_audio = 0;
     while (q + RIFF_CHUNK_HEADER_BYTES <= end) {
         uint32_t t2 = rd_u32(buf + q);
@@ -249,7 +259,7 @@ static void parse_strl(AviStream *s, const uint8_t *buf, uint32_t bufsz,
                 s->audio_bits            = rd_u16(wfe + WFE_OFF_BITS_PER_SAMPLE);
             }
         }
-        q += riff_chunk_advance(s2);
+        if (!riff_next_chunk(&q, s2, end)) return;
     }
 }
 
@@ -271,7 +281,7 @@ static int avi_parse_header(AviStream *s, const uint8_t *buf, uint32_t bufsz,
         uint32_t sz  = rd_u32(buf + p + 4);
 
         if (tag != FOURCC_LIST) {
-            p += riff_chunk_advance(sz);
+            if (!riff_next_chunk(&p, sz, bufsz)) return 0;
             continue;
         }
         if (p + RIFF_LIST_BODY_OFFSET > bufsz) break;
@@ -283,9 +293,10 @@ static int avi_parse_header(AviStream *s, const uint8_t *buf, uint32_t bufsz,
             continue;
         }
         if (fourcc == FOURCC_STRL) {
-            parse_strl(s, buf, bufsz, p + RIFF_LIST_BODY_OFFSET,
-                       p + RIFF_CHUNK_HEADER_BYTES + sz);
-            p += riff_chunk_advance(sz);
+            uint32_t body = p + RIFF_CHUNK_HEADER_BYTES;
+            uint32_t end  = sz < bufsz - body ? body + sz : bufsz;
+            parse_strl(s, buf, p + RIFF_LIST_BODY_OFFSET, end);
+            if (!riff_next_chunk(&p, sz, bufsz)) return 0;
             continue;
         }
         if (fourcc == FOURCC_MOVI) {
@@ -296,7 +307,7 @@ static int avi_parse_header(AviStream *s, const uint8_t *buf, uint32_t bufsz,
             s->pos      = movi_start;
             return 1;
         }
-        p += riff_chunk_advance(sz);
+        if (!riff_next_chunk(&p, sz, bufsz)) return 0;
     }
     return 0;
 }
@@ -350,9 +361,9 @@ static int stream_pump_one(AviStream *s)
     uint32_t tag = rd_u32(hdr);
     uint32_t sz  = rd_u32(hdr + 4);
     uint32_t pad = (sz & 1);
-    uint32_t next = s->pos + RIFF_CHUNK_HEADER_BYTES + sz + pad;
+    uint32_t next = s->pos;
     /* Truncated / corrupt size field — stop rather than read past movi. */
-    if (next <= s->pos || next > s->movi_end) { s->eof = 1; return 0; }
+    if (!riff_next_chunk(&next, sz, s->movi_end)) { s->eof = 1; return 0; }
 
     if (tag == FOURCC_00DC) {
         uint8_t *data = (uint8_t *)malloc(sz ? sz : 1);
@@ -421,7 +432,8 @@ int PlayFlicAviFile(const char *path)
     }
     LOG_TRACE("avi", "play %s (%dx%d, %u us/frame)", path, s.width, s.height, s.fps_us);
 
-    uint32_t frame_us    = s.fps_us ? s.fps_us : 100000;
+    uint32_t frame_us    = s.fps_us && s.fps_us <= MAX_FRAME_US
+                         ? s.fps_us : DEFAULT_FRAME_US;
     int      frame_count = 0;          /* T29 — batch-test coverage report */
     int      skipped     = 0;          /* user aborted via click/key */
 
