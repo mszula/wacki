@@ -261,18 +261,41 @@ static int  gif_export_anim(AnimAsset *a, const char *path, int centisecs);
 static void png_name(const char *name, char *out, size_t cap);
 static int  write_png_img(const char *path, ViewImage *img);
 
+/* ---- texture lifetime --------------------------------------------------- */
+
+/* Nuklear only queues an image; the texture is read in nk_sdl_render at the end
+ * of the frame. A button further down the same panel may replace it before
+ * that, so a replaced texture is parked here until the frame has been drawn.
+ * One frame retires the palette test's textures and a few previews at most. */
+#define MAX_RETIRED_TEX  (MAX_PALETTES + 32)
+
+static SDL_Texture *g_retired_tex[MAX_RETIRED_TEX];
+static int          g_retired_n = 0;
+
+static void retire_texture(SDL_Texture *t)
+{
+    /* Full cannot happen; if it does, leaking beats drawing freed memory. */
+    if (t && g_retired_n < MAX_RETIRED_TEX) g_retired_tex[g_retired_n++] = t;
+}
+
+static void free_retired_textures(void)
+{
+    while (g_retired_n > 0) SDL_DestroyTexture(g_retired_tex[--g_retired_n]);
+}
+
 /* ---- preview ------------------------------------------------------------ */
 
-static void destroy_tex(void)
+static void drop_preview_tex(void)
 {
-    if (g_tex) { SDL_DestroyTexture(g_tex); g_tex = NULL; }
+    retire_texture(g_tex);
+    g_tex = NULL;
     g_tex_w = g_tex_h = 0;
     g_has_preview = 0;
 }
 
 static void upload_image(const ViewImage *img)
 {
-    destroy_tex();
+    drop_preview_tex();
     g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGBA32,
                               SDL_TEXTUREACCESS_STATIC, img->w, img->h);
     if (!g_tex) return;
@@ -288,7 +311,7 @@ static void upload_image(const ViewImage *img)
  * or new selection). No-op for non-graphic types. */
 static void rebuild_preview(void)
 {
-    destroy_tex();
+    drop_preview_tex();
     const CatalogEntry *ce = (g_selected >= 0) ? catalog_entry(g_selected) : NULL;
     if (!ce) return;
 
@@ -315,7 +338,7 @@ static void rebuild_preview(void)
 /* Render the current cutscene frame into g_tex. */
 static void flic_rebuild(void)
 {
-    destroy_tex();
+    drop_preview_tex();
     if (!g_flic) return;
     ViewImage img = {0};
     if (vflic_render_frame(g_flic, g_flic_frame, &img)) {
@@ -371,7 +394,7 @@ static void drop_loaded(void)
     if (g_anim) { FreeAsset(g_anim); g_anim = NULL; }
     g_anim_frame = 0; g_anim_play = 0;
     vaudio_stop();
-    destroy_tex();
+    drop_preview_tex();
 }
 
 static void select_entry(int idx)
@@ -1098,7 +1121,7 @@ static void load_palette_into_viewer(int which)
 static void close_paltest(void)
 {
     for (int i = 0; i < g_pt_n; ++i)
-        if (g_pt_tex[i]) { SDL_DestroyTexture(g_pt_tex[i]); g_pt_tex[i] = NULL; }
+        if (g_pt_tex[i]) { retire_texture(g_pt_tex[i]); g_pt_tex[i] = NULL; }
     g_pt_n = 0;
     g_paltest = 0;
 }
@@ -1840,6 +1863,7 @@ int main(int argc, char **argv)
         SDL_SetRenderDrawColor(g_ren, 26, 27, 32, 255);
         SDL_RenderClear(g_ren);
         nk_sdl_render(NK_ANTI_ALIASING_ON);
+        free_retired_textures();         /* nothing queued refers to them now */
 
         if (shot_path && ++shot_frame >= 3) {
             int rw = 0, rh = 0;
@@ -1858,6 +1882,7 @@ int main(int argc, char **argv)
 
     if (g_flic) vflic_close(g_flic);
     drop_loaded();
+    free_retired_textures();
     catalog_close();
     vaudio_shutdown();
     nk_sdl_shutdown();
