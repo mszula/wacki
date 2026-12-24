@@ -55,6 +55,11 @@ extern void           PlayActorAnimByPath(Entity *e, const char *path,
  * only care whether the walker subsystem should be ticking. */
 #define ANIM_ACTIVE_ACTORS_ALIVE 0x02
 
+/* 1.0 in the 16.16 line steppers. Multiply by it instead of shifting left:
+ * coordinates left of or above the screen are negative, and shifting a
+ * negative number left is undefined. */
+#define FIXED_POINT_ONE              0x10000
+
 #define PERSP_BASELINE_Y             400
 #define ACTOR_MAX_SCALE              0xA0
 
@@ -216,10 +221,10 @@ static int line_reaches(int sx, int sy, int tx, int ty)
     int maxlen = abs_dx > abs_dy ? abs_dx : abs_dy;
     if (maxlen == 0) return 1;
 
-    int64_t cx_fp = (int64_t)sx << 16;
-    int64_t cy_fp = (int64_t)sy << 16;
-    int64_t inc_x = ((int64_t)dx << 16) / maxlen;
-    int64_t inc_y = ((int64_t)dy << 16) / maxlen;
+    int64_t cx_fp = (int64_t)sx * FIXED_POINT_ONE;
+    int64_t cy_fp = (int64_t)sy * FIXED_POINT_ONE;
+    int64_t inc_x = ((int64_t)dx * FIXED_POINT_ONE) / maxlen;
+    int64_t inc_y = ((int64_t)dy * FIXED_POINT_ONE) / maxlen;
 
     for (int step = 0; step < maxlen; ++step) {
         cx_fp += inc_x;
@@ -245,10 +250,10 @@ static int line_clip(int sx, int sy, int tx, int ty,
         return 1;
     }
 
-    int64_t cx_fp = (int64_t)sx << 16;
-    int64_t cy_fp = (int64_t)sy << 16;
-    int64_t inc_x = ((int64_t)dx << 16) / maxlen;
-    int64_t inc_y = ((int64_t)dy << 16) / maxlen;
+    int64_t cx_fp = (int64_t)sx * FIXED_POINT_ONE;
+    int64_t cy_fp = (int64_t)sy * FIXED_POINT_ONE;
+    int64_t inc_x = ((int64_t)dx * FIXED_POINT_ONE) / maxlen;
+    int64_t inc_y = ((int64_t)dy * FIXED_POINT_ONE) / maxlen;
 
     int last_x = sx, last_y = sy;
     int reached = 1;
@@ -539,10 +544,10 @@ static void backstep_to_walkable(int sx, int sy, int *tx_io, int *ty_io)
     int maxlen = abs_dx > abs_dy ? abs_dx : abs_dy;
     if (maxlen <= 0) return;
 
-    int64_t cx_fp = (int64_t)tx << 16;
-    int64_t cy_fp = (int64_t)ty << 16;
-    int64_t inc_x = ((int64_t)dx << 16) / maxlen;
-    int64_t inc_y = ((int64_t)dy << 16) / maxlen;
+    int64_t cx_fp = (int64_t)tx * FIXED_POINT_ONE;
+    int64_t cy_fp = (int64_t)ty * FIXED_POINT_ONE;
+    int64_t inc_x = ((int64_t)dx * FIXED_POINT_ONE) / maxlen;
+    int64_t inc_y = ((int64_t)dy * FIXED_POINT_ONE) / maxlen;
 
     for (int s = 0; s < maxlen; ++s) {
         int nx = (int)(cx_fp >> 16);

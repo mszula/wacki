@@ -186,6 +186,30 @@ static void check_path_waits(uint32_t flag)
 TEST(frozen_actor_path_waits) { check_path_waits(FROZEN_BIT); }
 TEST(held_actor_path_waits)   { check_path_waits(HOLD_BIT); }
 
+/* An actor waiting left of the screen walks in; a click up there is cut
+ * back to the last spot he can stand on. Both lines cross negative
+ * coordinates. */
+static int floor_from_minus_50(int sx, int sy) { return sx >= -50 && sy >= -20; }
+
+TEST(walk_through_negative_coordinates)
+{
+    setup_walk();
+    g_stub_is_walkable = floor_from_minus_50;
+    g_persp_band_count = 0;
+    ActorWaypointsSceneInit(FJEJ);
+
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_X, int16_t) = -40;
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_Y, int16_t) = -10;
+    ASSERT_EQ(BindActorWalker(FJEJ, TARGET_X, TARGET_Y), 1);
+    ASSERT_EQ(walk_target_x(), TARGET_X);
+
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_X, int16_t) = 100;
+    EOFF(&s_fjej, ENT_OFF_ANCHOR_Y, int16_t) = 0;
+    ASSERT_EQ(BindActorWalker(FJEJ, -90, 0), 1);
+    ASSERT_EQ(walk_target_x(), -50);
+    teardown_walk();
+}
+
 /* ---- perspective scale -------------------------------------------------- */
 
 /* Set the room's ramp and return the actor's scale at that height. */
@@ -245,6 +269,7 @@ SUITE(actor_walk)
     RUN_TEST(partner_flag_does_not_block_walk);
     RUN_TEST(frozen_actor_path_waits);
     RUN_TEST(held_actor_path_waits);
+    RUN_TEST(walk_through_negative_coordinates);
     RUN_TEST(scale_follows_height);
     RUN_TEST(partner_scale_follows_room_ramp);
 }
