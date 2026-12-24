@@ -6,7 +6,7 @@
  * Script opcodes 0x10 (walk Ebek), 0x11 (walk Fjej), and 0x12 (walk
  * both) drive an actor to a target position synchronously — the
  * script's VM tick blocks on the walker until the actor reaches the
- * target or the walk is interrupted by a click.
+ * target.
  *
  * The actual movement is set up by BindActorWalker (src/actor/
  * walker.c) — it plants Bresenham state on the entity, binds the
@@ -18,9 +18,12 @@
  *                          actor 1, then wait — either for the FIRST
  *                          actor to arrive (mode 0) or for both (mode != 0)
  *
- * Both leave g_script_vars[SCRIPT_VAR_INTERRUPTED_FLAG] = 1 on click
- * interruption, 0 on natural drain — the calling verb script reads
- * that to decide whether to abort or fall through to the next op. */
+ * A click cuts only one kind of walk short: op 0x12 mode 0, the walk to an
+ * exit, so that the player can change their mind. It reports the outcome in
+ * g_script_vars[SCRIPT_VAR_INTERRUPTED_FLAG] (1 = clicked, 0 = arrived),
+ * which the exit script reads before it changes the room. All other walks
+ * ignore clicks and leave that variable alone, as in the original: the
+ * script goes on to an animation that only fits at the target. */
 
 #include "wacki.h"
 
@@ -52,7 +55,7 @@ extern void ProcessGameFrameTick(void);
 #define WALK_STAGGER_FALLBACK_TICK_DELTA    3   /* when g_frame_delta_ticks is 0 */
 
 /* g_script_vars index that carries the "interrupted by click" flag
- * back to the calling verb script. */
+ * back to the calling exit script. */
 #define SCRIPT_VAR_INTERRUPTED_FLAG         4
 
 /* op 0x12 wait-mode flag (operand a2), faithful to FUN_00407820 case
@@ -90,14 +93,12 @@ static int actor_walker_busy(Entity *e)
     return wdx != 0 || wdy != 0;
 }
 
-/* Common epilogue for both blocking-walk variants: consume the click
- * flag, write the interrupted indicator to var[4], and clear g_lmb_
- * handled so subsequent click dispatch doesn't see a stale latch. */
-static void walk_epilogue(int interrupted)
+/* One frame of a walk that clicks cannot stop. A click left over from an
+ * earlier frame is dropped, not kept for the next wait of the script. */
+static void walk_frame(void)
 {
     g_lmb_clicked = 0;
-    g_lmb_handled = 0;
-    g_script_vars[SCRIPT_VAR_INTERRUPTED_FLAG] = (uint32_t)interrupted;
+    ProcessGameFrameTick();
 }
 
 /* ---- single-actor blocking walk (op 0x10 / 0x11) ---------------- */
@@ -118,36 +119,28 @@ void ActorWalkToBlocking(int idx, int16_t tx, int16_t ty)
 
     if (!BindActorWalker(idx, (int)tx, (int)ty)) return;
 
-    /* Pump frames until the walker drains, the user clicks (interrupt),
-     * or the platform requests quit. */
-    int interrupted = 0;
-    int safety      = WALK_SINGLE_SAFETY_ITERS;
+    /* Pump frames until the walker drains or the platform requests quit. */
+    int safety = WALK_SINGLE_SAFETY_ITERS;
     while (safety-- > 0) {
         if (!actor_walker_busy(e)) break;
-        ProcessGameFrameTick();
+        walk_frame();
         if (PlatformShouldQuit() || g_game_over_code) break;
-        if (g_lmb_clicked) { interrupted = 1; break; }
         EnginePaceFrame(WALK_FRAME_DELAY_MS);
     }
-
-    walk_epilogue(interrupted);
 }
 
 /* ---- both-actor blocking walk (op 0x12) ------------------------- */
 
 /* Drain ~WALK_STAGGER_TICKS of frame-delta ticks before binding actor
  * 1's walker. The visible effect is Fjej starting a few frames after
- * Ebek so they walk side-by-side instead of in lock-step. Returns 1
- * if the user clicked mid-stagger (caller should bail with
- * interrupted=1), 0 if the stagger drained normally. */
-static int run_stagger_phase(void)
+ * Ebek so they walk side-by-side instead of in lock-step. */
+static void run_stagger_phase(void)
 {
     extern uint16_t g_frame_delta_ticks;
     int stagger_left = WALK_STAGGER_TICKS;
     while (stagger_left > 0) {
-        ProcessGameFrameTick();
-        if (PlatformShouldQuit() || g_game_over_code) return 0;
-        if (g_lmb_clicked) return 1;
+        walk_frame();
+        if (PlatformShouldQuit() || g_game_over_code) return;
 
         int dt = g_frame_delta_ticks
                ? (int)g_frame_delta_ticks
@@ -155,7 +148,6 @@ static int run_stagger_phase(void)
         stagger_left -= dt;
         EnginePaceFrame(WALK_FRAME_DELAY_MS);
     }
-    return 0;
 }
 
 /* Returns 1 if either bound actor still has walker work to do — the
@@ -196,12 +188,8 @@ void ActorWalkBothBlocking(int16_t tx, int16_t ty, int mode)
     int bound[2] = { 0, 0 };
     if (g_actor[0]) bound[0] = BindActorWalker(0, (int)tx, (int)ty);
 
-    int interrupted = 0;
-    if (run_stagger_phase()) {
-        interrupted = 1;
-        goto done;
-    }
-    if (PlatformShouldQuit() || g_game_over_code) goto done;
+    run_stagger_phase();
+    if (PlatformShouldQuit() || g_game_over_code) return;
 
     if (g_actor[1]) bound[1] = BindActorWalker(1, (int)tx, (int)ty);
 
@@ -210,6 +198,7 @@ void ActorWalkBothBlocking(int16_t tx, int16_t ty, int mode)
         /* Go-to-exit: stop the instant EITHER actor arrives, checking
          * actor 0 (the head-start leader) first, and record which one
          * reached the target in var[1]/var[2] — mirrors FUN_00407820. */
+        g_lmb_clicked = 0;
         while (safety-- > 0) {
             ProcessGameFrameTick();
             if (PlatformShouldQuit() || g_game_over_code) break;
@@ -229,20 +218,18 @@ void ActorWalkBothBlocking(int16_t tx, int16_t ty, int mode)
                 g_script_vars[SCRIPT_VAR_ACTOR1_ARRIVED] = 1;
             }
 
-            if (g_lmb_clicked) { interrupted = 1; break; }
+            if (g_lmb_clicked) break;
             EnginePaceFrame(WALK_FRAME_DELAY_MS);
         }
+        g_script_vars[SCRIPT_VAR_INTERRUPTED_FLAG] = g_lmb_clicked ? 1 : 0;
+        g_lmb_clicked = 0;
     } else {
         /* Wait until BOTH actors have drained their walkers. */
         while (safety-- > 0) {
             if (!any_bound_actor_busy(bound)) break;
-            ProcessGameFrameTick();
+            walk_frame();
             if (PlatformShouldQuit() || g_game_over_code) break;
-            if (g_lmb_clicked) { interrupted = 1; break; }
             EnginePaceFrame(WALK_FRAME_DELAY_MS);
         }
     }
-
-done:
-    walk_epilogue(interrupted);
 }

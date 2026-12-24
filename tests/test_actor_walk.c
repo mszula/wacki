@@ -214,6 +214,85 @@ static void check_op_drops_path(uint8_t op, uint8_t len)
 TEST(new_script_ends_waypoint_walk)   { check_op_drops_path(0x0E, 2); }
 TEST(actor_reset_ends_waypoint_walk)  { check_op_drops_path(0x33, 1); }
 
+/* ---- clicks during a scripted walk -------------------------------------- */
+
+extern void ActorWalkToBlocking(int idx, int16_t tx, int16_t ty);
+extern void ActorWalkBothBlocking(int16_t tx, int16_t ty, int mode);
+extern void   (*g_stub_frame_hook)(void);
+
+#define VAR_INTERRUPTED  4
+#define VAR_UNTOUCHED    7u
+#define WAIT_FOR_EITHER  0
+#define WAIT_FOR_BOTH    1
+/* The walk-together start keeps the second actor back for 50 ticks, 17 frames
+ * at this rate; both events come later than that. */
+#define TICKS_PER_FRAME  3
+#define CLICK_FRAME      25
+#define ARRIVAL_FRAME    40
+
+static int s_walk_frame;
+static int s_click_frame;
+
+static void walk_with_click(void)
+{
+    ++s_walk_frame;
+    if (s_walk_frame == s_click_frame) g_lmb_clicked = 1;
+    if (s_walk_frame == ARRIVAL_FRAME) finish_leg();
+}
+
+/* Fjej walks straight to the target, the player clicks on the way (or not,
+ * with click_frame 0). Returns the frame the script went on. */
+static int frames_walked(uint8_t op, int mode, int click_frame)
+{
+    extern uint16_t g_frame_delta_ticks;
+    setup_walk();
+    g_stub_is_walkable  = NULL;
+    g_frame_delta_ticks = TICKS_PER_FRAME;
+    g_script_vars[VAR_INTERRUPTED] = VAR_UNTOUCHED;
+    g_lmb_clicked     = 0;
+    s_walk_frame      = 0;
+    s_click_frame     = click_frame;
+    g_stub_frame_hook = walk_with_click;
+
+    if (op == 0x11) ActorWalkToBlocking(FJEJ, TARGET_X, TARGET_Y);
+    else            ActorWalkBothBlocking(TARGET_X, TARGET_Y, mode);
+
+    g_stub_frame_hook = NULL;
+    return s_walk_frame;
+}
+
+/* Franc has to stand by the sandbox before he amuses the girl: a second
+ * click on the way used to start the animation wherever he was (issue 14). */
+TEST(click_does_not_cut_a_single_walk)
+{
+    ASSERT_EQ(frames_walked(0x11, 0, CLICK_FRAME), ARRIVAL_FRAME);
+    ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], VAR_UNTOUCHED);
+    ASSERT_EQ(g_lmb_clicked, 0);
+    teardown_walk();
+}
+
+TEST(click_does_not_cut_a_walk_for_both)
+{
+    ASSERT_EQ(frames_walked(0x12, WAIT_FOR_BOTH, CLICK_FRAME), ARRIVAL_FRAME);
+    ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], VAR_UNTOUCHED);
+    teardown_walk();
+}
+
+TEST(click_cuts_a_walk_to_the_exit)
+{
+    ASSERT_EQ(frames_walked(0x12, WAIT_FOR_EITHER, CLICK_FRAME), CLICK_FRAME);
+    ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], 1u);
+    ASSERT_EQ(g_lmb_clicked, 0);
+    teardown_walk();
+}
+
+TEST(walk_to_the_exit_reports_arrival)
+{
+    ASSERT_EQ(frames_walked(0x12, WAIT_FOR_EITHER, 0), ARRIVAL_FRAME);
+    ASSERT_EQ(g_script_vars[VAR_INTERRUPTED], 0u);
+    teardown_walk();
+}
+
 /* An actor waiting left of the screen walks in; a click up there is cut
  * back to the last spot he can stand on. Both lines cross negative
  * coordinates. */
@@ -299,6 +378,10 @@ SUITE(actor_walk)
     RUN_TEST(held_actor_path_waits);
     RUN_TEST(new_script_ends_waypoint_walk);
     RUN_TEST(actor_reset_ends_waypoint_walk);
+    RUN_TEST(click_does_not_cut_a_single_walk);
+    RUN_TEST(click_does_not_cut_a_walk_for_both);
+    RUN_TEST(click_cuts_a_walk_to_the_exit);
+    RUN_TEST(walk_to_the_exit_reports_arrival);
     RUN_TEST(walk_through_negative_coordinates);
     RUN_TEST(scale_follows_height);
     RUN_TEST(partner_scale_follows_room_ramp);
