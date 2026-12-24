@@ -1221,10 +1221,10 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
                     if (!m) continue;
                     uint8_t *mb = (uint8_t *)m;
                     if (*(uint16_t *)(mb + 8) != 2) continue; /* kind=2 click */
-                    Entity *owner = (Entity *)ent_ptr_resolve(*(uint32_t *)(mb + 0x0a));
+                    Entity *owner = (Entity *)ent_ptr_resolve(EOFF(mb, CLICK_OFF_OWNER_SLOT, uint32_t));
                     if (!owner) continue;
                     void *owner_pix =
-                        ent_ptr_resolve(*(uint32_t *)((uint8_t *)owner + 0x16));
+                        ent_ptr_resolve(EOFF(owner, ENT_OFF_PIXEL_SLOT_ALT, uint32_t));
                     if (owner_pix != target_pix) continue;
                     uint8_t *ob = (uint8_t *)owner;
                     if (flag == 0) *(uint16_t *)(ob + 0x14) &= (uint16_t)~0x8000u;
@@ -1255,10 +1255,10 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
                     if (!m) continue;
                     uint8_t *mb = (uint8_t *)m;
                     if (*(uint16_t *)(mb + 8) != 2) continue;
-                    Entity *owner = (Entity *)ent_ptr_resolve(*(uint32_t *)(mb + 0x0a));
+                    Entity *owner = (Entity *)ent_ptr_resolve(EOFF(mb, CLICK_OFF_OWNER_SLOT, uint32_t));
                     if (!owner) continue;
                     void *owner_pix =
-                        ent_ptr_resolve(*(uint32_t *)((uint8_t *)owner + 0x16));
+                        ent_ptr_resolve(EOFF(owner, ENT_OFF_PIXEL_SLOT_ALT, uint32_t));
                     if (owner_pix != target_pix) continue;
                     *(uint16_t *)((uint8_t *)owner + 0x12) = val;
                     break;
