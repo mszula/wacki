@@ -650,6 +650,18 @@ TEST(click_rle_tests_unpacked_pixels)
                                                     * buffer (16 bytes) */
 }
 
+TEST(click_bbox_flag_makes_whole_rectangle_clickable)
+{
+    AnimAsset atlas = make_rle_atlas("rle.wyc");
+    Entity *o = install_sprite(&atlas, 0);
+    ASSERT_EQ(hits_at(101, 100), 0);               /* transparent */
+    *(uint16_t *)((uint8_t *)o + 0x08) |= 0x1000;
+    ASSERT_EQ(hits_at(101, 100), 1);
+    ASSERT_EQ(hits_at(107, 103), 1);
+    ASSERT_EQ(hits_at(108, 103), 0);               /* outside */
+    ASSERT_EQ(hits_at(101,  99), 0);
+}
+
 TEST(click_rle_follows_the_frame)
 {
     AnimAsset atlas = make_rle_atlas("rle.wyc");
@@ -788,6 +800,7 @@ SUITE(click_hit_test)
     RUN_TEST(click_kind1_caches_verb_at_descriptor_plus_12);
     RUN_TEST(click_kind1_outside_bbox_skips_pixel_test);
     RUN_TEST(click_rle_tests_unpacked_pixels);
+    RUN_TEST(click_bbox_flag_makes_whole_rectangle_clickable);
     RUN_TEST(click_rle_follows_the_frame);
     RUN_TEST(click_rle_atlas_replaced_at_same_address);
     RUN_TEST(click_raw_frame_never_reads_past_the_file);

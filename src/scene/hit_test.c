@@ -64,6 +64,10 @@ extern Entity *EntityListAt   (int click_list, int idx);
  * until one of them changes frame. */
 #define UNPACKED_SLOTS                4
 
+/* Entity flag at +0x08: the whole drawn rectangle is clickable, not just
+ * the visible pixels. The original supports it but no script sets it. */
+#define EFLAG_HIT_BBOX                0x1000
+
 /* +0x58 value meaning "native size"; 0 = scale never set, same effect. */
 #define SCALE_PCT_NATIVE              100
 
@@ -205,6 +209,7 @@ static int pixel_hit_sprite(Entity *owner, int16_t mouse_x, int16_t mouse_y,
     int lx = mouse_x - p.x;
     int ly = mouse_y - p.y;
     if (lx < 0 || lx >= p.drawn_w || ly < 0 || ly >= p.drawn_h) return 0;
+    if (EOFF(owner, ENT_OFF_FLAGS1, uint16_t) & EFLAG_HIT_BBOX) return 1;
 
     /* Drawn → atlas pixel. The scaled blit samples column i of a drawn row
      * at floor(i * src / drawn); 1:1 and 2x are the same formula. */
