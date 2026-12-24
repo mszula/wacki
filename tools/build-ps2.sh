@@ -98,6 +98,8 @@ docker run --rm --platform linux/amd64 \
              SDL_CFG='$SDL_CFLAGS' \
              SDL_LIB='$SDL_LIBS' \
              engine
+        # Built for this container; left behind, it breaks the next host make.
+        rm -f dist/embed-pe-data
     "
 
 bin=dist/wacki-ps2.elf

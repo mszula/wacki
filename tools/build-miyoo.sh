@@ -57,6 +57,8 @@ docker run --rm --platform linux/amd64 \
              CROSS_COMPILE=arm-linux-gnueabihf- \
              SDL2_CFG=/opt/mmiyoo/arm-buildroot-linux-gnueabihf/sysroot/usr/bin/sdl2-config \
              engine
+        # Built for this container; left behind, it breaks the next host make.
+        rm -f dist/embed-pe-data
         if [ "${WACKI_STRIP:-0}" = 1 ]; then
             echo "[miyoo] WACKI_STRIP=1 — stripping release binary"
             arm-linux-gnueabihf-strip --strip-all dist/wacki-miyoo
