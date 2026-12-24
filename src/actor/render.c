@@ -369,7 +369,7 @@ void EntityRenderAll(Entity *head)
         }
 
         /* ---- the regular sprite blit -------------------------------- */
-        int scaled = scale && scale != 100;
+        int scaled = scale && scale != SCALE_PCT_NATIVE;
         int blit_w = fw, blit_h = fh;
 
         if (scaled) {

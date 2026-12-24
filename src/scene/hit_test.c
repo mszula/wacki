@@ -55,9 +55,6 @@ extern Entity *EntityListAt   (int click_list, int idx);
  * the visible pixels. The original supports it but no script sets it. */
 #define EFLAG_HIT_BBOX                0x1000
 
-/* +0x58 value meaning "native size"; 0 = scale never set, same effect. */
-#define SCALE_PCT_NATIVE              100
-
 /* ---- helpers ------------------------------------------------------- */
 
 /* Where the renderer puts a sprite's current frame on screen. */

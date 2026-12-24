@@ -130,4 +130,8 @@
 /* Scale clamp: drawn scale_pct at +0x58 may not exceed 160 %. */
 #define ENT_SCALE_MAX           0xA0
 
+/* Scale at which a sprite has its atlas size. 0 = scale never set, which
+ * has the same effect. */
+#define SCALE_PCT_NATIVE        100
+
 #endif /* WACKI_ENTITY_OFFSETS_H */
