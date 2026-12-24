@@ -304,11 +304,11 @@ uint32_t    g_scene_bg_size = 0;
 
 /* Walkability bitmap globals (set by op 0x2C BG MASK SETUP path). */
 const uint8_t *g_walk_fld_pixels = NULL;
-uint16_t       g_walk_fld_w      = 0;
-uint16_t       g_walk_fld_h      = 0;
-uint16_t       g_walk_fld_stride = 0;
-uint16_t       g_walk_fld_ox     = 0;
-uint16_t       g_walk_fld_oy     = 0;
+int            g_walk_fld_w      = 0;
+int            g_walk_fld_h      = 0;
+int            g_walk_fld_stride = 0;
+int            g_walk_fld_ox     = 0;
+int            g_walk_fld_oy     = 0;
 
 /* Mouse coordinates — stubs.c speech balloon uses them. */
 int16_t g_mouse_x = 0;
