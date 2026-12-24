@@ -24,7 +24,6 @@
 
 /* ---- engine symbols the menu code links against -------------------- */
 
-uint8_t    g_rmb_clicked;
 uint16_t   g_key_state;
 uint8_t    g_pause_menu_request;
 uint8_t    g_quicksave_request;

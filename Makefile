@@ -278,7 +278,9 @@ TEST_ENGINE_SRCS = \
 # Tests reuse the engine's warnings but use a stub SDL.h (tests/sdl_stub) instead
 # of the system SDL2 headers; -I tests/sdl_stub MUST come first so the stub wins
 # script.c's `#include <SDL.h>`. gnu11 makes _Static_assert first-class.
-TEST_CFLAGS = -O2 -Wall -Wextra -Wpedantic \
+# -fno-common: Apple's compiler merges a global that two test files define, GNU ld
+# refuses it. Fail on every host, not first in CI.
+TEST_CFLAGS = -O2 -fno-common -Wall -Wextra -Wpedantic \
               -Wno-unused-parameter -Wno-pointer-sign \
               -Wno-language-extension-token \
               -fno-strict-aliasing \
@@ -356,7 +358,7 @@ $(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) $(TEST_HDRS) | $(DIST)
 # the engine's -fno-strict-aliasing. Leak detection is off to match
 # tools/smoke-runner.sh. This is the leg to wire into CI; it needs neither
 # SDL2 nor WACKI.EXE.
-TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer \
+TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer -fno-common \
                    -fsanitize=address -fsanitize=undefined \
                    -fno-sanitize=alignment -fno-strict-aliasing \
                    -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign \
