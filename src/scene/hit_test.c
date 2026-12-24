@@ -18,7 +18,9 @@
  *
  * Both walk g_click_list_head via EntityListAt/Count. Sprite payloads
  * (kind=1) carry a verb table indexed by current frame; mask payloads
- * (kind=2) pre-bake the verb at registration time.
+ * (kind=2) pre-bake the verb at registration time. The part of a sprite
+ * hidden behind nearer scenery takes no clicks; those masks are in the
+ * render list.
  */
 
 #include "wacki.h"
@@ -35,7 +37,8 @@ extern Entity *EntityListAt   (int click_list, int idx);
 
 #define NEUTRAL_VERB                  0x26
 
-/* Iterator selector for EntityListAt/Count. */
+/* Iterator selectors for EntityListAt/Count. */
+#define RENDER_LIST_INDEX             0
 #define CLICK_LIST_INDEX              1
 
 /* 1bpp mask: MSB packing (each byte stores 8 pixels left-to-right). */
@@ -179,38 +182,6 @@ static const uint8_t *unpack_frame(const AnimAsset *atlas, uint16_t frame,
     return u->pixels;
 }
 
-/* Pixel test for a kind=1 click descriptor: is the sprite's visible pixel
- * under the mouse? Also returns the current frame so the verb-table lookup
- * can use it. */
-static int pixel_hit_sprite(Entity *owner, int16_t mouse_x, int16_t mouse_y,
-                            uint16_t *out_frame)
-{
-    SpritePlacement p;
-    *out_frame = 0;
-    if (!place_sprite(owner, &p)) return 0;
-    *out_frame = p.frame;
-
-    int lx = mouse_x - p.x;
-    int ly = mouse_y - p.y;
-    if (lx < 0 || lx >= p.drawn_w || ly < 0 || ly >= p.drawn_h) return 0;
-    if (EOFF(owner, ENT_OFF_FLAGS1, uint16_t) & EFLAG_HIT_BBOX) return 1;
-
-    /* Drawn → atlas pixel. The scaled blit samples column i of a drawn row
-     * at floor(i * src / drawn); 1:1 and 2x are the same formula. */
-    int sx = lx * p.src_w / p.drawn_w;
-    int sy = ly * p.src_h / p.drawn_h;
-    if (p.mirrored) sx = p.src_w - 1 - sx;
-    int index = sy * p.src_w + sx;
-
-    const uint8_t *px = p.atlas->pixel_ptrs[p.frame];
-    if (!px) return 0;
-    if (p.atlas->kind == ATLAS_KIND_RLE) {
-        px = unpack_frame(p.atlas, p.frame, px, p.src_w * p.src_h);
-        return px && px[index] != 0;
-    }
-    return index < AnimFrameRleSrcLen(p.atlas, px) && px[index] != 0;
-}
-
 /* Pixel test for a kind=2 mask click descriptor. The mask flag at
  * owner+0x14 selects the test mode; ACTIVE bit (or ALWAYS_HIT override)
  * must be set or the mask doesn't fire at all. */
@@ -257,6 +228,58 @@ static int pixel_hit_mask(Entity *owner, int16_t mouse_x, int16_t mouse_y)
          * walk handles that naturally by simply skipping the entry. */
         return 0;
     }
+}
+
+/* Is this point of the sprite hidden by scenery in front of it? Same rule
+ * as in EntityRenderAll: an active mask with a larger depth than the
+ * sprite's cuts its shape out of the sprite. */
+static int hidden_by_mask(const Entity *sprite, int16_t x, int16_t y)
+{
+    if (!(EOFF(sprite, ENT_OFF_FLAGS1, uint16_t) & EFLAG_CUT_BY_MASKS)) return 0;
+    int16_t depth = EOFF(sprite, ENT_OFF_FOOT_Y, int16_t);
+
+    int n = EntityListCount(RENDER_LIST_INDEX);
+    for (int i = 0; i < n; ++i) {
+        Entity *mask = EntityListAt(RENDER_LIST_INDEX, i);
+        if (!mask || EOFF(mask, CLICK_OFF_KIND, uint16_t) != CLICK_KIND_MASK) continue;
+        if (EOFF(mask, ENT_OFF_CLICK_FOOT_Y, int16_t) > depth && pixel_hit_mask(mask, x, y))
+            return 1;
+    }
+    return 0;
+}
+
+/* Pixel test for a kind=1 click descriptor: is the sprite's visible pixel
+ * under the mouse? Also returns the current frame so the verb-table lookup
+ * can use it. */
+static int pixel_hit_sprite(Entity *owner, int16_t mouse_x, int16_t mouse_y,
+                            uint16_t *out_frame)
+{
+    SpritePlacement p;
+    *out_frame = 0;
+    if (!place_sprite(owner, &p)) return 0;
+    *out_frame = p.frame;
+
+    int lx = mouse_x - p.x;
+    int ly = mouse_y - p.y;
+    if (lx < 0 || lx >= p.drawn_w || ly < 0 || ly >= p.drawn_h) return 0;
+    if (EOFF(owner, ENT_OFF_FLAGS1, uint16_t) & EFLAG_HIT_BBOX) return 1;
+
+    /* Drawn → atlas pixel. The scaled blit samples column i of a drawn row
+     * at floor(i * src / drawn); 1:1 and 2x are the same formula. */
+    int sx = lx * p.src_w / p.drawn_w;
+    int sy = ly * p.src_h / p.drawn_h;
+    if (p.mirrored) sx = p.src_w - 1 - sx;
+    int index = sy * p.src_w + sx;
+
+    const uint8_t *px = p.atlas->pixel_ptrs[p.frame];
+    if (!px) return 0;
+    if (p.atlas->kind == ATLAS_KIND_RLE) {
+        px = unpack_frame(p.atlas, p.frame, px, p.src_w * p.src_h);
+        if (!px) return 0;
+    } else if (index >= AnimFrameRleSrcLen(p.atlas, px)) {
+        return 0;
+    }
+    return px[index] != 0 && !hidden_by_mask(owner, mouse_x, mouse_y);
 }
 
 /* Resolve the verb id for a click descriptor that just matched the
