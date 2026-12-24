@@ -213,16 +213,19 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
  * back what the outer one had bound; it must never see, restore or free
  * the outer run's slots. */
 typedef struct DialogStackSlot {
-    Entity    *entity;          /* speaker entity (NULL if not resolved) */
-    AnimAsset *asset;           /* loaded dialog asset (FreeAsset on pop) */
+    /* Speaker entity. A queued click can destroy it or load another room
+     * while a line plays; the rest of the dialog then goes on without it. */
+    WeakRef    entity;
+    AnimAsset *asset;           /* loaded dialog asset (freed on pop) */
     uint32_t   opts_hash;       /* horner fold of opts bytes — port fidelity */
     uint32_t   talk_anim_va;    /* PE VA of mouth-cycle bytecode (op 0x52's
                                  * 4th arg). Bound to entity[+BYTECODE_SLOT]
                                  * by Activate; restored by Restore. */
     /* What entity[+ATLAS_SLOT] and entity[+BYTECODE_SLOT] pointed at when
      * pushed. Real pointers, not slot numbers: a queued click can load a
-     * room while a line plays, and a room load renumbers the slots. */
-    void      *atlas_backup;
+     * room while a line plays, and a room load renumbers the slots. It
+     * also frees the old room's assets; bytecode is never freed. */
+    WeakRef    atlas_backup;
     void      *bytecode_backup;
 } DialogStackSlot;
 
@@ -252,6 +255,22 @@ static void dialog_reset_speaker_state(Entity *e)
     EOFF(e, ENT_OFF_PC,            uint16_t) = 0;
     EOFF(e, ENT_OFF_WALKER_DY_REM, uint32_t) = 0;
     EOFF(e, ENT_OFF_WALKER_DX_REM, uint32_t) = 0;
+}
+
+/* Give the speaker of `slot` its own look back. */
+static void dialog_restore_speaker(DialogStackSlot *slot)
+{
+    Entity *e = (Entity *)slot->entity.target;
+    if (!e) return;
+
+    /* A hero whose borrowed sheet went with its room wears its own. */
+    AnimAsset *atlas = (AnimAsset *)slot->atlas_backup.target;
+    if (!atlas) atlas = HeroWalkSheet(e);
+
+    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(atlas);
+    dialog_reset_speaker_state(e);
+    EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(slot->bytecode_backup);
+    EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
 }
 
 /* ---- per-line audio + balloon playback ---------------------------- */
@@ -346,7 +365,7 @@ static void DialogActivateTopSpeaker(DialogStack *stack)
 {
     if (stack->count == 0) return;
     DialogStackSlot *slot = &stack->slot[stack->count - 1];
-    Entity *e = slot->entity;
+    Entity *e = (Entity *)slot->entity.target;
     if (!e || !slot->asset) return;
 
     EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(slot->asset);
@@ -364,14 +383,7 @@ static void DialogActivateTopSpeaker(DialogStack *stack)
 static void DialogRestoreTopSpeaker(DialogStack *stack)
 {
     if (stack->count == 0) return;
-    DialogStackSlot *slot = &stack->slot[stack->count - 1];
-    Entity *e = slot->entity;
-    if (!e) return;
-
-    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(slot->atlas_backup);
-    dialog_reset_speaker_state(e);
-    EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(slot->bytecode_backup);
-    EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
+    dialog_restore_speaker(&stack->slot[stack->count - 1]);
 }
 
 /* ---- DialogStackPush / Pop ---------------------------------------- */
@@ -391,7 +403,6 @@ static int DialogStackPush(DialogStack *stack, Entity *speaker,
     }
 
     DialogStackSlot *slot = &stack->slot[stack->count];
-    slot->entity       = speaker;
     slot->talk_anim_va = talk_anim_va;
 
     /* Horner fold over opts (original: `h = h*2 + b`). */
@@ -401,10 +412,6 @@ static int DialogStackPush(DialogStack *stack, Entity *speaker,
     }
     slot->opts_hash = h;
 
-    /* Even if some are NULL (no current atlas) we still record. */
-    slot->atlas_backup    = ent_ptr_resolve(EOFF(speaker, ENT_OFF_ATLAS_SLOT,    uint32_t));
-    slot->bytecode_backup = ent_ptr_resolve(EOFF(speaker, ENT_OFF_BYTECODE_SLOT, uint32_t));
-
     /* Original commits the slot ONLY if load succeeded; we mirror
      * that — on failure, don't bump count. */
     AnimAsset *a = LoadAssetFromDtaBase(dialog_name);
@@ -413,6 +420,12 @@ static int DialogStackPush(DialogStack *stack, Entity *speaker,
         return -1;
     }
     slot->asset = a;
+
+    /* Even if some are NULL (no current atlas) we still record. */
+    WeakRefSet(&slot->entity, speaker);
+    WeakRefSet(&slot->atlas_backup,
+               ent_ptr_resolve(EOFF(speaker, ENT_OFF_ATLAS_SLOT, uint32_t)));
+    slot->bytecode_backup = ent_ptr_resolve(EOFF(speaker, ENT_OFF_BYTECODE_SLOT, uint32_t));
 
     ++stack->count;
     return stack->count;
@@ -433,18 +446,11 @@ static void DialogStackPop(DialogStack *stack)
 {
     for (int i = 0; i < stack->count; ++i) {
         DialogStackSlot *slot = &stack->slot[i];
-        Entity *e = slot->entity;
-        if (e) {
-            EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(slot->atlas_backup);
-            dialog_reset_speaker_state(e);
-            EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
-            EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(slot->bytecode_backup);
-        }
-        if (slot->asset) {
-            FreeAsset(slot->asset);
-            slot->asset = NULL;
-        }
-        slot->entity = NULL;
+        dialog_restore_speaker(slot);
+        WeakRefDrop(&slot->entity);
+        WeakRefDrop(&slot->atlas_backup);
+        ReleaseAsset(slot->asset);
+        slot->asset = NULL;
     }
     stack->count = 0;
 }

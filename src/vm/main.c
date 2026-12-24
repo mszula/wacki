@@ -367,15 +367,22 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             extern Entity *FindEntityByVerbId(uint16_t verb_id);
             Entity *e = FindEntityByVerbId(reg_id);
             if (e) {
-                uint8_t *eb = (uint8_t *)e;
+                /* A queued script can destroy `e` in any tick below, here
+                 * and in the two waits that follow. */
+                WeakRef awaited;
+                WeakRefSet(&awaited, e);
+                const uint8_t *eb;
                 int safety = 2000;
                 while (safety-- > 0 &&
+                       (eb = (const uint8_t *)awaited.target) != NULL &&
                        (*(uint32_t *)(eb + 0x4C) || *(uint32_t *)(eb + 0x50))) {
                     ProcessGameFrameTick();
                     if (PlatformShouldQuit() || g_game_over_code) break;
                     EnginePaceFrame(33);
                 }
-                if (safety <= 0) {
+                eb = (const uint8_t *)awaited.target;
+                WeakRefDrop(&awaited);
+                if (safety <= 0 && eb) {
                     LOG_INFO("vm-wait", "OP_WAIT_ENTITY_IDLE id=0x%04X "
                                         "WATCHDOG — walk_dx=%u walk_dy=%u",
                              reg_id,
@@ -394,15 +401,20 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             Entity *e = FindEntityByVerbId(reg_id);
             uint16_t target = (len >= 2) ? pc[2] : 0;
             if (e) {
-                uint8_t *eb = (uint8_t *)e;
+                WeakRef awaited;
+                WeakRefSet(&awaited, e);
+                const uint8_t *eb;
                 int safety = 2000;
                 while (safety-- > 0 &&
+                       (eb = (const uint8_t *)awaited.target) != NULL &&
                        *(uint16_t *)(eb + 0x30) != target) {
                     ProcessGameFrameTick();
                     if (PlatformShouldQuit() || g_game_over_code) break;
                     EnginePaceFrame(33);
                 }
-                if (safety <= 0) {
+                eb = (const uint8_t *)awaited.target;
+                WeakRefDrop(&awaited);
+                if (safety <= 0 && eb) {
                     LOG_INFO("vm-wait", "OP_WAIT_ANIM_FRAME id=0x%04X "
                                         "WATCHDOG — target=%u got=%u",
                              reg_id, (unsigned)target,
@@ -420,14 +432,20 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             void *e = FindUpdateRegistration(2, reg_id);
             if (e) {
                 uint16_t target = a1;
-                uint8_t *eb = (uint8_t *)e;
+                WeakRef awaited;
+                WeakRefSet(&awaited, e);
+                const uint8_t *eb;
                 int safety = 2000;
-                while (safety-- > 0 && *(uint16_t *)(eb + 0x30) != target) {
+                while (safety-- > 0 &&
+                       (eb = (const uint8_t *)awaited.target) != NULL &&
+                       *(uint16_t *)(eb + 0x30) != target) {
                     ProcessGameFrameTick();
                     if (PlatformShouldQuit() || g_game_over_code) break;
                     EnginePaceFrame(33);
                 }
-                if (safety <= 0) {
+                eb = (const uint8_t *)awaited.target;
+                WeakRefDrop(&awaited);
+                if (safety <= 0 && eb) {
                     LOG_INFO("vm-wait", "OP_WAIT_KIND2_FRAME id=0x%04X "
                                         "WATCHDOG — target=%u got=%u",
                              reg_id, (unsigned)target,

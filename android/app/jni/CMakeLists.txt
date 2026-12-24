@@ -86,6 +86,7 @@ set(WACKI_SRCS
     ${WACKI_ROOT}/src/actor/intern.c
     ${WACKI_ROOT}/src/actor/registration.c
     ${WACKI_ROOT}/src/actor/list.c
+    ${WACKI_ROOT}/src/actor/release.c
     ${WACKI_ROOT}/src/actor/vm.c
     ${WACKI_ROOT}/src/actor/render.c
     ${WACKI_ROOT}/src/actor/alloc.c

@@ -458,7 +458,7 @@ static void ensure_stage_va_default(void)
 }
 
 /* Drive one stage's gameplay loop: load the start komnata, run
- * play_demo_scene until it returns, then clear entity list + silence
+ * play_demo_scene until it returns, then free the last room + silence
  * any looping per-room SFX. */
 static void run_initial_komnata_scene(uint16_t cur_komnata)
 {
@@ -474,9 +474,8 @@ static void run_initial_komnata_scene(uint16_t cur_komnata)
 
     (void)play_demo_scene((const DemoScene *)g_current_scene);
 
-    extern void EntityListClearAll(void);
     extern void ResetFrameSfxState(void);
-    EntityListClearAll();
+    ReleaseRoom();
     /* Silence any looping (N,M) SFX still mixing — the original frees
      * every per-komnata asset on gameplay exit; SampleTable destructors
      * stop their wavs. Without this, a [sampl] WAV (N,M) loop started

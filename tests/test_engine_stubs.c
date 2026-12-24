@@ -210,6 +210,19 @@ void test_inject_entity_for_update(Entity *e, uint16_t kind, uint16_t id)
     RegisterEntityForUpdate(e, kind, id);
 }
 
+AnimAsset *test_asset_copy(const AnimAsset *model)
+{
+    extern void *xmalloc(uint32_t sz);
+    AnimAsset *a = (AnimAsset *)xmalloc(sizeof *a);
+    *a = *model;
+    if (model->pixel_ptrs) {
+        uint32_t size = model->frame_count * (uint32_t)sizeof *a->pixel_ptrs;
+        a->pixel_ptrs = (uint8_t **)xmalloc(size);
+        memcpy(a->pixel_ptrs, model->pixel_ptrs, size);
+    }
+    return a;
+}
+
 void test_inject_entity_for_verb(Entity *e, uint16_t verb_id)
 {
     /* Production FindEntityByVerbId (stubs.c:1966-2006) walks the click
@@ -270,6 +283,9 @@ uint8_t   g_rmb_clicked;
 const DemoScene *g_current_scene = NULL;
 uint16_t  g_held_item    = 0x26;          /* default = empty/sentinel */
 uint32_t  g_stage_va     = 0;
+/* The heroes' walk sheets, loaded by scene/preload.c in the game. */
+AnimAsset *g_ebek_atlas = NULL;
+AnimAsset *g_fjej_atlas = NULL;
 /* g_panel_verb_tab is now defined by src/hud/panel.c (in TEST_ENGINE_SRCS). */
 
 /* ProcessGameFrameTick — game.c provides. Wait loops in script.c

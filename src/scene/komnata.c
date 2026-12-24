@@ -9,7 +9,7 @@
  *
  *   1. Look up name + flags + enter/secondary script addresses in
  *      the stage's komnata table.
- *   2. Tear down the previous room (entity lists, visible masks,
+ *   2. Free the previous room (entities, assets, visible masks,
  *      frame SFX state, positional sound queue).
  *   3. Reset perspective globals + actor walker state so the
  *      previous room's biases don't leak into the new one.
@@ -38,7 +38,6 @@ extern uint16_t       g_perspective_min;
 extern uint16_t       g_perspective_step;
 extern Entity        *g_actor[2];
 
-extern void  EntityListClearAll(void);
 extern void  VisibleMasksReset(void);
 extern void  ResetFrameSfxState(void);
 extern void  SoundQueueReset(void);
@@ -165,11 +164,11 @@ static int find_komnata_entry(uint32_t stage_va, uint16_t id,
     return 1;
 }
 
-/* Tear down the previous room — entity lists, mask cache, per-frame
+/* Tear down the previous room — entities and assets, mask cache, per-frame
  * SFX state, positional sound queue. */
 static void clear_previous_room(void)
 {
-    EntityListClearAll();
+    ReleaseRoom();
     VisibleMasksReset();
     ResetFrameSfxState();
     SoundQueueReset();

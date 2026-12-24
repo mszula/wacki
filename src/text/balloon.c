@@ -211,8 +211,7 @@ static void clear_speech_balloon(void)
     if (!g_speech_balloon) return;
 
     UnlinkEntity(g_speech_balloon);
-    if (g_speech_balloon->pixels) xfree(g_speech_balloon->pixels);
-    xfree(g_speech_balloon);
+    FreeEntity(g_speech_balloon);
     g_speech_balloon = NULL;
 }
 

@@ -372,7 +372,7 @@ TEST(ops_destroying_by_id_take_it_as_written)
     for (uint8_t op = 0x31; op <= 0x32; ++op) {
         reset_vm();
         clear_registrations();
-        RegisterEntityForUpdate((Entity *)&s_prop, KIND_ASSET, PROP_ID);
+        RegisterEntityForUpdate((Entity *)test_asset_copy(&s_prop), KIND_ASSET, PROP_ID);
         run_op_on_prop(0x30, 4);
         run_op_on_prop(op, 1);
         void *entity = FindUpdateRegistration(KIND_ENTITY, PROP_ID);

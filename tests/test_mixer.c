@@ -11,6 +11,7 @@
 
 #include "test.h"
 #include "wacki.h"
+#include "test_engine_stubs.h"
 #include "fake_audio.h"
 #include "../src/audio/mixer_internal.h"
 
@@ -490,8 +491,9 @@ TEST(script_that_frees_an_asset_stops_its_sound)
               "[animacja] drzwi.wyc\n[sampl] creak.wav (0,)\n");
     loop_wav("music.wav", 100, 1000);
     loop_wav("creak.wav", 100, 5000);
-    RegisterEntityForUpdate((Entity *)&old_asset, 1, 77);
-    RegisterEntityForUpdate((Entity *)&new_asset, 1, 77);
+    EntityListClearAll();                  /* other suites leave things */
+    RegisterEntityForUpdate((Entity *)test_asset_copy(&old_asset), 1, 77);
+    RegisterEntityForUpdate((Entity *)test_asset_copy(&new_asset), 1, 77);
 
     /* No entity has id 77: an actor plays the animation. Only the older of
      * the two assets goes. */

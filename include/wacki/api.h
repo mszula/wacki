@@ -21,7 +21,8 @@
  *   File-I/O shim (fopen_cyg)   (storage HAL: platform/sdl/file_host.c, ps2)
  *   Inventory + HUD             (src/hud)
  *   Sound queue                 (src/audio/sound_queue.c)
- *   Pointer-slot intern         (src/actor/intern.c) */
+ *   Pointer-slot intern         (src/actor/intern.c)
+ *   Freeing a room              (src/actor/release.c) */
 
 #ifndef WACKI_API_H
 #define WACKI_API_H
@@ -295,6 +296,40 @@ uint32_t ent_ptr_intern(void *p);
 void    *ent_ptr_resolve(uint32_t slot);
 void     ent_ptr_reset(void);   /* drop all slots; slot 0 stays NULL */
 
+/* ---- actor/release.c — the end of entities and assets ------------ */
+
+/* A pointer to an entity or an asset held across a frame tick. Any tick can
+ * run a queued script that destroys the thing or loads another room;
+ * `target` turns NULL then. Between Set and Drop the WeakRef must stay
+ * where it is. */
+typedef struct WeakRef
+{
+    void           *target;
+    struct WeakRef *next;
+} WeakRef;
+void WeakRefSet(WeakRef *ref, void *target);
+void WeakRefDrop(WeakRef *ref);
+/* `target` is about to be freed (FreeEntity and ReleaseAsset call this). */
+void WeakRefsExpire(const void *target);
+
+/* Free everything the current room owns. The heroes stay, with their click
+ * payloads, back on their own walk sheets. The caller silences the room
+ * (ResetFrameSfxState). */
+void ReleaseRoom(void);
+/* Free an asset now: its sounds stop, nothing may show it any more. */
+void ReleaseAsset(AnimAsset *a);
+/* Hand over an asset that lost its id (op 0x31). The next
+ * SweepRetiredAssets with nothing showing it frees it, or ReleaseRoom. */
+void RetireAsset(AnimAsset *a);
+void SweepRetiredAssets(void);
+/* A hero's own sheet (ebek.wyc / fjej.wyc); NULL for any other entity. */
+AnimAsset *HeroWalkSheet(const Entity *e);
+
+/* The table of ops 0x35-0x3A (script_bridge/entity.c). */
+void ForgetSavedEntityState(void);
+void ForgetSavedAtlas(const AnimAsset *a);
+int  IsAtlasSaved(const AnimAsset *a);
+
 /* Entity list management. Two parallel lists — render (drawables)
  * and click (hotspots). `LinkEntityToList` takes the address of a
  * head global (g_render_list_head or g_click_list_head) and routes
@@ -370,7 +405,7 @@ int KomnataExists(uint16_t stage, uint16_t id);
  *   - locate entry in komnata array at stage+0
  *   - set g_cur_komnata = id
  *   - palette fade out (deferred)
- *   - clear entity lists (EntityListClearAll + VisibleMasksReset +
+ *   - free the previous room (ReleaseRoom + VisibleMasksReset +
  *     ResetFrameSfxState)
  *   - run enter_script (entry+6)
  *   - palette fade in
