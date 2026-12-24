@@ -407,6 +407,8 @@ int32_t ftell_cyg(CygFile *f)
  * s_aread_seekreq. The underlying bytes come through the fopen_cyg/... shim
  * (the PS2 file backend above). */
 #define AREAD_RING (2 * 1024 * 1024)          /* ~2.4 s at the AVI bitrate */
+#define AREAD_MAX_FAILS  10    /* failed reads in a row before giving up; the
+                                * drive already retries inside each of them */
 static uint8_t  s_aread_ring[AREAD_RING] __attribute__((aligned(64)));
 static char     s_aread_stack[16 * 1024]  __attribute__((aligned(16)));
 static CygFile *s_aread_cf       = NULL;
@@ -414,12 +416,16 @@ static int32_t  s_aread_filesize = 0;
 static volatile uint32_t s_aread_wpos = 0, s_aread_rpos = 0;
 static volatile int32_t  s_aread_rfilepos = 0, s_aread_wfilepos = 0;
 static volatile int32_t  s_aread_seekreq = -1;
-static volatile int      s_aread_run = 0, s_aread_eof = 0, s_aread_alive = 0;
+static volatile int      s_aread_run = 0, s_aread_alive = 0;
+/* No more bytes will come: end of file, or the disc stopped answering. Set
+ * only after the last bytes were published through s_aread_wpos. */
+static volatile int      s_aread_eof = 0;
 static int               s_aread_tid = -1;
 
 static void aread_thread(void *arg)
 {
     (void)arg;
+    int fails = 0;                                   /* reads failed in a row */
     s_aread_alive = 1;
     while (s_aread_run) {
         if (s_aread_seekreq >= 0) {                  /* consumer asked to reposition */
@@ -428,10 +434,12 @@ static void aread_thread(void *arg)
             s_aread_rpos = s_aread_wpos = 0;
             s_aread_rfilepos = s_aread_wfilepos = t;
             s_aread_eof = (t >= s_aread_filesize);
+            fails = 0;
             s_aread_seekreq = -1;
             continue;
         }
-        if (s_aread_wfilepos >= s_aread_filesize) { s_aread_eof = 1; SDL_Delay(2); continue; }
+        if (s_aread_wfilepos >= s_aread_filesize) s_aread_eof = 1;
+        if (s_aread_eof) { SDL_Delay(2); continue; }     /* idle until a seek */
         uint32_t used  = (s_aread_wpos - s_aread_rpos + AREAD_RING) % AREAD_RING;
         uint32_t freeb = AREAD_RING - used - 1;
         if (freeb < 4096) { SDL_Delay(1); continue; }     /* ring full → wait */
@@ -442,7 +450,13 @@ static void aread_thread(void *arg)
         uint32_t favail = (uint32_t)(s_aread_filesize - s_aread_wfilepos);
         if (n > favail) n = favail;
         uint32_t got = fread_cyg(s_aread_ring + s_aread_wpos, 1, n, s_aread_cf);
-        if (got == 0) { s_aread_eof = 1; SDL_Delay(2); continue; }
+        if (got == 0) {
+            if (fails < AREAD_MAX_FAILS) ++fails;
+            else                         s_aread_eof = 1;
+            SDL_Delay(2);
+            continue;
+        }
+        fails = 0;
         SyncDCache(s_aread_ring + s_aread_wpos, s_aread_ring + s_aread_wpos + got);
         s_aread_wpos = (s_aread_wpos + got) % AREAD_RING;
         s_aread_wfilepos += (int32_t)got;
@@ -470,7 +484,12 @@ int plat_flic_open(const char *path)
     th.initial_priority = 36;            /* below audio (32), above game (40) */
     th.attr = 0; th.option = 0;
     s_aread_tid = CreateThread(&th);
-    if (s_aread_tid >= 0) StartThread(s_aread_tid, NULL);
+    if (s_aread_tid < 0) {               /* no reader → every read would wait */
+        fclose_cyg(s_aread_cf);
+        s_aread_cf = NULL;
+        return 0;
+    }
+    StartThread(s_aread_tid, NULL);
     return 1;
 }
 
@@ -479,9 +498,15 @@ uint32_t plat_flic_read(void *dst, uint32_t n)
     uint8_t *d = (uint8_t *)dst;
     uint32_t got = 0;
     while (got < n) {
+        /* Order matters: eof first. Seen after an empty ring it could belong
+         * to bytes published between the two reads, and would drop them. */
+        int      eof   = s_aread_eof;
         uint32_t avail = (s_aread_wpos - s_aread_rpos + AREAD_RING) % AREAD_RING;
         if (avail == 0) {
-            if (s_aread_eof && s_aread_rfilepos >= s_aread_filesize) break;
+            /* NOTE: eof can come before the file size on an unreadable disc.
+             * The short read makes flic.c end the cutscene; waiting for the
+             * rest would freeze the game for good. */
+            if (eof) break;
             SDL_Delay(1);                /* underrun — wait for the reader */
             continue;
         }
