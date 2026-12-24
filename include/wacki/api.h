@@ -322,7 +322,7 @@ void ApplySavedSettings(void);
 
 /* ---- font.c ------------------------------------------------------ */
 
-FontHandle *ParseFutFontFile(const uint8_t *raw);
+FontHandle *ParseFutFontFile(const uint8_t *raw, uint32_t size);
 int         MeasureTextLine(FontHandle *f, const uint8_t *text);
 void        RenderTextLineToBuffer(TextRenderTarget *t, const uint8_t *text);
 uint16_t    FindKeyInTaggedTable(const char *table, char tag, int16_t key);

@@ -61,7 +61,7 @@ static void preload_default_font(void)
         LOG_INFO("init", "%s not found in archive", FONT_FILENAME);
         return;
     }
-    g_default_font = ParseFutFontFile((const uint8_t *)fbuf);
+    g_default_font = ParseFutFontFile((const uint8_t *)fbuf, fsz);
     if (!g_default_font) {
         LOG_INFO("init", "%s parse failed", FONT_FILENAME);
         xfree(fbuf);
