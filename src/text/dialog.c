@@ -105,9 +105,9 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
                                char *out_speaker)
 {
     const uint8_t *ss = *pss;
-    if (out_wav)     out_wav[0]     = 0;
-    if (out_text)    out_text[0]    = 0;
-    if (out_speaker) *out_speaker   = 0;
+    out_wav[0]   = 0;
+    out_text[0]  = 0;
+    *out_speaker = 0;
 
     static const char  SAMPL_TAG[] = "[sampl]";
     static const size_t SAMPL_LEN  = sizeof SAMPL_TAG - 1;
@@ -166,7 +166,6 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
             sp = 'f'; tag_len = 4;
         } else if (p + 5 <= block_end && memcmp(p, "[nic]", 5) == 0) {
             /* Silent block — no speaker, no text. Consume + bail. */
-            p += 5;
             *pss = block_end;
             return 1;
         } else {
@@ -186,7 +185,7 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
         while (tn > 0 && (out_text[tn-1] == ' ' || out_text[tn-1] == '\t'))
             --tn;
         out_text[tn] = 0;
-        if (out_speaker) *out_speaker = sp;
+        *out_speaker = sp;
         break;
     }
 
