@@ -1,0 +1,279 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Mateusz Szuła
+ *
+ * tests/test_dialog_stack.c — who owns the dialogue speakers (op 0x52 / 0x53).
+ *
+ * Runs real scripts through RunScriptInterpreter. Op 0x52 swaps the
+ * speaker's sprite sheet and script while lines play; the swap must be
+ * undone by the script run that made it, also when a second script starts
+ * a dialogue on the same actor in the middle of a line (a queued click
+ * runs inside the frame tick).
+ */
+
+#include "test.h"
+#include "wacki.h"
+#include "test_engine_stubs.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern int     RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
+                                    uint8_t *bytecode);
+extern int     PeLoaderInitFromMemory(const uint8_t *file, size_t fsz,
+                                      const char *label);
+extern void    PeLoaderFree(void);
+extern void    test_inject_entity_for_verb(Entity *e, uint16_t verb_id);
+extern void    test_set_click_list(Entity **list, int n);
+extern void   *g_dialogues_obj;
+extern uint8_t g_dialog_active;
+
+extern uint32_t g_stub_dialog_line_len;
+extern int      g_stub_dialog_line_calls;
+extern void   (*g_stub_frame_hook)(void);
+
+#define SPEAKER_VERB   0x29
+#define NOBODY_VERB    0x77
+
+#define OP_PUSH        0x52
+#define OP_PLAY        0x53
+#define OP_END_SCRIPT  0x56
+
+/* ---- synthetic PE: strings the script operands point at -------------- */
+
+#define IMAGE_BASE  0x00400000u
+#define SEC_VA_REL  0x00001000u
+#define SEC_RPTR    0x140u
+#define SEC_SIZE    0x100u
+#define ASSET_VA    0x00401000u            /* "TALK.WYC" */
+#define OPTS_VA     0x00401020u            /* ""         */
+#define SECTION_VA  0x00401030u            /* "hello"    */
+
+static uint8_t s_pe[SEC_RPTR + SEC_SIZE];
+
+static void put(size_t off, uint32_t v, size_t n) { memcpy(s_pe + off, &v, n); }
+
+static void build_pe(void)
+{
+    memset(s_pe, 0, sizeof s_pe);
+    memcpy(s_pe, "MZ", 2);
+    put(0x3C, 0x80, 4);
+    memcpy(s_pe + 0x80, "PE", 2);
+    put(0x84, 0x014C, 2);
+    put(0x86, 1, 2);                       /* one section */
+    put(0x94, 0x60, 2);                    /* optional header size */
+    put(0x96, 0x0103, 2);
+    put(0x98, 0x010B, 2);
+    put(0xB4, IMAGE_BASE, 4);
+    memcpy(s_pe + 0xF8, ".data", 5);
+    put(0x100, SEC_SIZE, 4);
+    put(0x104, SEC_VA_REL, 4);
+    put(0x108, SEC_SIZE, 4);
+    put(0x10C, SEC_RPTR, 4);
+    strcpy((char *)s_pe + SEC_RPTR + (ASSET_VA   - IMAGE_BASE - SEC_VA_REL), "TALK.WYC");
+    strcpy((char *)s_pe + SEC_RPTR + (SECTION_VA - IMAGE_BASE - SEC_VA_REL), "hello");
+}
+
+/* ---- archive with one tiny sprite sheet -------------------------------- */
+
+static const char kTmpDta[]    = "/tmp/wacki-test-dialog.dta";
+static const char kTmpGadki[]  = "/tmp/wacki-test-gadki.scr";
+
+#define SHEET_SIZE 64
+
+static uint32_t put_pkv2(uint8_t *out, const uint8_t *payload, uint32_t n)
+{
+    Pkv2Header h = { PKV2_MAGIC, 12 + n, n };
+    memcpy(out, &h, 12);
+    memcpy(out + 12, payload, n);
+    return 12 + n;
+}
+
+static int write_file(const char *path, const void *buf, size_t n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    size_t w = fwrite(buf, 1, n, f);
+    fclose(f);
+    return w == n;
+}
+
+static int write_archive(void)
+{
+    /* One 2x2 frame: header, four 1-entry tables, pixel table, pixels. */
+    uint8_t  sheet[SHEET_SIZE] = { 0 };
+    uint32_t magic = ASSET_MAGIC_ANIM, pixels = 0x20;
+    uint16_t head[6] = { 1, 0x14, 0x16, 0x18, 0x1A, 0x1C };
+    uint16_t two = 2;
+    memcpy(sheet, &magic, 4);
+    memcpy(sheet + 4, head, sizeof head);
+    memcpy(sheet + 0x14, &two, 2);
+    memcpy(sheet + 0x16, &two, 2);
+    memcpy(sheet + 0x1C, &pixels, 4);
+
+    uint8_t  blob[256] = { 0 }, dir[32] = { 0 };
+    uint32_t base = DTA_MAGIC_BASE, spis = DTA_MAGIC_SPIS, file_off = 4;
+    memcpy(blob, &base, 4);
+    uint32_t n = 4 + put_pkv2(blob + 4, sheet, sizeof sheet);
+    memcpy(blob + n, &spis, 4);
+    n += 4;
+    memcpy(dir, "TALK.WYC", 8);
+    memcpy(dir + 12, &file_off, 4);
+    uint32_t dir_size = put_pkv2(blob + n, dir, sizeof dir);
+    n += dir_size;
+    memcpy(blob + n, &dir_size, 4);
+    return write_file(kTmpDta, blob, n + 4);
+}
+
+/* ---- scripts ------------------------------------------------------------ */
+
+static size_t emit_push(uint32_t *p, uint16_t speaker)
+{
+    p[0] = OP_PUSH | (4u << 8) | ((uint32_t)speaker << 16);
+    p[1] = ASSET_VA;
+    p[2] = OPTS_VA;
+    p[3] = 0;                              /* no mouth script */
+    return 4;
+}
+
+static size_t emit_play(uint32_t *p)
+{
+    p[0] = OP_PLAY | (2u << 8);
+    p[1] = SECTION_VA;
+    return 2;
+}
+
+static size_t emit_end(uint32_t *p) { p[0] = OP_END_SCRIPT | (1u << 8); return 1; }
+
+static uint32_t s_talk[8];                 /* push, play, end */
+static uint32_t s_push_only[8];            /* push, end */
+
+/* ---- fixture ------------------------------------------------------------ */
+
+#define OWN_SCRIPT  0x1234u                /* stand-ins for the speaker's own */
+#define OWN_SHEET   0x5678u                /* script + sheet handles          */
+
+static Entity   s_speaker;
+static int      s_nested_runs;
+static uint32_t s_sheet_before_nested, s_sheet_after_nested;
+
+static uint32_t speaker_sheet(void)
+{
+    return EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT, uint32_t);
+}
+
+/* Stands in for FlushQueuedClicks: one more script during the first tick. */
+static void run_nested_dialogue(void)
+{
+    if (s_nested_runs++) return;
+    s_sheet_before_nested = speaker_sheet();
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    s_sheet_after_nested = speaker_sheet();
+}
+
+static int setup(void)
+{
+    static const char kGadki[] = "[rozmowa] hello\r\n[sampl] a.wav\r\n[nic]\r\n";
+
+    vm_stubs_reset();
+    build_pe();
+    PeLoaderFree();
+    PeLoaderInitFromMemory(s_pe, sizeof s_pe, "dialog-stack-test");
+    if (!write_archive() || !write_file(kTmpGadki, kGadki, sizeof kGadki - 1))
+        return 0;
+    if (!OpenDtaArchiveFile(kTmpDta)) return 0;
+
+    static uint64_t script_obj[8];
+    memset(script_obj, 0, sizeof script_obj);
+    if (!LoadScriptFile(script_obj, kTmpGadki)) return 0;
+    g_dialogues_obj = script_obj;
+
+    memset(&s_speaker, 0, sizeof s_speaker);
+    EOFF(&s_speaker, ENT_OFF_ATLAS_SLOT,    uint32_t) = OWN_SHEET;
+    EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t) = OWN_SCRIPT;
+    test_inject_entity_for_verb(&s_speaker, SPEAKER_VERB);
+
+    size_t n = emit_push(s_talk, SPEAKER_VERB);
+    n += emit_play(s_talk + n);
+    emit_end(s_talk + n);
+    n = emit_push(s_push_only, SPEAKER_VERB);
+    emit_end(s_push_only + n);
+
+    g_stub_dialog_line_len   = 1000;
+    g_stub_dialog_line_calls = 0;
+    s_nested_runs            = 0;
+    return 1;
+}
+
+static void teardown(void)
+{
+    g_stub_frame_hook      = NULL;
+    g_stub_dialog_line_len = 0;
+    g_dialogues_obj        = NULL;
+    test_set_click_list(NULL, 0);
+    PeLoaderFree();
+    remove(kTmpDta);
+    remove(kTmpGadki);
+}
+
+/* ---- tests -------------------------------------------------------------- */
+
+TEST(dialogue_restores_speaker)
+{
+    ASSERT_TRUE(setup());
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    ASSERT_EQ(g_stub_dialog_line_calls, 1);
+    ASSERT_EQ(speaker_sheet(), OWN_SHEET);
+    ASSERT_EQ(EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t), OWN_SCRIPT);
+    ASSERT_EQ(g_dialog_active, 0);
+    teardown();
+}
+
+/* The inner dialogue must leave the outer one's sheet bound (and alive);
+ * the outer one then puts back the speaker's own. */
+TEST(nested_run_leaves_outer_dialogue_alone)
+{
+    ASSERT_TRUE(setup());
+    g_stub_frame_hook = run_nested_dialogue;
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+
+    ASSERT_EQ(g_stub_dialog_line_calls, 2);
+    ASSERT_NE(s_sheet_before_nested, OWN_SHEET);
+    ASSERT_EQ(s_sheet_after_nested, s_sheet_before_nested);
+    ASSERT_EQ(speaker_sheet(), OWN_SHEET);
+    ASSERT_EQ(EOFF(&s_speaker, ENT_OFF_BYTECODE_SLOT, uint32_t), OWN_SCRIPT);
+    ASSERT_EQ(g_dialog_active, 0);
+    teardown();
+}
+
+TEST(script_end_releases_speakers)
+{
+    ASSERT_TRUE(setup());
+    RunScriptInterpreter(0, 0, (uint8_t *)s_push_only);
+    ASSERT_EQ(g_dialog_active, 0);
+    ASSERT_EQ(speaker_sheet(), OWN_SHEET);
+    teardown();
+}
+
+/* No speaker entity: the original opens no stack, and op 0x53 without a
+ * stack does nothing. */
+TEST(play_without_speaker_is_silent)
+{
+    ASSERT_TRUE(setup());
+    size_t n = emit_push(s_talk, NOBODY_VERB);
+    n += emit_play(s_talk + n);
+    emit_end(s_talk + n);
+    RunScriptInterpreter(0, 0, (uint8_t *)s_talk);
+    ASSERT_EQ(g_stub_dialog_line_calls, 0);
+    ASSERT_EQ(g_dialog_active, 0);
+    teardown();
+}
+
+SUITE(dialog_stack)
+{
+    RUN_TEST(dialogue_restores_speaker);
+    RUN_TEST(nested_run_leaves_outer_dialogue_alone);
+    RUN_TEST(script_end_releases_speakers);
+    RUN_TEST(play_without_speaker_is_silent);
+}

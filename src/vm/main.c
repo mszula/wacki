@@ -96,8 +96,12 @@ extern void ScriptCallWalkMode  (uint16_t id, int mode);
 extern void ScriptCallWalkTo    (uint16_t id, uint16_t target, int mode);
 extern void ScriptCallAttachProp(uint16_t actor, uint16_t prop, int keep);
 extern void ScriptCallShowText  (uint16_t actor, const char *text);
-extern int  ScriptCallDialogBegin(uint16_t actor, const char *a, const uint8_t *b, uint32_t c);
-extern void ScriptCallDialogEnd  (const char *result);
+/* Speakers pushed by op 0x52; NULL until a run pushes its first one. */
+struct DialogStack;
+extern int  ScriptCallDialogBegin  (struct DialogStack **owner, uint16_t actor,
+                                    const char *a, const uint8_t *b, uint32_t c);
+extern void ScriptCallDialogEnd    (struct DialogStack **owner, const char *result);
+extern void ScriptCallDialogRelease(struct DialogStack **owner);
 
 /* Register-file accessors (var_get/var_set) and bytecode scanners
  * (skip_to_endif, find_label) live in src/vm/parser.{c,h} (included
@@ -138,6 +142,10 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
     uint32_t dlg_ptr    [6] = {0};
     uint32_t dlg_data   [6] = {0};
     uint16_t dlg_count       = 0;
+
+    /* The run's own dialogue speakers. A nested run (a queued click that
+     * fires while a line plays) gets its own, never this one. */
+    struct DialogStack *dialog_stack = NULL;
 
     g_script_running = 1;
     ++g_script_reentry;
@@ -1296,12 +1304,12 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             if (len >= 4) memcpy(&talk_anim_va, ((const uint8_t *)pc) + 12, 4);
             const char    *name = (const char *)xlat_binary_ptr(i32_at4);
             const uint8_t *opts = (const uint8_t *)xlat_binary_ptr(opts_va);
-            ScriptCallDialogBegin(reg_id, name, opts, talk_anim_va);
+            ScriptCallDialogBegin(&dialog_stack, reg_id, name, opts, talk_anim_va);
             break;
         }
         case OP_DIALOG_PLAY: {
             const char *result_key = (const char *)xlat_binary_ptr(i32_at4);
-            ScriptCallDialogEnd(result_key);
+            ScriptCallDialogEnd(&dialog_stack, result_key);
             break;
         }
         case OP_SHOW_PICTURE: {                            /* SHOW_PICTURE
@@ -1386,6 +1394,8 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             pc   = call_pc_ret  [call_sp];
         }
     }
+
+    ScriptCallDialogRelease(&dialog_stack);
 
     if (--g_script_reentry <= 0) {
         g_script_running   = 0;

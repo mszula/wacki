@@ -119,7 +119,11 @@ void plat_audio_lock(void)                            { }
 void plat_audio_unlock(void)                          { }
 
 void StopMenuMusic(void)                              {}
-uint32_t PlayDialogLine(const char *wav)              { (void)wav; return 0; }
+/* Settable length of a dialogue line; 0 = "no such WAV" (nothing plays). */
+uint32_t g_stub_dialog_line_len   = 0;
+int      g_stub_dialog_line_calls = 0;
+uint32_t PlayDialogLine(const char *wav)
+{ (void)wav; ++g_stub_dialog_line_calls; return g_stub_dialog_line_len; }
 void StopDialogLine(void)                             {}
 int  IsDialogLinePlaying(void)                       { return 0; }
 
@@ -287,7 +291,13 @@ uint32_t  g_stage_va     = 0;
 /* ProcessGameFrameTick — game.c provides. Wait loops in script.c
  * (op 0x14/0x15/0x26/0x3D) call it; stub is no-op + counter. */
 int g_stub_process_frame_calls = 0;
-void ProcessGameFrameTick(void) { ++g_stub_process_frame_calls; }
+/* Settable: runs inside every stubbed frame tick (e.g. a queued script). */
+void (*g_stub_frame_hook)(void) = NULL;
+void ProcessGameFrameTick(void)
+{
+    ++g_stub_process_frame_calls;
+    if (g_stub_frame_hook) g_stub_frame_hook();
+}
 
 /* paint_rawb_pic — game.c provides. op 0x54 SHOW_PICTURE calls it. */
 int paint_rawb_pic(const void *blob, uint32_t size, int as_overlay)
