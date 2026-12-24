@@ -38,19 +38,6 @@ extern Entity *EntityListAt   (int click_list, int idx);
 /* Iterator selector for EntityListAt/Count. */
 #define CLICK_LIST_INDEX              1
 
-/* Click descriptor kinds at +0x08. */
-#define CLICK_KIND_SPRITE             1
-#define CLICK_KIND_MASK               2
-
-/* Mask flag bits at owner+0x14. The low byte (after XOR with HITTABLE)
- * selects the per-pixel test mode. */
-#define MASK_FLAG_ALWAYS_HIT          0x0010
-#define MASK_FLAG_HITTABLE            0x8000
-#define MASK_TEST_8BPP                1
-#define MASK_TEST_1BPP_PACKED         2
-#define MASK_TEST_BBOX                4
-#define MASK_TEST_TERMINATE           8
-
 /* 1bpp mask: MSB packing (each byte stores 8 pixels left-to-right). */
 #define BPP1_HIGH_BIT                 0x80
 #define BPP1_BITS_PER_BYTE            8
@@ -228,7 +215,7 @@ static int pixel_hit_sprite(Entity *owner, int16_t mouse_x, int16_t mouse_y,
 }
 
 /* Pixel test for a kind=2 mask click descriptor. The mask flag at
- * owner+0x14 selects the test mode; HITTABLE bit (or ALWAYS_HIT override)
+ * owner+0x14 selects the test mode; ACTIVE bit (or ALWAYS_HIT override)
  * must be set or the mask doesn't fire at all. */
 static int pixel_hit_mask(Entity *owner, int16_t mouse_x, int16_t mouse_y)
 {
@@ -242,9 +229,9 @@ static int pixel_hit_mask(Entity *owner, int16_t mouse_x, int16_t mouse_y)
     uint16_t mask_flag  = EOFF(owner, ENT_OFF_PIXELS_SLOT, uint16_t);
     int      always_hit = (mask_flag & MASK_FLAG_ALWAYS_HIT) != 0;
 
-    /* HIDE'd masks (HITTABLE cleared) don't fire unless ALWAYS_HIT
+    /* HIDE'd masks (ACTIVE cleared) don't fire unless ALWAYS_HIT
      * forces them through. */
-    if (!always_hit && (mask_flag & MASK_FLAG_HITTABLE) == 0) return 0;
+    if (!always_hit && (mask_flag & MASK_FLAG_ACTIVE) == 0) return 0;
     if (always_hit) return 1;
 
     const uint8_t *px =
@@ -252,21 +239,21 @@ static int pixel_hit_mask(Entity *owner, int16_t mouse_x, int16_t mouse_y)
     int lx = mouse_x - ox;
     int ly = mouse_y - oy;
 
-    switch (mask_flag ^ MASK_FLAG_HITTABLE) {
-    case MASK_TEST_8BPP:
+    switch (mask_flag ^ MASK_FLAG_ACTIVE) {
+    case MASK_SHAPE_8BPP:
         return px && px[ly * (int)ow + lx] != 0;
 
-    case MASK_TEST_1BPP_PACKED: {
+    case MASK_SHAPE_1BPP: {
         if (!px) return 0;
         int     stride = (ow + 7) / BPP1_BITS_PER_BYTE;
         uint8_t byte   = px[ly * stride + lx / BPP1_BITS_PER_BYTE];
         return (byte & (BPP1_HIGH_BIT >> (lx & BPP1_BIT_INDEX_MASK))) != 0;
     }
 
-    case MASK_TEST_BBOX:
+    case MASK_SHAPE_BBOX:
         return 1;
 
-    case MASK_TEST_TERMINATE:
+    case MASK_SHAPE_TERMINATE:
     default:
         /* TERMINATE explicitly says "this mask never hits" — original
          * also cleared a global continue flag, but our sequential

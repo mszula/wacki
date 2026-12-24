@@ -16,10 +16,9 @@
  * bit 0x20 so subsequent frames skip. Used for room-background
  * sprites in komnaty whose .pic is a 1×1 palette stub.
  *
- * - Walk-behind mask (.msk asset, kind=0, flag_22 bit 1 clear):
- * restores scene background pixels through the mask shape, but
- * only over pixels we know an actor wrote. Achieves the "actor
- * walks behind kiosk" effect without needing per-pixel depth.
+ * - Walk-behind masks (op 0x2E) sit in the same list but are never drawn
+ * and take no part in the sort: they only cut their shape out of the
+ * sprites behind them (see "walk-behind masks" below).
  *
  * - Perspective-scaled sprites (+0x58 ≠ 0/100): blit at scaled size,
  * and recompute drawn position from anchor + scaled atlas hot-spot
@@ -27,12 +26,6 @@
  *
  * - Alpha-plane sprites (flags 0x100): use the dedicated alpha-plane
  * blit path with tint blending.
- *
- * The actor-paint mask (s_actor_paint_mask) is a 1-byte-per-pixel
- * scratch buffer that records every pixel an actor (g_actor[0]/[1])
- * or "sky" entity wrote this frame. Walk-behind only restores BG
- * over those pixels — static foreground props with foot_y below the
- * walkable area are not affected.
  */
 
 #include "wacki.h"
@@ -43,8 +36,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern Entity *g_actor[2];
-
 /* ---- entity primary-flag bits at +0x08 ----------------------------- */
 
 /* ---- entity state-flag bits at +0x3A ------------------------------- */
@@ -53,10 +44,9 @@ extern Entity *g_actor[2];
 
 /* ---- z-sort settings ------------------------------------------------ */
 #define MAX_RENDER_ENTITIES   128
-#define BG_HEADER_SIZE        776     /* .pic header bytes before pixel data */
-#define SCENE_BG_WIDTH_OFFSET   4
-#define SCENE_BG_HEIGHT_OFFSET  6
 
+/* AnimAsset.kind of .msk / .fld assets: a 1bpp shape, nothing to draw. */
+#define ATLAS_KIND_SHAPE        0
 
 /* ---- viewport off-screen guard (generous on every edge so mid-
  * flight off-screen sprites still render their tail). The left/top
@@ -69,10 +59,6 @@ extern Entity *g_actor[2];
 #define VIEWPORT_TOP_PAD       200
 #define VIEWPORT_RIGHT_PAD     200
 #define VIEWPORT_BOTTOM_PAD    200
-
-extern void  *g_scene_bg_raw;
-extern uint32_t g_scene_bg_size;
-extern int     g_walk_fld_oy;
 
 /* ---- depth-sort comparator ----------------------------------------- *
  *
@@ -94,44 +80,6 @@ static int cmp_entity_y(const void *a, const void *b)
     if (ay == 0) ay = (int)EOFF(ea, ENT_OFF_ANCHOR_Y, int16_t);
     if (by == 0) by = (int)EOFF(eb, ENT_OFF_ANCHOR_Y, int16_t);
     return ay - by;
-}
-
-/* ---- actor-paint scratch mask --------------------------------------- *
- *
- * 1 byte per backbuffer pixel; set to 1 when an actor (or sky entity)
- * writes a non-transparent pixel this frame. Walk-behind masks consult
- * this so they only restore BG pixels where an actor has been drawn —
- * static scene props are unaffected. */
-static uint8_t *s_actor_paint_mask = NULL;
-static int      s_actor_paint_sz   = 0;
-
-static void ensure_actor_paint_mask(void)
-{
-    int need = (int)g_screen_w * g_screen_h;
-    if (need > s_actor_paint_sz) {
-        free(s_actor_paint_mask);
-        s_actor_paint_mask = (uint8_t *)malloc((size_t)need);
-        s_actor_paint_sz   = s_actor_paint_mask ? need : 0;
-    }
-    if (s_actor_paint_mask) {
-        memset(s_actor_paint_mask, 0, (size_t)s_actor_paint_sz);
-    }
-}
-
-/* Stamp the actor-paint mask over a rect (clipped to the screen). */
-static void stamp_paint_mask(int x0, int y0, int w, int h)
-{
-    if (!s_actor_paint_mask) return;
-    int x1 = x0 + w;
-    int y1 = y0 + h;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > (int)g_screen_w) x1 = (int)g_screen_w;
-    if (y1 > (int)g_screen_h) y1 = (int)g_screen_h;
-    for (int y = y0; y < y1; ++y) {
-        uint8_t *row = s_actor_paint_mask + (size_t)y * g_screen_w;
-        for (int x = x0; x < x1; ++x) row[x] = 1;
-    }
 }
 
 /* ---- one-shot BG sprite (flag 0x40 | 0x20) -------------------------- *
@@ -178,52 +126,117 @@ static void paint_oneshot_bg(Entity *e, uint16_t flags, AnimAsset *atlas)
     SaveSceneBgAtlas(bx, by, fw, fh, px);
 }
 
-/* ---- walk-behind mask: 1bpp shape → BG-through-mask blit ------------ *
+/* ---- walk-behind masks --------------------------------------------- *
  *
- * Mask assets carry their shape as 1bpp packed pixels (MSB-first,
- * stride = (w + 7) / 8). The blit walks the mask shape, and for every
- * "set" bit copies the BG pixel from the same global (x, y) onto the
- * backbuffer — but ONLY if the actor-paint mask shows an actor wrote
- * there this frame. That gives us the "actor walks behind kiosk"
- * effect without any per-pixel depth buffer.
+ * A mask is a piece of scenery that is painted into the room background
+ * but stands nearer than some of the sprites. It has a depth (+0x12), an
+ * on/off flag and a shape. A sprite with EFLAG_CUT_BY_MASKS loses the
+ * pixels that lie under an active mask with a larger depth than its own,
+ * so whatever was drawn before it shows through there: the background, or
+ * a sprite that stands even farther away.
  *
- * Skipped at non-trivial scale because perspective-scaled masks would
- * need additional sampling plumbing; no shipped mask asset uses a
- * scale flag, so this is safe. */
-static void paint_walkbehind_mask(int16_t dx, int16_t dy,
-                                  uint16_t fw, uint16_t fh,
-                                  const uint8_t *mask_px)
+ * NOTE: the original cuts the pixels out of the entity's own bitmap once
+ * per tick and draws the result. The port draws atlas frames directly, so
+ * it draws the whole sprite and then puts the covered pixels back. */
+
+typedef struct ScreenRect { int x0, y0, x1, y1; } ScreenRect;   /* x1/y1 excluded */
+
+/* Backbuffer as it was before the current sprite, screen-sized; only the
+ * sprite's own rectangle is valid. */
+static uint8_t *s_behind;
+static int      s_behind_size;
+
+static ScreenRect rect_intersect(ScreenRect a, ScreenRect b)
 {
-    if (!g_scene_bg_raw || g_scene_bg_size <= BG_HEADER_SIZE) return;
+    if (b.x0 > a.x0) a.x0 = b.x0;
+    if (b.y0 > a.y0) a.y0 = b.y0;
+    if (b.x1 < a.x1) a.x1 = b.x1;
+    if (b.y1 < a.y1) a.y1 = b.y1;
+    return a;
+}
 
-    const uint8_t *bg        = (const uint8_t *)g_scene_bg_raw;
-    uint16_t       bg_w      = (uint16_t)(bg[SCENE_BG_WIDTH_OFFSET]  | (bg[SCENE_BG_WIDTH_OFFSET  + 1] << 8));
-    uint16_t       bg_h      = (uint16_t)(bg[SCENE_BG_HEIGHT_OFFSET] | (bg[SCENE_BG_HEIGHT_OFFSET + 1] << 8));
-    const uint8_t *bg_pixels = bg + BG_HEADER_SIZE;
-    int            stride    = (fw + 7) / 8;
+static int rect_is_empty(ScreenRect r) { return r.x0 >= r.x1 || r.y0 >= r.y1; }
 
-    for (int my = 0; my < (int)fh; ++my) {
-        int gy = dy + my;
-        if (gy < 0 || gy >= (int)bg_h) continue;
-        if (gy >= (int)g_screen_h) break;
+static ScreenRect entity_rect(int x, int y, int w, int h)
+{
+    ScreenRect r = { x, y, x + w, y + h };
+    return r;
+}
 
-        const uint8_t *row_mask  = mask_px + (size_t)my * stride;
-        const uint8_t *bg_row    = bg_pixels + (size_t)gy * bg_w;
-        uint8_t       *dst_row   = g_back_shadow + (size_t)gy * g_screen_w;
-        const uint8_t *paint_row = s_actor_paint_mask
-                                 ? s_actor_paint_mask + (size_t)gy * g_screen_w
-                                 : NULL;
+/* The part of `area` the mask can hide from a sprite at `depth`; empty if
+ * the mask is switched off or stands farther away. */
+static ScreenRect mask_reach(const Entity *mask, int16_t depth, ScreenRect area)
+{
+    ScreenRect none = { 0, 0, 0, 0 };
+    if (!(EOFF(mask, ENT_OFF_PIXELS_SLOT, uint16_t) & MASK_FLAG_ACTIVE)) return none;
+    if (EOFF(mask, ENT_OFF_CLICK_FOOT_Y, int16_t) <= depth)              return none;
+    return rect_intersect(area, entity_rect(EOFF(mask, ENT_OFF_DRAWN_X, int16_t),
+                                            EOFF(mask, ENT_OFF_DRAWN_Y, int16_t),
+                                            EOFF(mask, ENT_OFF_WIDTH,   uint16_t),
+                                            EOFF(mask, ENT_OFF_HEIGHT,  uint16_t)));
+}
 
-        for (int mx = 0; mx < (int)fw; ++mx) {
-            int gx = dx + mx;
-            if (gx < 0) continue;
-            if (gx >= (int)bg_w || gx >= (int)g_screen_w) break;
+/* Remember what is on screen under a sprite about to be drawn. Returns 0
+ * when no mask reaches the sprite, so there will be nothing to put back. */
+static int save_behind_sprite(Entity *const *masks, int n_masks,
+                              int16_t depth, ScreenRect area)
+{
+    int reached = 0;
+    for (int i = 0; i < n_masks && !reached; ++i)
+        reached = !rect_is_empty(mask_reach(masks[i], depth, area));
+    if (!reached || !g_back_shadow) return 0;
 
-            uint8_t bit = (uint8_t)(row_mask[mx >> 3] & (0x80u >> (mx & 7)));
-            if (!bit) continue;
-            if (paint_row && !paint_row[gx]) continue;
-            dst_row[gx] = bg_row[gx];
+    int need = (int)g_screen_w * g_screen_h;
+    if (need > s_behind_size) {
+        free(s_behind);
+        s_behind      = (uint8_t *)malloc((size_t)need);
+        s_behind_size = s_behind ? need : 0;
+        if (!s_behind) return 0;
+    }
+    for (int y = area.y0; y < area.y1; ++y) {
+        size_t at = (size_t)y * g_screen_w + area.x0;
+        memcpy(s_behind + at, g_back_shadow + at, (size_t)(area.x1 - area.x0));
+    }
+    return 1;
+}
+
+/* Put back the saved pixels wherever `mask` covers them. */
+static void uncover_behind_mask(const Entity *mask, ScreenRect r)
+{
+    const uint8_t *shape = (const uint8_t *)ent_ptr_resolve(
+        EOFF(mask, ENT_OFF_PIXEL_SLOT_ALT, uint32_t));
+    int kind = EOFF(mask, ENT_OFF_PIXELS_SLOT, uint16_t) & (uint16_t)~MASK_FLAG_ACTIVE;
+    int mx   = EOFF(mask, ENT_OFF_DRAWN_X, int16_t);
+    int my   = EOFF(mask, ENT_OFF_DRAWN_Y, int16_t);
+    int mw   = EOFF(mask, ENT_OFF_WIDTH,   uint16_t);
+    if (!shape && kind != MASK_SHAPE_BBOX) return;
+
+    for (int y = r.y0; y < r.y1; ++y) {
+        uint8_t       *dst = g_back_shadow + (size_t)y * g_screen_w;
+        const uint8_t *src = s_behind      + (size_t)y * g_screen_w;
+
+        if (kind == MASK_SHAPE_1BPP) {
+            const uint8_t *bits = shape + (size_t)(y - my) * ((mw + 7) / 8);
+            for (int x = r.x0; x < r.x1; ++x) {
+                int c = x - mx;
+                if (bits[c >> 3] & (0x80u >> (c & 7))) dst[x] = src[x];
+            }
+        } else if (kind == MASK_SHAPE_8BPP) {
+            const uint8_t *px = shape + (size_t)(y - my) * mw;
+            for (int x = r.x0; x < r.x1; ++x)
+                if (px[x - mx]) dst[x] = src[x];
+        } else if (kind == MASK_SHAPE_BBOX) {
+            memcpy(dst + r.x0, src + r.x0, (size_t)(r.x1 - r.x0));
         }
+    }
+}
+
+static void cut_sprite_by_masks(Entity *const *masks, int n_masks,
+                                int16_t depth, ScreenRect area)
+{
+    for (int i = 0; i < n_masks; ++i) {
+        ScreenRect r = mask_reach(masks[i], depth, area);
+        if (!rect_is_empty(r)) uncover_behind_mask(masks[i], r);
     }
 }
 
@@ -255,16 +268,17 @@ void EntityRenderAll(Entity *head)
 
     /* Collect → sort. The cap is comfortable: a fully-populated
  * komnata typically holds 30-50 entities. */
-    Entity *list[MAX_RENDER_ENTITIES];
-    int n = 0;
+    Entity *list [MAX_RENDER_ENTITIES];
+    Entity *masks[MAX_RENDER_ENTITIES];
+    int n = 0, n_masks = 0;
     int total = EntityListCount(/*click_list=*/0);
-    for (int i = 0; i < total && n < MAX_RENDER_ENTITIES; ++i) {
+    for (int i = 0; i < total && n + n_masks < MAX_RENDER_ENTITIES; ++i) {
         Entity *e = EntityListAt(/*click_list=*/0, i);
-        if (e) list[n++] = e;
+        if (!e) continue;
+        if (EOFF(e, CLICK_OFF_KIND, uint16_t) == CLICK_KIND_MASK) masks[n_masks++] = e;
+        else                                                      list [n++]       = e;
     }
     if (n > 1) qsort(list, n, sizeof(Entity *), cmp_entity_y);
-
-    ensure_actor_paint_mask();
 
     for (int i = 0; i < n; ++i) {
         Entity  *e     = list[i];
@@ -306,6 +320,7 @@ void EntityRenderAll(Entity *head)
         }
 
         if (atlas->frame_count == 0) continue;
+        if (atlas->kind == ATLAS_KIND_SHAPE) continue;
         uint16_t f = EOFF(e, ENT_OFF_FRAME, uint16_t);
         if (f >= atlas->frame_count) f = 0;
 
@@ -353,27 +368,19 @@ void EntityRenderAll(Entity *head)
             px = s_scratch;
         }
 
-        /* Walk-behind mask: 1bpp .msk assets blit the BG through the
- * mask shape instead of their own pixels. Only at trivial
- * scale (none of the shipped masks carry a scale flag). */
-        if (atlas->kind == 0 && (atlas->flag_22 & 2) == 0 &&
-            (scale == 0 || scale == 100)) {
-            paint_walkbehind_mask(dx, dy, fw, fh, px);
-            continue;
-        }
-
         /* ---- the regular sprite blit -------------------------------- */
-        int blit_w, blit_h;
+        int scaled = scale && scale != 100;
+        int blit_w = fw, blit_h = fh;
 
-        if (scale && scale != 100) {
+        if (scaled) {
             /* Perspective-scaled. Recompute drawn from anchor +
  * scaled atlas hot-spot for foot-anchored entities, so the
  * foot stays put even when the scale changes between the
  * VM-tick anchor-set and this render. */
-            uint16_t dw = (uint16_t)((fw * scale) / 100);
-            uint16_t dh = (uint16_t)((fh * scale) / 100);
-            if (dw == 0) dw = 1;
-            if (dh == 0) dh = 1;
+            blit_w = (uint16_t)((fw * scale) / 100);
+            blit_h = (uint16_t)((fh * scale) / 100);
+            if (blit_w == 0) blit_w = 1;
+            if (blit_h == 0) blit_h = 1;
 
             int has_foot_anchor =
                 (EOFF(e, ENT_OFF_STATE_FLAGS, uint16_t) & ESTATE_FOOT_ANCHORED) &&
@@ -387,16 +394,25 @@ void EntityRenderAll(Entity *head)
                 dx = (int16_t)(ax + ((int32_t)hx * scale) / 100);
                 dy = (int16_t)(ay + ((int32_t)hy * scale) / 100);
             }
+        } else if (flags & EFLAG_DOUBLED) {
+            blit_w = fw * 2;
+            blit_h = fh * 2;
+        }
 
-            if ((flags & EFLAG_ALPHA_PLANE) && !(flags & EFLAG_DOUBLED)) {
-                apply_entity_alpha_tint(e, flags);
-                BlitAlphaScaledToBackbuffer(dx, dy, fw, fh, dw, dh, px, 2);
-            } else {
-                BlitSpriteScaledColorKeyFlip(dx, dy, fw, fh, dw, dh, px,
-                                             (flags & EFLAG_DOUBLED) ? 1 : 0);
-            }
-            blit_w = dw;
-            blit_h = dh;
+        ScreenRect screen = { 0, 0, g_screen_w, g_screen_h };
+        ScreenRect area   = rect_intersect(entity_rect(dx, dy, blit_w, blit_h), screen);
+        int16_t    depth  = EOFF(e, ENT_OFF_FOOT_Y, int16_t);
+        int        is_cut = (flags & EFLAG_CUT_BY_MASKS) && !rect_is_empty(area) &&
+                            save_behind_sprite(masks, n_masks, depth, area);
+
+        if (scaled && (flags & EFLAG_ALPHA_PLANE) && !(flags & EFLAG_DOUBLED)) {
+            apply_entity_alpha_tint(e, flags);
+            BlitAlphaScaledToBackbuffer(dx, dy, fw, fh,
+                                        (uint16_t)blit_w, (uint16_t)blit_h, px, 2);
+        } else if (scaled) {
+            BlitSpriteScaledColorKeyFlip(dx, dy, fw, fh,
+                                         (uint16_t)blit_w, (uint16_t)blit_h, px,
+                                         (flags & EFLAG_DOUBLED) ? 1 : 0);
         } else if (flags & EFLAG_DOUBLED) {
             /* 2× pixel-doubled sprite — e.g. the komora3 atom-bomb
              * explosion (atombum.wyc): a 320×200 atlas spawned with
@@ -409,37 +425,13 @@ void EntityRenderAll(Entity *head)
              * branch in vm.c), so dx/dy are correct — only the size was
              * missing, which left the explosion at native 320×200 in the
              * top-left corner. */
-            uint16_t dw = (uint16_t)(fw * 2);
-            uint16_t dh = (uint16_t)(fh * 2);
-            BlitSpriteScaledColorKeyFlip(dx, dy, fw, fh, dw, dh, px, 0);
-            blit_w = dw;
-            blit_h = dh;
+            BlitSpriteScaledColorKeyFlip(dx, dy, fw, fh,
+                                         (uint16_t)blit_w, (uint16_t)blit_h, px, 0);
         } else {
             BlitSpriteToBackbuffer((uint16_t)dx, (uint16_t)dy, 0, 0,
                                    fw, fh, fw, fh, px, 0);
-            blit_w = fw;
-            blit_h = fh;
         }
 
-        /* Walk-behind paint mask: stamp pixels we just drew that
- * walk-behind masks should be able to occlude later in the
- * walk.
- *
- * Actors: always marked (Ebek/Fjej walk behind buildings).
- * Sky entities: marked iff they sit fully above the walk
- * area AND carry EFLAG_SKY (set on SPAWN for
- * birds / airplane / ufo). The combined gate
- * prevents foreground props that happen to
- * lift above the walk area mid-action (e.g.
- * camera prop during use-camera anim) from
- * being marked. */
-        int is_actor = (e == g_actor[0] || e == g_actor[1]);
-        int entity_bottom_y = dy + blit_h;
-        int is_sky = (g_walk_fld_oy > 0 &&
-                      entity_bottom_y <= (int)g_walk_fld_oy &&
-                      (flags & EFLAG_SKY));
-        if (is_actor || is_sky) {
-            stamp_paint_mask(dx, dy, blit_w, blit_h);
-        }
+        if (is_cut) cut_sprite_by_masks(masks, n_masks, depth, area);
     }
 }

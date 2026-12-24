@@ -14,7 +14,7 @@
  *                                   also unregisters the asset.
  *   ScriptCallEnableEnt  (legacy):  routes to DestroyEnt.
  *   ScriptCallHideEnt    (op 0x3E): set the hidden flag on flags1.
- *   ScriptCallShowEnt    (op 0x3F): clear hidden + wait-for-enable flags.
+ *   ScriptCallShowEnt    (op 0x3F): clear the hidden flag.
  *   ScriptCallWalkMode   (op 0x35 / 0x37): SAVE state into 20-slot table.
  *   ScriptCallWalkTo     (op 0x38 / 0x3A): RESTORE state from the table.
  *   ScriptCallAttachProp (op 0x3B / 0x3C): attach a prop atlas to an
@@ -65,9 +65,8 @@ extern void    StopAllSfxForAsset(const char *asset_name);
 #define ACTOR_ID_EBEK           1
 #define ACTOR_ID_FJEJ           2
 
-/* Hide/Show flag bits on entity[+0x08]. */
+/* Hide/Show flag bit on entity[+0x08]. */
 #define ENT_FLAG_HIDDEN_BIT     0x0080
-#define ENT_FLAG_SHOW_MASK      0x2080  /* HIDDEN | WAIT_FOR_ENABLE */
 
 /* ScriptCallWalkMode/WalkTo backing-store sizing. */
 #define SAVE_SLOT_MAX           20
@@ -255,9 +254,9 @@ void ScriptCallShowEnt(uint16_t id)
     LOG_INFO("show", "id=0x%04X target=%s active=%s", id, actor_label_for_index(target_idx), (g_active_actor & 1u) ? "Fjej" : "Ebek");
 
     if (e) {
-        /* Clear both HIDDEN and the alpha-plane WAIT_FOR_ENABLE bit so
-         * scripts can use op 0x3F to reveal pending entities. */
-        EOFF(e, ENT_OFF_FLAGS1, uint16_t) &= (uint16_t)~ENT_FLAG_SHOW_MASK;
+        /* HIDDEN only: the scripts show nothing but the two heroes, and
+         * those must stay EFLAG_CUT_BY_MASKS. */
+        EOFF(e, ENT_OFF_FLAGS1, uint16_t) &= (uint16_t)~ENT_FLAG_HIDDEN_BIT;
     }
 }
 
