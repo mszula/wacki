@@ -290,7 +290,7 @@ jobs:
           else
               cp dist/wacki staging/
           fi
-          cp README.md  staging/ 2>/dev/null || true
+          cp -R README.md LICENSE THIRD-PARTY.md licenses staging/
           tar czf "${{ matrix.artifact }}.tar.gz" -C staging .
 
       - name: Package (Windows)
@@ -299,7 +299,7 @@ jobs:
         run: |
           mkdir -p staging
           cp dist/wacki.exe staging/
-          cp README.md staging/ 2>/dev/null || true
+          cp -R README.md LICENSE THIRD-PARTY.md licenses staging/
           (cd staging && zip -r "../${{ matrix.artifact }}.zip" .)
 
       - name: Upload artifact
@@ -572,6 +572,13 @@ jobs:
           else
             echo "have=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # app/src/main/assets is Gradle's default assets dir, so the texts end up
+      # under assets/ inside the APK. Copied here, not committed twice.
+      - name: Add licence texts to the APK
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -R LICENSE THIRD-PARTY.md licenses android/app/src/main/assets/
 
       # Keystore present (maintainer's branches + tags) → signed release APK,
       # so the artifact you download/test is the production-signed app and a v*

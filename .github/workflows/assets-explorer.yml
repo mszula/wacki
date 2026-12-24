@@ -121,7 +121,7 @@ jobs:
         run: |
           mkdir -p staging
           cp assets-explorer/dist/wacki-viewer staging/
-          cp assets-explorer/README.md staging/ 2>/dev/null || true
+          cp -R assets-explorer/README.md LICENSE THIRD-PARTY.md licenses staging/
           tar czf "${{ matrix.artifact }}.tar.gz" -C staging .
 
       # Windows: bundle the non-system (mingw) DLLs ldd resolves under
@@ -138,7 +138,7 @@ jobs:
             | grep -i '/mingw64/' \
             | awk '{print $3}' \
             | while read -r dll; do cp "$dll" staging/; done
-          cp assets-explorer/README.md staging/ 2>/dev/null || true
+          cp -R assets-explorer/README.md LICENSE THIRD-PARTY.md licenses staging/
           (cd staging && zip -r "../${{ matrix.artifact }}.zip" .)
           echo "bundled DLLs:"; ls staging/*.dll
 
@@ -170,7 +170,7 @@ jobs:
           fi
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP" && echo "ad-hoc signature valid"
-          cp assets-explorer/README.md staging/ 2>/dev/null || true
+          cp -R assets-explorer/README.md LICENSE THIRD-PARTY.md licenses staging/
           (cd staging && zip -ry "../${{ matrix.artifact }}.zip" .)
 
       - name: Upload artifact

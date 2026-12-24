@@ -14,6 +14,7 @@
 #       ├── wacki.aarch64        64-bit engine
 #       ├── wacki.armhf          32-bit engine
 #       ├── wacki.gptk           gptokeyb kill-switch (native controls)
+#       ├── LICENSE, THIRD-PARTY.md, licenses/
 #       └── data/                user drops Dane_*.dta here
 #           └── README.txt
 #
@@ -51,6 +52,7 @@ mkdir -p "$port/data"
 cp "$a64" "$port/wacki.aarch64"
 cp "$a32" "$port/wacki.armhf"
 chmod +x "$port/wacki.aarch64" "$port/wacki.armhf"
+cp -R LICENSE THIRD-PARTY.md licenses "$port/"
 
 # ---- gptokeyb kill-switch (comments only = no remapping) ----------------
 cat > "$port/wacki.gptk" <<'GPTK'

@@ -14,6 +14,7 @@
 #       └── Resources/
 #           ├── data/              — user drops Dane_*.dta here
 #           │   └── README.txt
+#           ├── LICENSE, THIRD-PARTY.md, licenses/
 #           └── wacki.icns         — Finder + Dock icon
 #
 # The Mach-O lives directly in MacOS/ as CFBundleExecutable. That's
@@ -61,6 +62,9 @@ chmod +x "$APP/Contents/MacOS/Wacki"
 
 # ---- Icon ----------------------------------------------------------------
 cp assets/icons/wacki.icns "$APP/Contents/Resources/wacki.icns"
+
+# ---- Licence texts -------------------------------------------------------
+cp -R LICENSE THIRD-PARTY.md licenses "$APP/Contents/Resources/"
 
 # ---- Info.plist ---------------------------------------------------------
 #
