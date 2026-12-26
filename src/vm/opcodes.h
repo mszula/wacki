@@ -3,7 +3,7 @@
  *
  * src/vm/opcodes.h — main script VM opcode constants.
  *
- * The Wacki bytecode VM (RunScriptInterpreter) handles 78 opcodes in
+ * The Wacki bytecode VM (RunScriptInterpreter) handles 84 opcodes in
  * the range 0x00..0x57. Names match the engine's documented behaviour
  * of each instruction.
  *
@@ -57,8 +57,8 @@
 #define OP_RET_REG_DEFAULT      0x21    /* g_return_reg = default-actor */
 #define OP_RET_REG_THAT_ID      0x22
 #define OP_INV_HAS_ITEM         0x23    /* g_return_reg = InventoryHasItem(...) */
-#define OP_CALL_SUB             0x24    /* tail-call into PE-resolved bytecode */
-#define OP_TAILCALL             0x25
+#define OP_TAILCALL             0x24    /* jump into PE-resolved bytecode, no return */
+#define OP_CALL_SUB             0x25    /* call PE-resolved bytecode, return on END */
 #define OP_WAIT_ANIM_FRAME      0x26    /* wait until entity[+0x30] == target */
 #define OP_SET_TAGGED_FIELD     0x27
 #define OP_SET_ENTITY_XY        0x28

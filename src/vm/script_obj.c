@@ -40,18 +40,27 @@ typedef struct ScriptObj {
     uint8_t       *buf;
 } ScriptObj;
 
-/* Locate the FIRST byte after `tag` in [base..base+size), starting
- * from `p`. Returns NULL if not found. */
-static const uint8_t *scan_text_tag(const uint8_t *base, uint32_t size,
-                                    const uint8_t *p, const char *tag)
+/* Compare `n` characters, ignoring case (ASCII only). The files and the
+ * EXE do not agree on case: the EXE's room `LewyBrz.pic` is
+ * `[komnata] lewybrz.pic` in Wacky.scr. */
+static int same_text(const uint8_t *text, const char *want, size_t n)
 {
-    size_t         tlen = strlen(tag);
-    const uint8_t *end  = base + size;
-    while (p && p < end) {
-        if ((size_t)(end - p) >= tlen && memcmp(p, tag, tlen) == 0) {
-            return p + tlen;
-        }
-        ++p;
+    for (size_t i = 0; i < n; ++i) {
+        uint8_t a = text[i], b = (uint8_t)want[i];
+        if (a >= 'A' && a <= 'Z') a = (uint8_t)(a + ('a' - 'A'));
+        if (b >= 'A' && b <= 'Z') b = (uint8_t)(b + ('a' - 'A'));
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+/* First occurrence of `tag` in [from..to), or NULL. */
+static const uint8_t *scan_text_tag(const uint8_t *from, const uint8_t *to,
+                                    const char *tag)
+{
+    size_t tlen = strlen(tag);
+    for (const uint8_t *p = from; (size_t)(to - p) >= tlen; ++p) {
+        if (same_text(p, tag, tlen)) return p;
     }
     return NULL;
 }
@@ -81,55 +90,60 @@ int LoadScriptFile(void *self_, const char *name)
     return 1;
 }
 
-/* Look for `tag` followed by a parameter that matches `param` (e.g.
- * `[komnata]` `3`). On success sets self->start/end to the section
- * range (from after-param up to the next occurrence of the same tag,
- * or up to `altparam` if it appears first, or to end-of-file).
+/* Look in [from..to) for `tag` followed by a parameter that matches
+ * `param` (e.g. `[komnata]` `3`). On success sets self->start/end to the
+ * section range: from after the param up to the next occurrence of the
+ * same tag, or up to `altparam` if it appears first, or up to `to`.
  *
  * The altparam path supports section ranges delimited by a DIFFERENT
- * tag — e.g. `[etap]N` body ends at either `[etap]N+1` OR at the next
- * `[komnata]`, whichever comes first. */
-static int find_tag_in_script(ScriptObj *self, const char *tag,
-                              const char *param, const char *altparam)
+ * tag — e.g. a `[rozmowa]` body in Gadki.scr ends at the next
+ * `[rozmowa]` OR at the next `[animacja]`, whichever comes first. */
+static int find_tag_in_script(ScriptObj *self,
+                              const uint8_t *from, const uint8_t *to,
+                              const char *tag, const char *param,
+                              const char *altparam)
 {
-    if (!self->buf) return 0;
-    size_t         plen = strlen(param);
-    const uint8_t *p    = scan_text_tag(self->buf, self->size, self->buf, tag);
+    size_t tlen = strlen(tag);
+    size_t plen = strlen(param);
 
-    while (p) {
-        while (p < self->buf + self->size && isspace(*p)) ++p;
+    for (const uint8_t *p = scan_text_tag(from, to, tag); p;
+         p = scan_text_tag(p, to, tag)) {
+        p += tlen;
+        while (p < to && isspace(*p)) ++p;
+        if ((size_t)(to - p) < plen || !same_text(p, param, plen)) continue;
 
-        if ((size_t)(self->buf + self->size - p) >= plen &&
-            memcmp(p, param, plen) == 0)
-        {
-            self->start = p + plen;
-            const uint8_t *next = scan_text_tag(self->buf, self->size,
-                                                self->start, tag);
-            if (altparam) {
-                const uint8_t *alt = scan_text_tag(self->buf, self->size,
-                                                   self->start, altparam);
-                if (alt && (!next || alt < next)) next = alt;
-            }
-            self->end = next ? next : self->buf + self->size;
-            return 1;
-        }
-        p = scan_text_tag(self->buf, self->size, p, tag);
+        self->start = p + plen;
+        const uint8_t *next = scan_text_tag(self->start, to, tag);
+        const uint8_t *alt  = altparam ? scan_text_tag(self->start, to, altparam)
+                                       : NULL;
+        if (alt && (!next || alt < next)) next = alt;
+        self->end = next ? next : to;
+        return 1;
     }
+    self->start = self->end = NULL;
     return 0;
 }
 
+/* The room is looked up inside its stage's section only: every stage has
+ * its own `[komnata] init` block. */
 int FindScriptByStageAndRoom(void *self_, const char *etap, const char *komnata)
 {
     ScriptObj *self = (ScriptObj *)self_;
-    if (!find_tag_in_script(self, "[etap]",    etap,    NULL)) return 0;
-    if (!find_tag_in_script(self, "[komnata]", komnata, NULL)) return 0;
-    return 1;
+    if (!self->buf) return 0;
+    return find_tag_in_script(self, self->buf, self->buf + self->size,
+                              "[etap]", etap, NULL)
+        && find_tag_in_script(self, self->start, self->end,
+                              "[komnata]", komnata, NULL);
 }
 
+/* Searches the whole file, whatever section was found before. */
 int ScriptObjFindSection(void *self_, const char *tag,
                          const char *param, const char *altparam)
 {
-    return find_tag_in_script((ScriptObj *)self_, tag, param, altparam);
+    ScriptObj *self = (ScriptObj *)self_;
+    if (!self->buf) return 0;
+    return find_tag_in_script(self, self->buf, self->buf + self->size,
+                              tag, param, altparam);
 }
 
 /* Accessors used by Wacky.scr [sampl] table parser (audio.c) — exposes

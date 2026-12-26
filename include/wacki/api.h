@@ -21,7 +21,8 @@
  *   File-I/O shim (fopen_cyg)   (storage HAL: platform/sdl/file_host.c, ps2)
  *   Inventory + HUD             (src/hud)
  *   Sound queue                 (src/audio/sound_queue.c)
- *   Pointer-slot intern         (src/actor/intern.c) */
+ *   Pointer-slot intern         (src/actor/intern.c)
+ *   Freeing a room              (src/actor/release.c) */
 
 #ifndef WACKI_API_H
 #define WACKI_API_H
@@ -50,11 +51,15 @@ void    PlatformPushTypedChar(uint8_t c);
 int  FindDataRoot(void);
 
 /* wacki.cfg display-preference persistence (src/config.c). ConfigLoad
- * runs before CLI/env parsing so stored prefs are the baseline;
- * ConfigSave is called after the first-run picker + on F11 toggle.
+ * runs before CLI parsing: stored prefs, then the WACKI_* display variables.
+ * ConfigSave is called when the player picks a mode in the game (first-run
+ * picker, F11, resized window) and names what they picked, as CFG_* bits: a
+ * setting given for one run only must not replace the stored one.
  * g_config_first_run is set by ConfigLoad when no wacki.cfg exists. */
+#define CFG_FULLSCREEN  0x1u   /* g_fullscreen */
+#define CFG_SCALE       0x2u   /* g_scale_factor */
 void ConfigLoad(void);
-void ConfigSave(void);
+void ConfigSave(unsigned changed);
 extern int g_config_first_run;
 
 /* Deadline-aware frame pacer (src/timer.c). Caps the calling loop at
@@ -137,6 +142,7 @@ void BlitSpriteScaledColorKeyFlip(int16_t dx, int16_t dy,
  *     (skipped during box-filter accumulation). */
 void RebuildAlphaQuantLuts(void);
 void SetAlphaTint(uint32_t bgr);
+void TintPixels(uint8_t *px, int count);
 void BlitAlphaScaled(uint16_t src_w, uint16_t src_h, const uint8_t *src,
                      uint16_t dst_w, uint16_t dst_h, uint8_t *dst,
                      uint16_t mode);
@@ -168,19 +174,17 @@ void StopMenuMusic(void);
 /* Room background music — LAYERED looping playback. Plays every track in
  * `tracks` (count of them) simultaneously, each looped on its own channel,
  * mirroring the original (FUN_00401100 fires all of FUN_00401070's chained
- * nodes). StopRoomMusic silences the layer block. Gated by the same music/
- * sound enables as PlayMenuMusic; the two are mutually exclusive (starting
- * one stops the other). */
+ * nodes). StopRoomMusic silences the layer block. Room and menu music are
+ * mutually exclusive (starting one stops the other). */
 void PlayRoomMusic(char tracks[][KOMNATA_BG_MUSIC_NAME_MAX], int count);
 void StopRoomMusic(void);
 /* Per-frame tick — no-op since the T6 mixer (callback handles loop
  * natively). Kept for API compatibility. */
 void TickMenuMusic(void);
 
-void AudioSetMusicEnabled(int on);
-void AudioSetSfxEnabled  (int on);
-void AudioSetVoiceEnabled(int on);
-void AudioSetSoundEnabled(int on);
+/* Bring the output in line with the Solund options: sound on/off, stereo,
+ * sample rate, order of the speakers. */
+void AudioApplySettings(const WackiSettings *s);
 
 /* T6 audio mixer — single SDL device + callback mixing the channels:
  *   ch 0     = menu/title music (looped)
@@ -222,10 +226,16 @@ void     SoundQueueEnqueue(int16_t x, int16_t y, uint32_t rgb,
                            uint16_t radius);
 /* Blend all sources at (lx, ly) → packed 0xBBGGRR tint (empty → 0x808080). */
 uint32_t AlphaTintForListener(int16_t lx, int16_t ly);
+/* How many sources the room has; 0 = no positional light at all. */
+int      AlphaTintSourceCount(void);
 
 /* Grafika menu "video_mode" toggle — gates the alpha-plane tint/lighting
  * effect. Non-zero = effect on. */
 int      GraphicsAlphaFxEnabled(void);
+
+/* Grafika menu "transitions" toggle. Zero = the screen changes at once
+ * instead of fading. */
+int      ScreenFadesEnabled(void);
 
 /* ---- archive.c / depack.c ---------------------------------------- */
 
@@ -233,7 +243,8 @@ int  OpenDtaArchiveFile(const char *path);
 int  LoadFileFromDta(const char *name, void **out_buf, uint32_t *out_size);
 int  DtaPreload(const char *name);   /* load + pin in the RAM cache (any size) */
 void DtaClearPreloads(void);         /* free pinned entries, keep the LRU */
-void DepackPkv2Buffer(void *src, void *dst, void (*progress)(int));
+/* 1 = whole output produced, 0 = damaged stream (dst holds garbage). */
+int  DepackPkv2Buffer(void *src, void *dst, void (*progress)(int));
 
 /* ---- pe_loader.c ------------------------------------------------- *
  *
@@ -265,6 +276,10 @@ const char  *xlat_asset_name(uint32_t addr);
 
 AnimAsset *LoadAssetFromDtaBase(const char *name);
 void       FreeAsset(AnimAsset *a);
+#define PALETTE_RGB_BYTES  (256 * 3)
+/* Copy the 256*3 bytes of a .pal file to `rgb`. Returns 0 and leaves `rgb`
+ * alone when the file is missing or too short to be a palette. */
+int        LoadPaletteFromDta(const char *name, uint8_t *rgb);
 
 /* ---- script VM --------------------------------------------------- */
 
@@ -291,6 +306,40 @@ uint32_t ent_ptr_intern(void *p);
 void    *ent_ptr_resolve(uint32_t slot);
 void     ent_ptr_reset(void);   /* drop all slots; slot 0 stays NULL */
 
+/* ---- actor/release.c — the end of entities and assets ------------ */
+
+/* A pointer to an entity or an asset held across a frame tick. Any tick can
+ * run a queued script that destroys the thing or loads another room;
+ * `target` turns NULL then. Between Set and Drop the WeakRef must stay
+ * where it is. */
+typedef struct WeakRef
+{
+    void           *target;
+    struct WeakRef *next;
+} WeakRef;
+void WeakRefSet(WeakRef *ref, void *target);
+void WeakRefDrop(WeakRef *ref);
+/* `target` is about to be freed (FreeEntity and ReleaseAsset call this). */
+void WeakRefsExpire(const void *target);
+
+/* Free everything the current room owns. The heroes stay, with their click
+ * payloads, back on their own walk sheets. The caller silences the room
+ * (ResetFrameSfxState). */
+void ReleaseRoom(void);
+/* Free an asset now: its sounds stop, nothing may show it any more. */
+void ReleaseAsset(AnimAsset *a);
+/* Hand over an asset that lost its id (op 0x31). The next
+ * SweepRetiredAssets with nothing showing it frees it, or ReleaseRoom. */
+void RetireAsset(AnimAsset *a);
+void SweepRetiredAssets(void);
+/* A hero's own sheet (ebek.wyc / fjej.wyc); NULL for any other entity. */
+AnimAsset *HeroWalkSheet(const Entity *e);
+
+/* The table of ops 0x35-0x3A (script_bridge/entity.c). */
+void ForgetSavedEntityState(void);
+void ForgetSavedAtlas(const AnimAsset *a);
+int  IsAtlasSaved(const AnimAsset *a);
+
 /* Entity list management. Two parallel lists — render (drawables)
  * and click (hotspots). `LinkEntityToList` takes the address of a
  * head global (g_render_list_head or g_click_list_head) and routes
@@ -310,7 +359,9 @@ void ActorWalkToBlocking(int idx, int16_t tx, int16_t ty);
 
 void LoadSaveStateOrInitialize(void);
 int  LoadSaveSlot(uint16_t slot);
-void WriteSaveFile(void);
+/* 1 = stored on disk, 0 = the write failed. Same for QuickSaveToSlot. */
+int  WriteSaveFile(void);
+void ShowSaveFailedMessage(void);
 /* T53 — F5/F9 helpers. Slot 0 reserved for the quicksave cycle. */
 int  QuickSaveToSlot(uint16_t slot);
 int  QuickLoadFromSlot(uint16_t slot);
@@ -321,7 +372,7 @@ void ApplySavedSettings(void);
 
 /* ---- font.c ------------------------------------------------------ */
 
-FontHandle *ParseFutFontFile(const uint8_t *raw);
+FontHandle *ParseFutFontFile(const uint8_t *raw, uint32_t size);
 int         MeasureTextLine(FontHandle *f, const uint8_t *text);
 void        RenderTextLineToBuffer(TextRenderTarget *t, const uint8_t *text);
 uint16_t    FindKeyInTaggedTable(const char *table, char tag, int16_t key);
@@ -331,8 +382,12 @@ uint16_t    FindKeyInTaggedTable(const char *table, char tag, int16_t key);
 int  InitializeGameSubsystems(void);
 void RunMainGameLoop(void);
 int  RunMenuScene(int transition_mode, SceneDef *scene);
+/* Drop clicks, keys and hotkey requests nobody has consumed yet. */
+void DiscardPendingInput(void);
 void RunGameStageLoop(uint8_t flags);
 int  LoadStage(uint16_t stage);
+/* Create the current stage's actors that do not exist yet. */
+void SpawnMissingActors(void);
 void ProcessGameFrameTick(void);
 void DispatchClickEvent(uint16_t obj_id, uint16_t verb_id);
 int  HasPendingKey(void);
@@ -352,12 +407,15 @@ void ScriptGoToKomnata(uint16_t id);
  * Called from ScriptGoToKomnata (op 0x20) and from F9 quickload. */
 void LoadKomnataScene(uint16_t id);
 
+/* Does stage `stage` (1..5) have a komnata `id` (1-based)? Changes nothing. */
+int KomnataExists(uint16_t stage, uint16_t id);
+
 /* Load the komnata identified by `id` (1-based) from the current
  * stage's komnata table:
  *   - locate entry in komnata array at stage+0
  *   - set g_cur_komnata = id
  *   - palette fade out (deferred)
- *   - clear entity lists (EntityListClearAll + VisibleMasksReset +
+ *   - free the previous room (ReleaseRoom + VisibleMasksReset +
  *     ResetFrameSfxState)
  *   - run enter_script (entry+6)
  *   - palette fade in

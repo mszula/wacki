@@ -11,10 +11,10 @@
  *                                   subsequent SPAWN / mask lookups.
  *   ScriptCallDestroyEnt (op 0x31 / 0x32): remove an entity from the
  *                                   lists + free its storage. Op 0x31
- *                                   also unregisters the asset.
+ *                                   also gives up the asset.
  *   ScriptCallEnableEnt  (legacy):  routes to DestroyEnt.
  *   ScriptCallHideEnt    (op 0x3E): set the hidden flag on flags1.
- *   ScriptCallShowEnt    (op 0x3F): clear hidden + wait-for-enable flags.
+ *   ScriptCallShowEnt    (op 0x3F): clear the hidden flag.
  *   ScriptCallWalkMode   (op 0x35 / 0x37): SAVE state into 20-slot table.
  *   ScriptCallWalkTo     (op 0x38 / 0x3A): RESTORE state from the table.
  *   ScriptCallAttachProp (op 0x3B / 0x3C): attach a prop atlas to an
@@ -37,14 +37,13 @@ extern void    LinkEntityToList(Entity **head, Entity *e, int position);
 extern void    UnlinkEntity(Entity *e);
 extern void    RegisterEntityForUpdate(Entity *e, uint16_t kind, uint16_t id);
 extern void    UnregisterEntityForUpdate(uint16_t kind, uint16_t id);
-extern int     UnregisterFirstKindIdMatch(uint16_t kind, uint16_t id);
+extern Entity *UnregisterFirstKindIdMatch(uint16_t kind, uint16_t id);
 extern int     UnregisterEntityByPtr(Entity *e);
 extern void   *FindUpdateRegistration(uint16_t kind, uint16_t id);
 extern void   *FindUpdateRegistrationExcept(uint16_t kind, uint16_t id,
                                             Entity *const *skip, int nskip);
 extern Entity *FindEntityByVerbId(uint16_t verb);
 extern void    FreeEntity(Entity *e);
-extern void    xfree(void *p);
 extern int     BindActorWalker(int actor_idx, int target_x, int target_y);
 extern const void *xlat_binary_ptr(uint32_t addr);
 extern void   *ent_ptr_resolve(uint32_t slot);
@@ -65,9 +64,8 @@ extern void    StopAllSfxForAsset(const char *asset_name);
 #define ACTOR_ID_EBEK           1
 #define ACTOR_ID_FJEJ           2
 
-/* Hide/Show flag bits on entity[+0x08]. */
+/* Hide/Show flag bit on entity[+0x08]. */
 #define ENT_FLAG_HIDDEN_BIT     0x0080
-#define ENT_FLAG_SHOW_MASK      0x2080  /* HIDDEN | WAIT_FOR_ENABLE */
 
 /* ScriptCallWalkMode/WalkTo backing-store sizing. */
 #define SAVE_SLOT_MAX           20
@@ -116,10 +114,11 @@ void ScriptCallLoadAsset(const char *name, uint16_t id)
 {
     if (!name) return;
 
-    /* If an asset already occupies this slot, freeing it stops all wavs
-     * in its SampleTable. We don't yet free the AnimAsset itself (TBD),
-     * but we MUST stop any looping SFX it owned so they don't keep
-     * playing after the script switches away. */
+    SweepRetiredAssets();     /* make room before loading more */
+
+    /* An asset that already has this id stays registered below the new one
+     * (op 0x31 or the end of the room frees it), but its looping sounds
+     * must not go on after the script switched away. */
     AnimAsset *prev = (AnimAsset *)FindUpdateRegistration(ASSET_KIND, id);
     if (prev && prev->name[0]) {
         StopAllSfxForAsset(prev->name);
@@ -142,9 +141,16 @@ void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset)
     /* Op 0x31 (also_unreg_asset=1) drops the OLDEST kind=1 registration
      * matching id, not all matches. Scripts that do
      *   load id=N (asset_A) → load id=N (asset_B) → destroy id=N (unreg=1)
-     * expect asset_A to go and asset_B to remain for subsequent spawns. */
+     * expect asset_A to go and asset_B to remain for subsequent spawns.
+     *
+     * The original frees the asset here, and with it its sounds. The entity
+     * walk below does not cover that: an actor that borrows the asset for a
+     * gesture has an id of its own. */
     if (also_unreg_asset) {
-        UnregisterFirstKindIdMatch(ASSET_KIND, id);
+        AnimAsset *asset =
+            (AnimAsset *)UnregisterFirstKindIdMatch(ASSET_KIND, id);
+        if (asset) StopAllSfxForAsset(asset->name);
+        RetireAsset(asset);
     }
 
     /* NOTE: scripts collide actor ids (1=Ebek, 2=Fjej) with regular
@@ -174,9 +180,9 @@ void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset)
 
             /* Stop any looping [sampl] SFX this entity's atlas owns
              * before freeing the entity. Without this, the wav keeps
-             * playing forever — sfx_handle_end_frames only fires on
-             * the entity's own frame ticks, and once the entity is
-             * gone nothing ever increments past frame_end. Triggered
+             * playing forever — a stop frame only counts on the entity's
+             * own frame ticks, and once the entity is gone nothing
+             * reaches it. Triggered
              * by the user-reported "skateboard skid sound kept
              * looping after the boy crashed". */
             AnimAsset *atlas = (AnimAsset *)ent_ptr_resolve(
@@ -197,6 +203,7 @@ void ScriptCallDestroyEnt(uint16_t id, int also_unreg_asset)
             ++total_killed;
         }
     }
+    SweepRetiredAssets();
     LOG_TRACE("script", "destroy id=%u killed=%d skipped=%d (asset_unreg=%d)", id, total_killed, total_skipped, also_unreg_asset);
 }
 
@@ -255,9 +262,9 @@ void ScriptCallShowEnt(uint16_t id)
     LOG_INFO("show", "id=0x%04X target=%s active=%s", id, actor_label_for_index(target_idx), (g_active_actor & 1u) ? "Fjej" : "Ebek");
 
     if (e) {
-        /* Clear both HIDDEN and the alpha-plane WAIT_FOR_ENABLE bit so
-         * scripts can use op 0x3F to reveal pending entities. */
-        EOFF(e, ENT_OFF_FLAGS1, uint16_t) &= (uint16_t)~ENT_FLAG_SHOW_MASK;
+        /* HIDDEN only: the scripts show nothing but the two heroes, and
+         * those must stay EFLAG_CUT_BY_MASKS. */
+        EOFF(e, ENT_OFF_FLAGS1, uint16_t) &= (uint16_t)~ENT_FLAG_HIDDEN_BIT;
     }
 }
 
@@ -271,6 +278,35 @@ typedef struct SaveSlot {
 
 static SaveSlot g_save_slots[SAVE_SLOT_MAX];
 static int      g_save_slot_count = 0;
+
+/* What was saved in one room can't be restored in the next, as in the
+ * original: the assets are gone and the slot numbers mean something else. */
+void ForgetSavedEntityState(void)
+{
+    g_save_slot_count = 0;
+}
+
+static int holds_atlas(const SaveSlot *s, const AnimAsset *a)
+{
+    return s->mode == SAVE_MODE_ATLAS && ent_ptr_resolve(s->data) == a;
+}
+
+int IsAtlasSaved(const AnimAsset *a)
+{
+    for (int i = 0; i < g_save_slot_count; ++i) {
+        if (holds_atlas(&g_save_slots[i], a)) return 1;
+    }
+    return 0;
+}
+
+void ForgetSavedAtlas(const AnimAsset *a)
+{
+    int w = 0;
+    for (int r = 0; r < g_save_slot_count; ++r) {
+        if (!holds_atlas(&g_save_slots[r], a)) g_save_slots[w++] = g_save_slots[r];
+    }
+    g_save_slot_count = w;
+}
 
 /* Find existing (id, mode) slot, or return -1 if append needed. */
 static int find_save_slot(uint16_t id, uint16_t mode)

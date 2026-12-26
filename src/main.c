@@ -259,7 +259,8 @@ static void parse_cli_args(int argc, char **argv, CliArgs *out)
 
 /* Apply env-var fallbacks for the flags the CLI didn't touch. Lets CI
  * runners that can't easily change argv use WACKI_HEADLESS / WACKI_
- * START_STAGE / etc. instead. */
+ * START_STAGE / etc. instead. The display variables (WACKI_SCALE, _SCALER,
+ * _FULLSCREEN) are not here: ConfigLoad applies them over wacki.cfg. */
 static void apply_env_overrides(CliArgs *args)
 {
     const char *env;
@@ -278,24 +279,6 @@ static void apply_env_overrides(CliArgs *args)
                 n <= DEV_START_STAGE_CLAMP_MAX)
                 args->start_stage = n;
         }
-    }
-
-    if (g_scale_factor == 0)
-    {
-        env = getenv("WACKI_SCALE");
-        if (env && *env)
-            g_scale_factor = atoi(env);
-    }
-
-    env = getenv("WACKI_SCALER");
-    if (env && *env)
-        g_scale_mode = env;
-
-    if (!g_fullscreen)
-    {
-        env = getenv("WACKI_FULLSCREEN");
-        if (env && *env && *env != '0')
-            g_fullscreen = 1;
     }
 
     /* WACKI_LOG_LEVEL=trace|debug|info|warn|error — raise/lower verbosity on
@@ -392,6 +375,25 @@ static int run_cutscene_test_mode(const CliArgs *args)
 
 /* ---- WackiMain + main ------------------------------------------- */
 
+/* Build version from the build system (-DWACKI_VERSION, git describe). */
+#ifndef WACKI_VERSION
+#define WACKI_VERSION "unknown"
+#endif
+
+/* One line naming the exact build. Bug reports quote it, so it has to be in
+ * the log of a release build too, whose default threshold (WARN) hides every
+ * other INFO line. Only an errors-only log (-q) leaves it out. */
+static void log_version_banner(void)
+{
+    WackiLogLevel configured_level = g_log_min_level;
+
+    if (g_log_min_level == WL_WARN)
+        g_log_min_level = WL_INFO;
+    LOG_INFO("wacki", "Wacki port %s (build " __DATE__ " " __TIME__ ")",
+             WACKI_VERSION);
+    g_log_min_level = configured_level;
+}
+
 int WackiMain(int argc, char **argv)
 {
     /* Earliest process setup, before config/data: PS2 IOP fileio bring-up
@@ -403,9 +405,9 @@ int WackiMain(int argc, char **argv)
     /* SIGINT first so it covers init failures too. */
     signal(SIGINT, sigint_handler);
 
-    /* Load persisted display prefs FIRST so they form the baseline;
-     * the CLI parser + env overrides below then layer on top (an
-     * explicit --scale / --fullscreen always wins over wacki.cfg).
+    /* Load persisted display prefs and the WACKI_* display variables FIRST so
+     * they form the baseline; the CLI parser below then layers on top (an
+     * explicit --scale / --fullscreen always wins).
      * Also sets g_config_first_run when no wacki.cfg exists, which
      * PlatformInit reads to decide whether to show the one-time
      * display-mode picker. */
@@ -414,6 +416,8 @@ int WackiMain(int argc, char **argv)
     CliArgs args;
     parse_cli_args(argc, argv, &args);
     apply_env_overrides(&args);
+    /* Before the data search, so a "no data" log carries the version too. */
+    log_version_banner();
     apply_early_cli_effects(&args);
 
     plat_trace_mark(0x0002u);                 /* reached data-root search */
@@ -436,16 +440,14 @@ int WackiMain(int argc, char **argv)
             "  • zmiennej WACKI_PATH\n\n"
             "Skopiuj pliki z oryginalnej płyty do dowolnego z tych "
             "miejsc i uruchom grę ponownie.";
-        LOG_INFO("log", "%s", msg);
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
-                                 "Wacki — brak danych", msg, NULL);
+        LOG_ERROR("data-root", "%s", msg);
+        /* No dialog in headless mode: nobody is there to close it, and the
+         * run would hang on it instead of failing. */
+        if (!g_headless)
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                                     "Wacki — brak danych", msg, NULL);
         return 1;
     }
-#ifndef WACKI_VERSION
-#define WACKI_VERSION "unknown"
-#endif
-    LOG_INFO("wacki", "Wacki port %s (build " __DATE__ " " __TIME__ ")",
-             WACKI_VERSION);
     LOG_INFO("wacki", "data source: %s", g_data_root);
 
     /* WACKI.EXE's .rdata + .data sections are linked into the binary

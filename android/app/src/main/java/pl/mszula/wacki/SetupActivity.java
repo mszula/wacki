@@ -28,7 +28,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.File;
-import java.util.concurrent.Executors;
 
 public class SetupActivity extends Activity {
 
@@ -39,6 +38,7 @@ public class SetupActivity extends Activity {
     private TextView    status;
     private ProgressBar progress;
     private Button      pickButton;
+    private int         lastScan;          // id of the newest scan(), UI thread only
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,7 +52,7 @@ public class SetupActivity extends Activity {
             @Override public void onClick(View v) { pickFolder(); }
         });
 
-        if (dataReady()) launchGame();
+        scan(null);
     }
 
     /** Data usable already? SAF folder configured, or archives sitting in the
@@ -93,32 +93,41 @@ public class SetupActivity extends Activity {
                 tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { /* still usable this session */ }
 
-        configure(tree);
+        scan(tree);
     }
 
-    /** Index the picked folder (SAF listFiles can be slow → off the UI thread)
-     *  and, if it holds the archives, start the game. */
-    private void configure(final Uri tree) {
+    /** Look for the archives and, if they are there, start the game: in the
+     *  folder just picked, or (picked == null, every app start) in the one
+     *  configured earlier. Both list the folder through SAF, one or more IPC
+     *  calls per file and slow on some providers, so never on the UI thread. */
+    private void scan(final Uri picked) {
+        final int id = ++lastScan;
         pickButton.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         progress.setIndeterminate(true);
         setStatus(getString(R.string.setup_scanning));
 
         final Handler ui = new Handler(Looper.getMainLooper());
-        Executors.newSingleThreadExecutor().execute(new Runnable() {
+        new Thread(new Runnable() {
             @Override public void run() {
-                WackiData.setTree(SetupActivity.this, tree);
-                final boolean ok = WackiData.isConfigured(SetupActivity.this);
+                if (picked != null) WackiData.setTree(SetupActivity.this, picked);
+                final boolean ok = picked != null
+                    ? WackiData.isConfigured(SetupActivity.this)
+                    : dataReady();
                 ui.post(new Runnable() {
-                    @Override public void run() {
-                        progress.setVisibility(View.GONE);
-                        pickButton.setEnabled(true);
-                        if (ok) launchGame();
-                        else    setStatus(getString(R.string.setup_err_no_dta));
-                    }
+                    @Override public void run() { scanDone(id, picked != null, ok); }
                 });
             }
-        });
+        }, "wacki-scan").start();
+    }
+
+    private void scanDone(int id, boolean picked, boolean ok) {
+        // The screen may be gone by now, or a folder picked meanwhile.
+        if (id != lastScan || isFinishing() || isDestroyed()) return;
+        progress.setVisibility(View.GONE);
+        pickButton.setEnabled(true);
+        if (ok) launchGame();
+        else    setStatus(picked ? getString(R.string.setup_err_no_dta) : "");
     }
 
     private void setStatus(String s) { status.setText(s); }

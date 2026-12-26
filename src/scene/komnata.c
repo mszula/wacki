@@ -9,7 +9,7 @@
  *
  *   1. Look up name + flags + enter/secondary script addresses in
  *      the stage's komnata table.
- *   2. Tear down the previous room (entity lists, visible masks,
+ *   2. Free the previous room (entities, assets, visible masks,
  *      frame SFX state, positional sound queue).
  *   3. Reset perspective globals + actor walker state so the
  *      previous room's biases don't leak into the new one.
@@ -30,6 +30,7 @@
 #include <stdio.h>
 
 extern uint32_t       g_stage_va;
+extern uint32_t       g_stage_va_table[5];    /* stage.c — one per etap */
 extern void          *g_scripts_obj;
 extern int            g_persp_band_count;
 extern uint16_t       g_cursor_speed;
@@ -37,7 +38,6 @@ extern uint16_t       g_perspective_min;
 extern uint16_t       g_perspective_step;
 extern Entity        *g_actor[2];
 
-extern void  EntityListClearAll(void);
 extern void  VisibleMasksReset(void);
 extern void  ResetFrameSfxState(void);
 extern void  SoundQueueReset(void);
@@ -64,7 +64,7 @@ extern int   FindScriptByStageAndRoom(void *self, const char *etap, const char *
 #define KOMNATA_OFF_SECOND_VA       10
 
 /* Komnata flag bits. */
-#define KOMNATA_FLAG_HAS_MASK       0x0001  /* (flags & 1) → use BG mask asset */
+#define KOMNATA_FLAG_HAS_PANEL      0x0001  /* (flags & 1) → draws the inventory panel */
 #define KOMNATA_FLAG_HAS_PERIMETER  0x0002  /* (flags & 2) → reserved perim bands */
 
 /* Perspective baseline restored at room entry — overrides any op 0x40
@@ -123,18 +123,19 @@ static uint16_t read_u16_le(const uint8_t *p)
     return (uint16_t)(p[0] | (p[1] << 8));
 }
 
-/* Look up the komnata table entry for `id` (1-based). Returns 0 on
- * miss (id past the terminator or stage table unavailable), 1 on hit.
- * On hit, fills the four out-fields from the matching 14-byte slot. */
-static int find_komnata_entry(uint16_t id,
+/* Look up the komnata table entry for `id` (1-based) in the stage whose
+ * descriptor is at `stage_va`. Returns 0 on miss (id past the terminator
+ * or stage table unavailable), 1 on hit. On hit, fills the four
+ * out-fields from the matching 14-byte slot. */
+static int find_komnata_entry(uint32_t stage_va, uint16_t id,
                               uint32_t *out_name_va,
                               uint16_t *out_flags,
                               uint32_t *out_enter_va,
                               uint32_t *out_second_va)
 {
-    if (id == 0 || !g_stage_va) return 0;
+    if (id == 0 || !stage_va) return 0;
 
-    const uint8_t *sd = (const uint8_t *)PeLoaderRead(g_stage_va);
+    const uint8_t *sd = (const uint8_t *)PeLoaderRead(stage_va);
     if (!sd) return 0;
 
     uint32_t komnata_arr_va = read_u32_le(sd);
@@ -163,11 +164,11 @@ static int find_komnata_entry(uint16_t id,
     return 1;
 }
 
-/* Tear down the previous room — entity lists, mask cache, per-frame
+/* Tear down the previous room — entities and assets, mask cache, per-frame
  * SFX state, positional sound queue. */
 static void clear_previous_room(void)
 {
-    EntityListClearAll();
+    ReleaseRoom();
     VisibleMasksReset();
     ResetFrameSfxState();
     SoundQueueReset();
@@ -220,10 +221,8 @@ static void reset_actor_walker_state(void)
  *   2. [etap] N [komnata] <name>   — per-room block with prop-specific
  *                                    sampls (kioskarz, ptak, etc.)
  *
- * Both populate the same g_dynamic_sfx table — the init pass runs
- * first so room-specific entries can override identical (asset,
- * frame_start) triples if needed (no shipped script does, but the
- * order keeps it well-defined). */
+ * Both feed the same [sampl] tables. The init pass runs first, so an asset
+ * listed in both would keep its init entries (no shipped script has one). */
 static void parse_komnata_sampl_tags(const char *name)
 {
     if (!g_scripts_obj || !name) return;
@@ -273,13 +272,24 @@ static void run_enter_script(uint32_t va)
     }
 }
 
-/* ---- public entry point ------------------------------------------- */
+/* ---- public entry points ------------------------------------------ */
+
+int KomnataExists(uint16_t stage, uint16_t id)
+{
+    uint32_t name_va, enter_va, second_va;
+    uint16_t flags;
+    const int stage_count = sizeof g_stage_va_table / sizeof g_stage_va_table[0];
+    if (stage < 1 || stage > stage_count) return 0;
+    return find_komnata_entry(g_stage_va_table[stage - 1], id,
+                              &name_va, &flags, &enter_va, &second_va);
+}
 
 const char *LoadKomnata(uint16_t id)
 {
     uint32_t name_va, enter_va, second_va;
     uint16_t flags;
-    if (!find_komnata_entry(id, &name_va, &flags, &enter_va, &second_va)) {
+    if (!find_komnata_entry(g_stage_va, id,
+                            &name_va, &flags, &enter_va, &second_va)) {
         LOG_INFO("load-komnata", "id=%u not in stage table", id);
         return NULL;
     }
@@ -305,6 +315,8 @@ const char *LoadKomnata(uint16_t id)
     /* --- 4: page-swap the inventory panel + run scripts ------------ */
     g_komnata_flags = flags;
     PanelPageSwap();
+    /* Drawing the panel for a new room puts the item in hand back. */
+    if (flags & KOMNATA_FLAG_HAS_PANEL) g_held_item = SCENE_NEUTRAL_VERB;
     run_enter_script(enter_va);
 
     /* Settle the enter script's one-shot BG entities onto the BG before

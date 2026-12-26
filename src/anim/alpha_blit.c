@@ -19,8 +19,11 @@
  * cached it to disk as `Wacki.444`, dropped here as a perf
  * optimization not needed today.
  *
- * Public API (RebuildAlphaQuantLuts / SetAlphaTint / BlitAlphaScaled /
- * BlitAlphaScaledToBackbuffer) declared in wacki.h. */
+ * NOTE: the renderer scales with nearest-neighbour everywhere, so it uses
+ * only the tint of this module (TintPixels), not the box filters.
+ *
+ * Public API (RebuildAlphaQuantLuts / SetAlphaTint / TintPixels /
+ * BlitAlphaScaled / BlitAlphaScaledToBackbuffer) declared in wacki.h. */
 
 #include "wacki.h"
 
@@ -222,6 +225,18 @@ void SetAlphaTint(uint32_t rgb)
     s_tint_r = (rgb >> TINT_R_SHIFT) & TINT_CHANNEL_MASK;
     s_tint_g = (rgb >> TINT_G_SHIFT) & TINT_CHANNEL_MASK;
     s_tint_b = (rgb >> TINT_B_SHIFT) & TINT_CHANNEL_MASK;
+}
+
+/* Recolour `count` palette pixels in place with the active tint. The
+ * transparent index 0 stays transparent. */
+void TintPixels(uint8_t *px, int count)
+{
+    uint8_t tinted[PALETTE_SIZE] = { 0 };
+    for (int i = PALETTE_NONZERO_FIRST; i < PALETTE_SIZE; ++i) {
+        tinted[i] = finalize_sample(s_pal_rgb12[i][0], s_pal_rgb12[i][1],
+                                    s_pal_rgb12[i][2], 1);
+    }
+    for (int i = 0; i < count; ++i) px[i] = tinted[px[i]];
 }
 
 /* ---- BlitAlphaScaled box-filter samplers ------------------------- */

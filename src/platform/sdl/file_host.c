@@ -13,6 +13,7 @@
 #ifdef __ANDROID__
 #include "wacki/platform/android_saf.h"   /* read-in-place from the SAF tree */
 #endif
+#include "host_path.h"                /* host_fopen: UTF-8 paths on Windows */
 
 #include <dirent.h>
 #include <stdio.h>
@@ -35,6 +36,9 @@ static int ascii_ieq(const char *a, const char *b)
     return *a == *b;
 }
 
+/* NOTE: the narrow opendir is left alone on Windows. Its file systems ignore
+ * case, so there the literal open has already found the file and this search
+ * can add nothing. */
 int plat_resolve_path_ci(const char *in, char *out, size_t outcap)
 {
     if (!in || !out || outcap == 0) return 0;
@@ -91,7 +95,7 @@ CygFile *fopen_cyg(const char *name, const char *mode)
         fp = android_saf_fopen(name);
     if (!fp)
 #endif
-    fp = fopen(name, mode);
+    fp = host_fopen(name, mode);
     /* Case-sensitive FS (Linux) + a CD whose files are lower-cased: the
      * literal open missed, so retry against a case-insensitive directory
      * match. Read modes only — a write must create the exact name asked
@@ -99,7 +103,7 @@ CygFile *fopen_cyg(const char *name, const char *mode)
     if (!fp && mode && mode[0] == 'r') {
         char real[1024];
         if (plat_resolve_path_ci(name, real, sizeof real))
-            fp = fopen(real, mode);
+            fp = host_fopen(real, mode);
     }
     if (!fp) return NULL;
     CygFile *f = (CygFile *)malloc(sizeof *f);

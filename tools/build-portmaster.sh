@@ -65,11 +65,27 @@ build_one() {
         -e "ARCH=$arch" \
         -e "TRIPLET=$triplet" \
         -e "DPKG_ARCH=$dpkg_arch" \
-        "${WACKI_DATA_MOUNT[@]}" \
+        ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} \
         -v "$PWD":/src -w /src \
         debian:bullseye-slim sh -euc '
             export DEBIAN_FRONTEND=noninteractive
             dpkg --add-architecture "$DPKG_ARCH"
+
+            # Bullseye is past end of life: Debian deletes its packages from
+            # the live mirrors (bullseye-security first) while the indexes stay
+            # up, so apt-get install dies on 404s. archive.debian.org keeps
+            # both. An archived Release file is never re-signed, so a
+            # Valid-Until in it runs out for good: accept that, for these
+            # entries only. Signature checks stay on; they are what makes plain
+            # http fine here (the slim image has no ca-certificates).
+            archive="[check-valid-until=no] http://archive.debian.org"
+            printf "deb %s %s main\n" \
+                "$archive/debian"          bullseye \
+                "$archive/debian"          bullseye-updates \
+                "$archive/debian-security" bullseye-security \
+                > /etc/apt/sources.list
+            printf "Acquire::Retries \"3\";\n" > /etc/apt/apt.conf.d/80-retries
+
             apt-get update -qq
             # build-essential = native cc/make for the HOSTCC embed-pe-data tool
             #   (crossbuild-essential only *recommends* it, so --no-install-

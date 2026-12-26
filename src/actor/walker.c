@@ -55,20 +55,24 @@ extern void           PlayActorAnimByPath(Entity *e, const char *path,
  * only care whether the walker subsystem should be ticking. */
 #define ANIM_ACTIVE_ACTORS_ALIVE 0x02
 
-/* Perspective defaults: any change indicates a script-modified
- * perspective bias (used to mute the partner-actor's scale update so
- * the partner doesn't balloon when the active actor is shrunk for a
- * cinematic action shot). */
-#define PERSP_DEFAULT_CURSOR_SPEED   0x78
-#define PERSP_DEFAULT_MIN            4
-#define PERSP_DEFAULT_STEP           7
+/* 1.0 in the 16.16 line steppers. Multiply by it instead of shifting left:
+ * coordinates left of or above the screen are negative, and shifting a
+ * negative number left is undefined. */
+#define FIXED_POINT_ONE              0x10000
 
 #define PERSP_BASELINE_Y             400
 #define ACTOR_MAX_SCALE              0xA0
 
-/* Script var index that holds the per-actor "frozen" bit. */
+/* g_script_vars[SCRIPT_VAR_ACTOR_FLAGS_BASE + actor] is the actor's flag
+ * word. Scripts set two bits in it to keep the walker's hands off the
+ * actor:
+ *   FROZEN  an entity script (an action animation) owns the actor.
+ *   HOLD    the per-stage room-exit scripts hold both actors while their
+ *           last walk drains: the leg in flight finishes, nothing new
+ *           starts. */
 #define SCRIPT_VAR_ACTOR_FLAGS_BASE  1
 #define SCRIPT_ACTOR_FROZEN_BIT      0x8000
+#define SCRIPT_ACTOR_HOLD_BIT        0x4000
 
 /* ---- direction codes (index into g_actor_walk_anim[actor][..]) ---- */
 enum {
@@ -162,10 +166,10 @@ int actor_perspective_scale(Entity *a)
  * Perspective scaling: actors farther up the screen (lower Y) are
  * conceptually farther from the camera and so are drawn smaller.
  * The formula is a linear ramp keyed off (PERSP_BASELINE_Y - anchor_y),
- * clamped to [0, ACTOR_MAX_SCALE]. Scripts can override the baseline /
- * step values via op 0x40 SET_PERSPECTIVE — the "partner" actor's
- * scale is then frozen so a cinematic depth shot of one actor doesn't
- * accidentally inflate the other.
+ * clamped to [0, ACTOR_MAX_SCALE]. Many rooms set a ramp of their own in
+ * the enter script (op 0x40) and keep it, so both actors always follow
+ * the ramp. Only a hidden actor keeps its last scale; scripts that change
+ * the ramp for a close-up hide the other actor first.
  * =================================================================== */
 void UpdateActorMovement(int16_t target_x, int16_t target_y)
 {
@@ -174,31 +178,27 @@ void UpdateActorMovement(int16_t target_x, int16_t target_y)
 
     if (!(g_komnata_flags & ANIM_ACTIVE_ACTORS_ALIVE)) return;
 
-    int persp_script_modified =
-        (g_cursor_speed     != PERSP_DEFAULT_CURSOR_SPEED) ||
-        (g_perspective_min  != PERSP_DEFAULT_MIN) ||
-        (g_perspective_step != PERSP_DEFAULT_STEP);
-
     for (int i = 0; i < 2; ++i) {
         Entity *a = g_actor[i];
         if (!a) continue;
         if (a->flags1 & EFLAGS1_HIDDEN) continue;
-
-        int is_partner = ((int)(g_active_actor & 1u)) != i;
-        if (is_partner && persp_script_modified) {
-            continue;                       /* keep partner's scale frozen */
-        }
 
         if (g_actor_scale_frozen[i]) {
             continue;                       /* action/climb holds its start scale */
         }
 
         EOFF(a, ENT_OFF_SCALE_PCT, int16_t) = (int16_t)actor_perspective_scale(a);
-
-        if (g_script_vars[SCRIPT_VAR_ACTOR_FLAGS_BASE + i] & SCRIPT_ACTOR_FROZEN_BIT) {
-            continue;
-        }
     }
+}
+
+/* 1 while a script forbids starting a walk (or the next leg of one) for
+ * this actor. A walk replaces the actor's entity script, so starting one
+ * now would kill the animation that is meant to clear the flag, and the
+ * actor would stay frozen for good. */
+static int actor_walk_blocked(int actor_idx)
+{
+    return (g_script_vars[SCRIPT_VAR_ACTOR_FLAGS_BASE + actor_idx] &
+            (SCRIPT_ACTOR_FROZEN_BIT | SCRIPT_ACTOR_HOLD_BIT)) != 0;
 }
 
 /* =================================================================== *
@@ -221,10 +221,10 @@ static int line_reaches(int sx, int sy, int tx, int ty)
     int maxlen = abs_dx > abs_dy ? abs_dx : abs_dy;
     if (maxlen == 0) return 1;
 
-    int64_t cx_fp = (int64_t)sx << 16;
-    int64_t cy_fp = (int64_t)sy << 16;
-    int64_t inc_x = ((int64_t)dx << 16) / maxlen;
-    int64_t inc_y = ((int64_t)dy << 16) / maxlen;
+    int64_t cx_fp = (int64_t)sx * FIXED_POINT_ONE;
+    int64_t cy_fp = (int64_t)sy * FIXED_POINT_ONE;
+    int64_t inc_x = ((int64_t)dx * FIXED_POINT_ONE) / maxlen;
+    int64_t inc_y = ((int64_t)dy * FIXED_POINT_ONE) / maxlen;
 
     for (int step = 0; step < maxlen; ++step) {
         cx_fp += inc_x;
@@ -250,10 +250,10 @@ static int line_clip(int sx, int sy, int tx, int ty,
         return 1;
     }
 
-    int64_t cx_fp = (int64_t)sx << 16;
-    int64_t cy_fp = (int64_t)sy << 16;
-    int64_t inc_x = ((int64_t)dx << 16) / maxlen;
-    int64_t inc_y = ((int64_t)dy << 16) / maxlen;
+    int64_t cx_fp = (int64_t)sx * FIXED_POINT_ONE;
+    int64_t cy_fp = (int64_t)sy * FIXED_POINT_ONE;
+    int64_t inc_x = ((int64_t)dx * FIXED_POINT_ONE) / maxlen;
+    int64_t inc_y = ((int64_t)dy * FIXED_POINT_ONE) / maxlen;
 
     int last_x = sx, last_y = sy;
     int reached = 1;
@@ -463,12 +463,16 @@ int BindActorWalkerDirect(int actor_idx, int target_x, int target_y);
  * advance to the next leg in selected_path[]. Once the index runs past
  * the last waypoint, bind the actor to the original (clicked) target
  * for the final approach.
+ *
+ * The path of a blocked actor is kept, not dropped: the actor goes on
+ * walking it once the script clears the flag.
  * =================================================================== */
 void PerActorWaypointAdvanceTick(void)
 {
     for (int i = 0; i < 2; ++i) {
         ActorWaypoints *wp = &s_wp[i];
         if (!wp->path_active || !g_actor[i]) continue;
+        if (actor_walk_blocked(i)) continue;
 
         uint32_t wdx = EOFF(g_actor[i], ENT_OFF_WALKER_DX_REM, uint32_t);
         uint32_t wdy = EOFF(g_actor[i], ENT_OFF_WALKER_DY_REM, uint32_t);
@@ -506,6 +510,16 @@ void PerActorWaypointAdvanceTick(void)
     }
 }
 
+/* Forget the legs an actor still has to walk. For a script that stops him:
+ * otherwise the next tick starts the next leg and replaces the animation
+ * the script has just given him. */
+void DropActorWalkPath(const Entity *actor)
+{
+    for (int i = 0; i < 2; ++i) {
+        if (actor && g_actor[i] == actor) s_wp[i].path_active = 0;
+    }
+}
+
 /* =================================================================== *
  * Direction selector for a vector (dx, dy).
  *
@@ -540,10 +554,10 @@ static void backstep_to_walkable(int sx, int sy, int *tx_io, int *ty_io)
     int maxlen = abs_dx > abs_dy ? abs_dx : abs_dy;
     if (maxlen <= 0) return;
 
-    int64_t cx_fp = (int64_t)tx << 16;
-    int64_t cy_fp = (int64_t)ty << 16;
-    int64_t inc_x = ((int64_t)dx << 16) / maxlen;
-    int64_t inc_y = ((int64_t)dy << 16) / maxlen;
+    int64_t cx_fp = (int64_t)tx * FIXED_POINT_ONE;
+    int64_t cy_fp = (int64_t)ty * FIXED_POINT_ONE;
+    int64_t inc_x = ((int64_t)dx * FIXED_POINT_ONE) / maxlen;
+    int64_t inc_y = ((int64_t)dy * FIXED_POINT_ONE) / maxlen;
 
     for (int s = 0; s < maxlen; ++s) {
         int nx = (int)(cx_fp >> 16);
@@ -600,12 +614,16 @@ int BindActorWalkerDirect(int actor_idx, int target_x, int target_y)
  *
  * Fallback: if Phase 3 finds no path either, just bind to the
  * Phase-2 clip point (the actor walks as far as they can).
+ *
+ * Every walk starts here (floor clicks and script ops alike). Returns 0
+ * without touching the actor while a script blocks its walking.
  * =================================================================== */
 int BindActorWalker(int actor_idx, int target_x, int target_y)
 {
     if (actor_idx < 0 || actor_idx > 1) return 0;
     Entity *a = g_actor[actor_idx];
     if (!a) return 0;
+    if (actor_walk_blocked(actor_idx)) return 0;
 
     /* A normal walk ends any held action/climb scale — resume perspective. */
     g_actor_scale_frozen[actor_idx] = 0;

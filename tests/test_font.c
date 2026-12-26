@@ -24,7 +24,7 @@
 /* External symbols from font.c (not in wacki.h public API). */
 struct FontHandle;
 typedef struct FontHandle FontHandle;
-extern FontHandle *ParseFutFontFile(const uint8_t *raw);
+extern FontHandle *ParseFutFontFile(const uint8_t *raw, uint32_t size);
 extern uint16_t FindKeyInTaggedTable(const char *table, char tag, int16_t key);
 
 /* ---- FindKeyInTaggedTable ---------------------------------------------- *
@@ -139,7 +139,7 @@ TEST(parse_minimal_1bpp_font)
     write_be32(raw + 0x86, 0x00000020u);    /* advance_tab offset */
     write_be32(raw + 0x8A, 0x00000030u);    /* kern_tab offset */
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NOT_NULL(f);
 
     /* Cast back to a struct we know the layout of (mirrors src/font.c). */
@@ -182,7 +182,7 @@ TEST(parse_rejects_bad_main_magic)
     write_be32(raw + 0x18, 0x000003E9u);
     raw[0x62] = 0x0C;
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NULL(f);
 }
 
@@ -194,7 +194,7 @@ TEST(parse_rejects_bad_sub_magic)
     write_be32(raw + 0x18, 0x0000FFFFu);   /* not 3E9 or 3EA */
     raw[0x62] = 0x0C;
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NULL(f);
 }
 
@@ -206,7 +206,7 @@ TEST(parse_rejects_bad_cell_sentinel)
     write_be32(raw + 0x18, 0x000003E9u);
     raw[0x62] = 0x0B;   /* should be 0x0C */
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NULL(f);
 }
 

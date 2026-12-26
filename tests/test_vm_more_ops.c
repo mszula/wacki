@@ -3,7 +3,7 @@
  *
  * tests/test_vm_more_ops.c — VM opcodes not covered by earlier suites.
  *
- * Picks up the rest of the 78-opcode table:
+ * Picks up the rest of the 84-opcode table:
  *   TIMER_SET (0x0B)            entity timer write
  *   IS_SOUND_PLAYING (0x2A)     → calls WackiRand(a0), returns in [0, a0)
  *   SET_VERB (0x2B)             g_held_item write with reg_id range check
@@ -38,6 +38,10 @@ extern uint16_t g_cursor_speed;       /* in script.c */
 extern uint16_t g_perspective_min;
 extern uint16_t g_perspective_step;
 extern uint16_t g_held_item;          /* in test_engine_stubs.c */
+
+extern void *FindUpdateRegistration(uint16_t kind, uint16_t id);
+extern void  RegisterEntityForUpdate(Entity *e, uint16_t kind, uint16_t id);
+extern void  UnregisterEntityForUpdate(uint16_t kind, uint16_t id);
 
 #define RETURN_REG (*(uint16_t *)&g_script_vars[4])
 
@@ -311,6 +315,75 @@ TEST(op_30_spawn_entity_passes_flags_and_addrs)
     RunScriptInterpreter(0, 0, (uint8_t *)prog);
 }
 
+/* ---- ops 0x2E..0x32 take the id as written ---------------------------- *
+ *
+ * 0x28 is an ordinary asset id here, not "this". */
+
+#define THIS_ID        0x94
+#define PROP_ID        0x28
+#define KIND_ASSET     1
+#define KIND_ENTITY    2
+#define KIND_MASK      3
+
+static uint16_t  s_one[1] = { 1 }, s_zero[1] = { 0 };
+static uint8_t   s_pixel[4];
+static uint8_t  *s_pixels[1] = { s_pixel };
+static AnimAsset s_prop = {
+    .frame_count = 1, .max_w = 1, .max_h = 1,
+    .off_widths  = s_one,  .off_heights = s_one,
+    .off_drawX   = s_zero, .off_drawY   = s_zero,
+    .pixel_ptrs  = s_pixels,
+};
+
+static void clear_registrations(void)
+{
+    for (uint16_t kind = KIND_ASSET; kind <= 4; ++kind)
+        UnregisterEntityForUpdate(kind, 0xFFFF);
+    EntityListClearAll();
+}
+
+static void run_op_on_prop(uint8_t op, uint8_t len)
+{
+    uint16_t prog[12] = { 0 };
+    prog[0] = (uint16_t)(op | (len << 8));
+    prog[1] = PROP_ID;
+    prog[len * 2] = 0x55 | (1u << 8);
+    RunScriptInterpreter(THIS_ID, 0, (uint8_t *)prog);
+}
+
+TEST(ops_registering_by_id_take_it_as_written)
+{
+    static const struct { uint8_t op, len; uint16_t kind; } ops[] = {
+        { 0x2E, 2, KIND_MASK }, { 0x2F, 2, KIND_MASK }, { 0x30, 4, KIND_ENTITY },
+    };
+    for (size_t i = 0; i < sizeof ops / sizeof ops[0]; ++i) {
+        reset_vm();
+        clear_registrations();
+        RegisterEntityForUpdate((Entity *)&s_prop, KIND_ASSET, PROP_ID);
+        run_op_on_prop(ops[i].op, ops[i].len);
+        void *made = FindUpdateRegistration(ops[i].kind, PROP_ID);
+        clear_registrations();
+        ASSERT_NOT_NULL(made);
+    }
+}
+
+TEST(ops_destroying_by_id_take_it_as_written)
+{
+    for (uint8_t op = 0x31; op <= 0x32; ++op) {
+        reset_vm();
+        clear_registrations();
+        RegisterEntityForUpdate((Entity *)test_asset_copy(&s_prop), KIND_ASSET, PROP_ID);
+        run_op_on_prop(0x30, 4);
+        run_op_on_prop(op, 1);
+        void *entity = FindUpdateRegistration(KIND_ENTITY, PROP_ID);
+        void *asset  = FindUpdateRegistration(KIND_ASSET, PROP_ID);
+        clear_registrations();
+        ASSERT_NULL(entity);
+        /* Only op 0x31 drops the asset as well. */
+        ASSERT_EQ(asset != NULL, op == 0x32);
+    }
+}
+
 /* ---- op 0x47 NUDGE_ENT: entity field += dx, dy ----------------------- *
  *
  * Adds (dx, dy) to entity at +0x0A and +0x22 (X) and +0x0C and +0x24 (Y).
@@ -538,6 +611,8 @@ SUITE(vm_more_ops)
     RUN_TEST(op_2E_preload_list_a_dispatches_with_table_zero);
     RUN_TEST(op_2F_preload_list_b_dispatches_with_table_one);
     RUN_TEST(op_30_spawn_entity_passes_flags_and_addrs);
+    RUN_TEST(ops_registering_by_id_take_it_as_written);
+    RUN_TEST(ops_destroying_by_id_take_it_as_written);
     RUN_TEST(op_47_nudge_ent_no_entity_is_noop);
     RUN_TEST(op_47_nudge_ent_with_entity_updates_4_fields);
     RUN_TEST(op_4B_get_ent_x_returns_drawn_when_no_atlas);

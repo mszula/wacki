@@ -44,6 +44,10 @@ static SDL_GameController *s_pad = NULL;
  * stays non-fatal) and adopt the first available pad. */
 void platform_pad_open(void)
 {
+    /* A handle from an earlier run in the same process (Android) died with its
+     * SDL_Quit. Forget it, or a start without a pad would keep reading it. */
+    s_pad = NULL;
+
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
         LOG_INFO("platform", "no game-controller subsystem: %s",
                  SDL_GetError());

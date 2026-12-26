@@ -50,8 +50,12 @@ CFLAGS   ?= -O2 -Wall -Wextra -Wpedantic \
 # Version string baked into the startup banner. Defaults to git describe so dev
 # builds carry "<last-tag>-<n>-g<sha>[-dirty]" (users paste it into bug reports);
 # falls back to "unknown" outside a git checkout (extracted release tarball).
-WACKI_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
-CFLAGS        += -DWACKI_VERSION='"$(WACKI_VERSION)"'
+# --match limits it to the engine's v* tags: the repo also carries
+# assets-explorer-v* tags, which describe would otherwise pick when newer. Same
+# pattern in tools/lib/common.sh, tools/pack-macos-app.sh, build.yml, android/.
+WACKI_VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo unknown)
+VERSION_DEF   := -DWACKI_VERSION='"$(WACKI_VERSION)"'
+CFLAGS        += $(VERSION_DEF)
 
 # All built binaries land in $(DIST) — gitignored, so artefacts never sit at the
 # repo root or next to the sources they're built from.
@@ -95,13 +99,14 @@ ENGINE_SRCS = \
 	src/game.c    src/graphics.c  src/audio.c     \
 	src/archive.c  src/depack.c  src/assets.c    src/vm/main.c   \
 	src/actor/intern.c    src/actor/registration.c \
-	src/actor/list.c src/actor/vm.c \
+	src/actor/list.c src/actor/release.c src/actor/vm.c \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c                            \
 	src/save.c    src/font.c      src/flic.c   src/flic/decoder.c \
 	src/heap.c     src/timer.c     src/stubs.c                    \
 	src/binary_data.c src/pe_loader.c src/log.c                  \
-	src/platform/sdl/platform_sdl.c src/vm/script_obj.c src/vm/parser.c \
+	src/platform/sdl/platform_sdl.c src/platform/sdl/virtual_cursor.c \
+	src/vm/script_obj.c src/vm/parser.c                          \
 	src/util/rng.c                                               \
 	src/hud/panel.c src/hud/inventory.c src/hud/items.c          \
 	src/scene/click_queue.c src/scene/hit_test.c src/scene/mask_list.c \
@@ -154,9 +159,17 @@ DEBUG_CFLAGS = -O0 -g -fno-omit-frame-pointer \
                -fno-strict-aliasing \
                -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign \
                -Wno-language-extension-token \
-               -DWACKI_VERBOSE \
+               -DWACKI_VERBOSE $(VERSION_DEF) \
                -std=gnu99 -I include
 DEBUG_LDFLAGS = -fsanitize=address -fsanitize=undefined
+
+# ---- header prerequisites --------------------------------------------------
+# Every binary here is one compiler call over all of its sources: no objects,
+# so no per-object .d files to include. Each binary depends on all headers
+# instead; a header edit recompiles everything, as a .c edit already does.
+# .inc = data tables #included by the PS2 backend.
+ENGINE_HDRS := $(shell find include src -name '*.h' -o -name '*.inc')
+TEST_HDRS   := $(ENGINE_HDRS) $(shell find tests -name '*.h' -o -name '*.inc')
 
 # ---- embedded WACKI.EXE data sections --------------------------------------
 # tools/embed-pe-data reads WACKI.EXE and emits a generated C source with the
@@ -223,13 +236,21 @@ TEST_SRCS = \
 	tests/test_per_entity_vm_real.c                            \
 	tests/test_click_queue.c       tests/test_update_registration.c \
 	tests/test_ent_ptr_intern.c    tests/test_sampl_parser.c   \
+	tests/test_mixer.c                                         \
 	tests/test_komnata_load.c      tests/test_flic_decoder.c   \
-	tests/test_engine_stubs.c
+	tests/test_menu.c              tests/test_save_pair.c \
+	tests/test_touch_layout.c      tests/test_config.c \
+	tests/test_virtual_cursor.c    tests/test_flic_stream.c \
+	tests/test_viewer_vflic.c      tests/test_actor_walk.c \
+	tests/test_dialog_stack.c      tests/test_scene_input.c \
+	tests/test_walkbehind_masks.c  tests/test_sprite_light.c \
+	tests/test_room_release.c      tests/test_options.c \
+	tests/test_engine_stubs.c      tests/fake_audio.c
 
 TEST_ENGINE_SRCS = \
 	tests/embedded_wacki_pe_stub.c                 \
 	src/depack.c    src/archive.c  src/graphics.c \
-	src/pe_loader.c src/heap.c     src/platform/sdl/file_host.c \
+	src/pe_loader.c tests/counting_heap.c src/platform/sdl/file_host.c \
 	src/assets.c    src/font.c     src/save.c     \
 	src/platform/sdl/save_host.c                   \
 	src/binary_data.c src/timer.c  src/vm/main.c  src/log.c \
@@ -239,20 +260,28 @@ TEST_ENGINE_SRCS = \
 	src/scene/click_queue.c src/scene/hit_test.c src/scene/mask_list.c \
 	src/scene/navigation.c src/scene/actor_walk.c src/scene/stage.c \
 	src/scene/bg_mask.c src/scene/spawn.c src/scene/komnata.c     \
+	src/scene/scene_input.c                                       \
 	src/audio/sound_queue.c   src/audio/sfx.c                    \
+	src/audio.c   src/audio/music_stream.c                        \
 	src/script_bridge/palette.c src/script_bridge/entity.c        \
 	src/text/balloon.c src/text/dialog.c                          \
 	src/anim/resolver.c                                           \
 	src/stubs.c     src/actor/intern.c    src/actor/registration.c \
-	src/actor/list.c src/actor/vm.c \
+	src/actor/list.c src/actor/release.c src/actor/vm.c \
 	src/actor/render.c src/actor/alloc.c \
 	src/actor/walker.c src/anim/alpha_blit.c \
-	src/flic/decoder.c
+	src/menu/menu_loop.c           src/menu/slot_picker.c \
+	src/menu/options.c                                    \
+	src/flic/decoder.c             src/platform/ps2/save_pair.c \
+	src/platform/android/touch_layout.c src/config.c \
+	src/platform/sdl/virtual_cursor.c
 
 # Tests reuse the engine's warnings but use a stub SDL.h (tests/sdl_stub) instead
 # of the system SDL2 headers; -I tests/sdl_stub MUST come first so the stub wins
 # script.c's `#include <SDL.h>`. gnu11 makes _Static_assert first-class.
-TEST_CFLAGS = -O2 -Wall -Wextra -Wpedantic \
+# -fno-common: Apple's compiler merges a global that two test files define, GNU ld
+# refuses it. Fail on every host, not first in CI.
+TEST_CFLAGS = -O2 -fno-common -Wall -Wextra -Wpedantic \
               -Wno-unused-parameter -Wno-pointer-sign \
               -Wno-language-extension-token \
               -fno-strict-aliasing \
@@ -263,7 +292,7 @@ TEST_CFLAGS = -O2 -Wall -Wextra -Wpedantic \
 all: engine tools
 
 engine: $(DIST)/$(BIN_NAME)$(EXE)
-$(DIST)/$(BIN_NAME)$(EXE): $(ENGINE_SRCS) $(WACKI_RES) | $(DIST)
+$(DIST)/$(BIN_NAME)$(EXE): $(ENGINE_SRCS) $(ENGINE_HDRS) $(WACKI_RES) | $(DIST)
 	$(CC) $(CFLAGS) $(CFLAGS_SIZE) $(SDL_CFG) -o $@ $(ENGINE_SRCS) $(WACKI_RES) $(SDL_LIB) $(LDFLAGS_STATIC) $(LDFLAGS_SIZE) $(MACOS_FRAMEWORKS)
 
 ifeq ($(OS),Windows_NT)
@@ -287,15 +316,15 @@ ps2-iso:
 	./tools/build-ps2-iso.sh
 
 debug: $(DIST)/wacki-debug$(EXE)
-$(DIST)/wacki-debug$(EXE): $(ENGINE_SRCS) | $(DIST)
+$(DIST)/wacki-debug$(EXE): $(ENGINE_SRCS) $(ENGINE_HDRS) | $(DIST)
 	$(CC) $(DEBUG_CFLAGS) $(SDL_CFG) -o $@ $(ENGINE_SRCS) $(SDL_LIB_DYN) $(DEBUG_LDFLAGS) $(MACOS_FRAMEWORKS)
 
 tools: $(DIST)/dta-extract$(EXE) $(DIST)/pkv2-depack$(EXE)
 
-$(DIST)/dta-extract$(EXE): $(TOOL_SRCS_EXTRACT) | $(DIST)
+$(DIST)/dta-extract$(EXE): $(TOOL_SRCS_EXTRACT) $(ENGINE_HDRS) | $(DIST)
 	$(CC) $(CFLAGS) -o $@ $(TOOL_SRCS_EXTRACT)
 
-$(DIST)/pkv2-depack$(EXE): $(TOOL_SRCS_PKV2) | $(DIST)
+$(DIST)/pkv2-depack$(EXE): $(TOOL_SRCS_PKV2) $(ENGINE_HDRS) | $(DIST)
 	$(CC) $(CFLAGS) -o $@ $(TOOL_SRCS_PKV2)
 
 # ---- asset explorer (wacki-viewer) -----------------------------------------
@@ -318,7 +347,7 @@ run: $(DIST)/$(BIN_NAME)$(EXE)
 test: $(DIST)/run-tests$(EXE)
 	$(DIST)/run-tests$(EXE)
 
-$(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) | $(DIST)
+$(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) $(TEST_HDRS) | $(DIST)
 	$(CC) $(TEST_CFLAGS) -o $@ $(TEST_SRCS) $(TEST_ENGINE_SRCS)
 
 # Sanitizer test leg — same sources as `test`, built with ASan + UBSan so
@@ -328,9 +357,9 @@ $(DIST)/run-tests$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) | $(DIST)
 # Entity layout (the packed-struct EOFF accessor handles it safely in
 # production, and tests run only on permissive hosts) — same rationale as
 # the engine's -fno-strict-aliasing. Leak detection is off to match
-# tools/smoke-runner.sh (the port isn't leak-free yet). This is the leg to
-# wire into CI; it needs neither SDL2 nor WACKI.EXE.
-TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer \
+# tools/smoke-runner.sh. This is the leg to wire into CI; it needs neither
+# SDL2 nor WACKI.EXE.
+TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer -fno-common \
                    -fsanitize=address -fsanitize=undefined \
                    -fno-sanitize=alignment -fno-strict-aliasing \
                    -Wall -Wextra -Wno-unused-parameter -Wno-pointer-sign \
@@ -340,7 +369,7 @@ TEST_ASAN_CFLAGS = -O1 -g -fno-omit-frame-pointer \
 test-asan: $(DIST)/run-tests-asan$(EXE)
 	ASAN_OPTIONS=detect_leaks=0 $(DIST)/run-tests-asan$(EXE)
 
-$(DIST)/run-tests-asan$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) | $(DIST)
+$(DIST)/run-tests-asan$(EXE): $(TEST_SRCS) $(TEST_ENGINE_SRCS) $(TEST_HDRS) | $(DIST)
 	$(CC) $(TEST_ASAN_CFLAGS) -o $@ $(TEST_SRCS) $(TEST_ENGINE_SRCS)
 
 # `clean` blows away the whole $(DIST) tree (every built artefact lives there),

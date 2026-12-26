@@ -10,7 +10,8 @@ dotykania rdzenia.
 ## Zasady
 
 1. **Rdzeń woła interfejsy, nigdy `#ifdef <platforma>`.** Pliki silnika są
-   platform-agnostyczne; cała wiedza o sprzęcie siedzi za HAL-em.
+   platform-agnostyczne; cała wiedza o sprzęcie siedzi za HAL-em. Jedyny
+   wyjątek to `src/log.c`, który na Androidzie pisze do logcata.
 2. **HAL jest per-podsystem, nie monolityczny.** Platformy mieszają backendy —
    np. PS2 = wejście przez SDL + wideo gsKit + dźwięk audsrv + I/O fileXio.
    Abstrakcja jest więc pocięta wzdłuż osi, które realnie się różnią, a każda
@@ -31,24 +32,33 @@ include/wacki/platform/
     video.h     init + present(shadow, paleta) + okno / fullscreen / message box
     input.h     zdolności wejścia (klawiatura?) + hooki pada + nawigacja menu
     system.h    cykl życia procesu + dcache + trace + głośność firmware
+    android_saf.h · android_touch.h · macos.h
+                nie HAL, tylko deklaracje dla jednej platformy
 
 src/platform/
-    sdl/   platform_sdl.c (Platform* + pompa wejścia/zdarzeń) · video_sdl.c
-           audio_sdl.c · system_sdl.c · save_host.c · file_host.c · flic_host.c
+    sdl/   platform_sdl.c (Platform* + pompa wejścia/zdarzeń)
+           virtual_cursor.c (kursor prowadzony padem i strzałkami)
+           video_sdl.c · audio_sdl.c · system_sdl.c
+           save_host.c · file_host.c · flic_host.c
            data_root_desktop.c · data_root_handheld.c
            gamepad_sdl.c (glue SDL_GameController) · hooks_desktop.c
+           (+ sdl_internal.h, host_path.h — ścieżki UTF-8 na Windows)
     ps2/   system_ps2.c · storage_ps2.c · audio_ps2.c · video_ps2.c
-           (+ ps2_internal.h — deklaracje międzyplikowe, font8x8.inc)
+           save_pair.c (dwie kopie save'a na karcie pamięci)
+           (+ ps2_internal.h — deklaracje międzyplikowe, font8x8.inc,
+            ps2_icon_tex.inc)
     miyoo/ miyoo.c        portmaster/ portmaster.c        macos/ macos.m
     android/ hooks_android.c · data_root_android.c
-             (reszta rodziny SDL niezmieniona; bring-up Androida — writable
-              cwd + trap Wstecz — w gałęzi __ANDROID__ w sdl/system_sdl.c)
+             saf.c (czytanie danych z folderu wybranego przez gracza)
+             touch_layout.c · touch_overlay.c (przyciski na ekranie)
+             (reszta rodziny SDL wspólna; bring-up Androida — writable cwd +
+              trap Wstecz — w gałęzi __ANDROID__ w sdl/system_sdl.c)
 ```
 
 Pliki w `sdl/` są **czystym SDL2 — bez `#ifdef WACKI_MIYOO` /
-`WACKI_PORTMASTER` / `WACKI_PS2`**. Jedyne `#ifdef`-y platformowe żyją wewnątrz
-`src/platform/`: warianty rodziny SDL (`WACKI_MIYOO` / `WACKI_HANDHELD` /
-`__APPLE__` / `_WIN32` / `__linux__`) w `sdl/`, oraz `WACKI_PS2` w `ps2/`.
+`WACKI_PORTMASTER` / `WACKI_PS2`**. Mają `#ifdef`-y tylko na system
+(`__APPLE__` / `_WIN32` / `__linux__` / `__ANDROID__`), a pliki w `ps2/` są
+w całości pod `WACKI_PS2`.
 
 ## Interfejsy (co się różni)
 
@@ -57,6 +67,8 @@ Pliki w `sdl/` są **czystym SDL2 — bez `#ifdef WACKI_MIYOO` /
   shim plikowy `CygFile` (`fopen_cyg`/…: stdio na desktopie, fileXio na PS2);
   `plat_save_read/write` (plik vs karta pamięci PS2); oraz strumieniowy reader
   FLIC (`plat_flic_*`: setvbuf-owane stdio vs wątek read-ahead na PS2).
+  `plat_resolve_path_ci` szuka pliku bez względu na wielkość liter; PS2 go nie
+  ma i nie potrzebuje.
 - **`audio.h`** — urządzenie miksera: `plat_audio_open/close/is_open/lock/
   unlock`. Mikser w `audio.c` jest czystym mikserem kanałów — oddaje callback
   `mixer_pull`, a platforma go napędza (callback SDL albo wątek audsrv). Osobno
@@ -97,17 +109,18 @@ Każdy target linkuje **dokładnie jednego dostawcę hooków**:
 | Android     | `android/hooks_android.c` (fullscreen, brak klawiatury) |
 
 Reguła „jeden dostawca na target" usuwa `#ifdef`-y bez kolizji symboli.
-`gamepad_sdl.c` (glue `SDL_GameController`) jest linkowany na każdym targecie z
-SDL — jest no-opem, gdy pada nie ma — więc i bramka pada znika.
+`gamepad_sdl.c` (glue `SDL_GameController`) jest linkowany na każdym targecie,
+także na PS2, i nic nie robi, gdy pada nie ma — więc i bramka pada znika.
 
 ## Wybór platformy w buildzie
 
 Główny `Makefile` trzyma tylko rzeczy wspólne i robi `include mk/$(TGT).mk`
 (gdzie `TGT` = `$(TARGET)`, a domyślnie `desktop`). Każdy `mk/<target>.mk`
 zbiera całą wiedzę swojego targetu: flagi `CFLAGS`, nazwę binarki, opcje
-rozmiaru i listę `PLATFORM_SRCS` (implementacje HAL + dostawca hooków).
-Rdzeniowa lista źródeł (`ENGINE_SRCS`) nigdy nie nazywa platformy. Nieznany
-`TARGET` failuje od razu z czytelnym komunikatem.
+rozmiaru i źródła platformy (implementacje HAL + dostawca hooków), które
+dopisuje do `ENGINE_SRCS`. W samym `Makefile` ta lista zawiera rdzeń oraz
+`platform_sdl.c` i `virtual_cursor.c`, wspólne dla wszystkich targetów.
+Nieznany `TARGET` failuje od razu z czytelnym komunikatem.
 
 **Wyjątek — Android.** Android nie buduje się przez `make`: NDK + Gradle mają
 własny system buildu, więc „wpisem buildowym" jest tu `android/app/jni/
@@ -121,6 +134,6 @@ zostaje bez zmian: rdzeń woła interfejsy, jeden dostawca hooków na target.
 1. Utwórz `src/platform/<plat>/` z implementacjami pięciu interfejsów. Jeśli
    platforma ma SDL2 — reużyj plików `sdl/` i dopisz tylko to, co odbiega.
 2. Dostarcz jednego dostawcę hooków dla targetu (albo reużyj odpowiedniego).
-3. Dodaj `mk/<plat>.mk` (`CFLAGS` / `BIN_NAME` / `PLATFORM_SRCS`).
+3. Dodaj `mk/<plat>.mk` (`CFLAGS` / `BIN_NAME` / `ENGINE_SRCS +=`).
 
 Rdzeń zostaje nietknięty.

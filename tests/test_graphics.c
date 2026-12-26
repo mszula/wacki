@@ -20,6 +20,9 @@
 
 #include <string.h>
 
+extern Entity *g_render_list_head;
+extern void    EntityRenderAll(Entity *head);
+
 /* ---- DepackRleFrame: RLE decoder for ANIM kind=3 frames ----------------- */
 /* Stream rules (from src/graphics.c:342+):
  *   header[0] = fill_value
@@ -328,6 +331,36 @@ TEST(paint_image_to_backbuffer_copies_pixels)
     }
 }
 
+/* When the picture a room paints once failed to load, the spawn falls back
+ * to whatever else is registered under the same id: usually a mask, whose
+ * bits hold an eighth of the bytes the painter would copy. */
+TEST(oneshot_background_ignores_a_mask)
+{
+    enum { MASK_W = 64, MASK_H = 32, SHOWN = 0x77 };
+    static uint8_t bits[MASK_W / 8 * MASK_H];
+    memset(bits, 0xFF, sizeof bits);
+    uint16_t w = MASK_W, h = MASK_H;
+    uint8_t *frame = bits;
+    AnimAsset mask = { .frame_count = 1, .off_widths = &w, .off_heights = &h,
+                       .pixel_ptrs = &frame, .kind = 0 };
+
+    uint8_t init_src[2] = { 0, 0 };              /* makes the shadow exist */
+    BlitSpriteToBackbuffer(0, 0, 0, 0, 2, 1, 2, 1, init_src, 0);
+    memset(g_back_shadow, SHOWN, (size_t)g_screen_w * g_screen_h);
+
+    EntityListClearAll();
+    Entity *e = AllocEntity(1, 1, 3, 0);
+    ASSERT_NOT_NULL(e);
+    EOFF(e, 8, uint16_t) = EFLAG_FADE_OR_BG | EFLAG_ONESHOT_BG_PEND;
+    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(&mask);
+    LinkEntityToList(&g_render_list_head, e, 0);
+    EntityRenderAll(g_render_list_head);
+    EntityListClearAll();
+    FreeEntity(e);
+
+    for (int i = 0; i < MASK_W; ++i) ASSERT_EQ(g_back_shadow[i], SHOWN);
+}
+
 /* ---- edge cases: RLE marker collision, clipping, palette boundaries -- */
 
 TEST(rle_marker_a_and_b_same_byte_a_wins)
@@ -413,6 +446,35 @@ TEST(install_palette_first_255_writes_only_one_entry)
     ASSERT_EQ(g_palette_rgb[255 * 3 + 2], 0xEF);
 }
 
+/* ---- FadeOutToBlack --------------------------------------------------- */
+
+/* Frames shown while a white screen goes black; it must end up black. */
+static int frames_of_a_fade(int fades_on)
+{
+    extern int g_stub_presents;             /* test_engine_stubs.c */
+    WackiSettings before = g_save.settings;
+
+    FlipBuffersClearWith(0);                /* makes sure there is a screen */
+    memset(g_palette_rgb, 0xFF, sizeof g_palette_rgb);
+    memset(g_palette_rgb, 0, 3);            /* entry 0 is the target */
+    g_save.settings.fades_on = (uint8_t)fades_on;
+    g_stub_presents = 0;
+    g_headless      = 0;
+    FadeOutToBlack();
+    g_headless      = 1;
+    g_save.settings = before;
+
+    for (size_t i = 0; i < sizeof g_palette_rgb; ++i)
+        if (g_palette_rgb[i] != 0) return -1;
+    return g_stub_presents;
+}
+
+TEST(transitions_off_cut_to_black_in_one_frame)
+{
+    ASSERT_TRUE(frames_of_a_fade(1) > 1);
+    ASSERT_EQ(frames_of_a_fade(0), 1);
+}
+
 SUITE(graphics)
 {
     RUN_TEST(rle_literal_passthrough);
@@ -432,8 +494,10 @@ SUITE(graphics)
     RUN_TEST(blit_sprite_clips_to_screen_right_edge);
     RUN_TEST(blit_sprite_null_source_safe);
     RUN_TEST(paint_image_to_backbuffer_copies_pixels);
+    RUN_TEST(oneshot_background_ignores_a_mask);
     RUN_TEST(rle_marker_a_and_b_same_byte_a_wins);
     RUN_TEST(blit_sprite_negative_dx_left_clip);
     RUN_TEST(blit_sprite_negative_dy_top_clip);
     RUN_TEST(install_palette_first_255_writes_only_one_entry);
+    RUN_TEST(transitions_off_cut_to_black_in_one_frame);
 }

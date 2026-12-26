@@ -10,27 +10,29 @@ dokument tu odzwierciedla zarówno **jak engine był zaprojektowany w
 | Dokument | O czym |
 |---|---|
 | [architecture.md](architecture.md) | Mapa modułów, główna pętla, scene lifecycle, audio, save, build |
-| [script-vm.md](script-vm.md) | Główna maszyna wirtualna `.scr` — pełna tablica 78 opcode'ów |
-| [per-entity-vm.md](per-entity-vm.md) | Per-entity VM (33 opcode'y) — to co tickają NPC i animowane sprite'y |
-| [audio-pipeline.md](audio-pipeline.md) | Pełna ścieżka SFX: `[sampl]` parser → frame triggers → mixer |
+| [script-vm.md](script-vm.md) | Główna maszyna wirtualna skryptów — pełna tablica 84 opcode'ów |
+| [per-entity-vm.md](per-entity-vm.md) | Per-entity VM (37 opcode'ów) — to co tickają NPC i animowane sprite'y |
+| [audio-pipeline.md](audio-pipeline.md) | Ścieżka SFX: `[sampl]` parser → frame triggers → mixer; muzyka i urządzenie audio |
 | [entity-system.md](entity-system.md) | Struct `Entity`, kategorie (`kind`), lista renderera/clicków, lifecycle |
 | [pe-loader.md](pe-loader.md) | Trick z embedowaniem `WACKI.EXE` jako passive image |
 | [asset-format.md](asset-format.md) | Binarna specyfikacja: DTA / PKv2 / ANIM / MASK / FILD / PIC / PAL |
+| [platform-hal.md](platform-hal.md) | Warstwa platform: co jest gdzie i jak dodać nowy target |
 | [flic-decoder.md](flic-decoder.md) | Cutscene'y — AAFLC w AVI: dekoder, audio path, pacing |
 | [save-file.md](save-file.md) | `Wacki.sav` — format na dysku, atomic write, slot lifecycle, F5/F9 |
 | [glossary.md](glossary.md) | Polskie terminy z silnika i scenariuszy — szybkie tłumaczenie |
-| [health-bar-depletion.md](health-bar-depletion.md) | Open research note — mechanizm odejmowania życia |
+| [health-bar-depletion.md](health-bar-depletion.md) | Mechanizm odejmowania życia (pasek zdrowia) |
 
 ## Konwencje
 
 - **Adresy `0x0040xxxx`** to oryginalne VA z `WACKI.EXE` (PE base 0x00400000) —
-  używane tylko w opisie PE loadera (gdzie pokazujemy konkretne tablice danych
-  do których engine sięga).
+  używane tylko tam, gdzie pokazujemy konkretne tablice albo skrypty, do których
+  engine sięga: w opisie PE loadera i paska zdrowia.
 - **Termin „komnata"** to oryginalne (polskie) słowo na scenę/pomieszczenie.
   „Etap" to stage/chapter. Pełen słownik: [glossary.md](glossary.md).
 - **Per-frame tick** = jedna iteracja głównej pętli gry, target 30 FPS.
 - **Bytecode** w opisach VM zapisany w formie `[op:u8][len:u8][operands…]`,
-  gdzie `len` to długość instrukcji w **dword'ach** (4 bajty każdy).
+  gdzie `len` to długość całej instrukcji: w main VM w **dword'ach** (4 bajty),
+  w per-entity VM w **słowach u16** (2 bajty).
 
 ## Skąd zaczynać
 

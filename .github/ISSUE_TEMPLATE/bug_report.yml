@@ -13,9 +13,11 @@ body:
     attributes:
       label: Wersja portu
       description: |
-        Pierwsza linia w `wacki.log` (lub stderr) po uruchomieniu —
-        `[info/wacki] Wacki port <wersja> (build ...)`.
-      placeholder: "v0.1.0-15-gabc123"
+        Jest w stopce ekranu tytułowego. W wydaniach nowszych niż v1.2.4
+        także w pierwszej linii logu:
+        `[info/wacki] Wacki port <wersja> (build ...)`
+        (nie ma jej przy uruchomieniu z `-q`).
+      placeholder: "v1.2.4"
     validations:
       required: true
 
@@ -25,9 +27,9 @@ body:
       label: Platforma
       options:
         - macOS (Apple Silicon)
-        - macOS (Intel)
         - Linux x86_64
         - Windows 10/11
+        - Android
         - Miyoo Mini Plus / OnionOS
         - Miyoo Mini / OnionOS
         - Anbernic / PortMaster
@@ -40,7 +42,7 @@ body:
     id: platform_detail
     attributes:
       label: Wersja systemu / firmware
-      placeholder: "macOS 14.5 / Ubuntu 24.04 / OnionOS 4.3.1 / itd."
+      placeholder: "macOS 14.5 / Ubuntu 24.04 / Android 14, model telefonu / OnionOS 4.3.1 / itd."
 
   - type: textarea
     id: what_happened
@@ -75,11 +77,14 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Zawartość wacki.log
+      label: Log
       description: |
-        Zawartość pliku `wacki.log` (lub stderr) — szczególnie ostatnie
-        ~50 linii przed problemem. Na Miyoo plik leży obok binarki:
-        `Roms/PORTS/Games/Wacki/wacki.log`.
+        Szczególnie ostatnie ~50 linii przed problemem. Gdzie go znaleźć:
+        Windows: `wacki.log` obok `wacki.exe`; macOS i Linux: terminal,
+        z którego uruchomiono grę; Miyoo: `Roms/PORTS/Games/Wacki/wacki.log`;
+        PortMaster: `ports/Wacki/log.txt`; Android: `adb logcat -s wacki`.
+        Jeśli gra nie widzi danych, wklej linię `[error/data-root]` razem
+        z listą sprawdzonych miejsc pod nią.
       render: shell
 
   - type: textarea

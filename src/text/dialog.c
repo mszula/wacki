@@ -8,7 +8,7 @@
  *   1. Per-conversation stack management. op 0x52 pushes a slot
  *      capturing the speaker entity's current atlas + bytecode +
  *      walker state; op 0x53 pops the stack and restores them.
- *      Nested dialogs are supported (DIALOG_STACK_MAX deep).
+ *      Every script run owns its own stack (DIALOG_STACK_MAX deep).
  *
  *   2. Per-line dispatch. After op 0x53 the runner walks the
  *      [rozmowa]<result> section of Gadki.scr, extracts each [sampl]
@@ -25,11 +25,10 @@
  * line text display.
  *
  * Globals defined here that other modules read:
- *   g_dialog_active   — non-zero between op 0x52 push and op 0x53 pop
+ *   g_dialog_active   — non-zero while any script run has a stack open
  *                       (HandleSceneInput + DispatchClickEvent annotate
  *                       logs with [dlg] when set)
- *   g_subtitles_on /  — Solund-menu gates; mirrored from g_save.settings
- *   g_dialogues_on      on boot by ApplySavedSettings.
+ *   g_dialogues_on    — Solund-menu switch; set by ApplySavedSettings.
  */
 
 #include "wacki.h"
@@ -105,9 +104,9 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
                                char *out_speaker)
 {
     const uint8_t *ss = *pss;
-    if (out_wav)     out_wav[0]     = 0;
-    if (out_text)    out_text[0]    = 0;
-    if (out_speaker) *out_speaker   = 0;
+    out_wav[0]   = 0;
+    out_text[0]  = 0;
+    *out_speaker = 0;
 
     static const char  SAMPL_TAG[] = "[sampl]";
     static const size_t SAMPL_LEN  = sizeof SAMPL_TAG - 1;
@@ -166,7 +165,6 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
             sp = 'f'; tag_len = 4;
         } else if (p + 5 <= block_end && memcmp(p, "[nic]", 5) == 0) {
             /* Silent block — no speaker, no text. Consume + bail. */
-            p += 5;
             *pss = block_end;
             return 1;
         } else {
@@ -186,7 +184,7 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
         while (tn > 0 && (out_text[tn-1] == ' ' || out_text[tn-1] == '\t'))
             --tn;
         out_text[tn] = 0;
-        if (out_speaker) *out_speaker = sp;
+        *out_speaker = sp;
         break;
     }
 
@@ -207,24 +205,36 @@ static int dialog_extract_line(const uint8_t **pss, const uint8_t *se,
  *   +0x10 atlas backup        — entity[+ATLAS_SLOT] at push time
  *   +0x14 bytecode backup     — entity[+BYTECODE_SLOT] at push time
  *
- * The original engine's dialog stack lives in RunScriptInterpreter's
- * local_15c (per-invocation). Our port uses a process-global stack —
- * ScriptCallDialogBegin and ScriptCallDialogEnd are split across RSI
- * invocations because the port's runner sequencer is more linear.
- * Nested dialogs ARE supported (push twice, pop pops the top one). */
+ * The stack belongs to ONE script run: the interpreter holds the pointer,
+ * the first op 0x52 allocates it, op 0x53 or the end of the script frees
+ * it. While a line plays, the frame tick can run a queued click script
+ * that opens a dialog on the same actor. That inner run backs up and puts
+ * back what the outer one had bound; it must never see, restore or free
+ * the outer run's slots. */
 typedef struct DialogStackSlot {
-    Entity    *entity;          /* speaker entity (NULL if not resolved) */
-    AnimAsset *asset;           /* loaded dialog asset (FreeAsset on pop) */
+    /* Speaker entity. A queued click can destroy it or load another room
+     * while a line plays; the rest of the dialog then goes on without it. */
+    WeakRef    entity;
+    AnimAsset *asset;           /* loaded dialog asset (freed on pop) */
     uint32_t   opts_hash;       /* horner fold of opts bytes — port fidelity */
     uint32_t   talk_anim_va;    /* PE VA of mouth-cycle bytecode (op 0x52's
                                  * 4th arg). Bound to entity[+BYTECODE_SLOT]
                                  * by Activate; restored by Restore. */
-    uint32_t   atlas_backup;    /* entity[+ATLAS_SLOT] at push time */
-    uint32_t   bytecode_backup; /* entity[+BYTECODE_SLOT] at push time */
+    /* What entity[+ATLAS_SLOT] and entity[+BYTECODE_SLOT] pointed at when
+     * pushed. Real pointers, not slot numbers: a queued click can load a
+     * room while a line plays, and a room load renumbers the slots. It
+     * also frees the old room's assets; bytecode is never freed. */
+    WeakRef    atlas_backup;
+    void      *bytecode_backup;
 } DialogStackSlot;
 
-static DialogStackSlot s_dialog_stack[DIALOG_STACK_MAX];
-static int             s_dialog_stack_n = 0;
+typedef struct DialogStack {
+    DialogStackSlot slot[DIALOG_STACK_MAX];
+    int             count;
+} DialogStack;
+
+/* Script runs that have a stack open right now (they nest). */
+static int s_open_stacks = 0;
 
 /* ---- walker / VM reset helper ------------------------------------- *
  * Mirrors the original walker-state reset that both Activate, Restore,
@@ -246,12 +256,28 @@ static void dialog_reset_speaker_state(Entity *e)
     EOFF(e, ENT_OFF_WALKER_DX_REM, uint32_t) = 0;
 }
 
+/* Give the speaker of `slot` its own look back. */
+static void dialog_restore_speaker(DialogStackSlot *slot)
+{
+    Entity *e = (Entity *)slot->entity.target;
+    if (!e) return;
+
+    /* A hero whose borrowed sheet went with its room wears its own. */
+    AnimAsset *atlas = (AnimAsset *)slot->atlas_backup.target;
+    if (!atlas) atlas = HeroWalkSheet(e);
+
+    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(atlas);
+    dialog_reset_speaker_state(e);
+    EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = ent_ptr_intern(slot->bytecode_backup);
+    EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
+}
+
 /* ---- per-line audio + balloon playback ---------------------------- */
 
 /* Forward decls — definitions sit next to DialogStackSlot since they
  * share the per-slot state. */
-static void DialogActivateTopSpeaker(void);
-static void DialogRestoreTopSpeaker(void);
+static void DialogActivateTopSpeaker(DialogStack *stack);
+static void DialogRestoreTopSpeaker(DialogStack *stack);
 
 /* Play one dialog line:
  *  - `wav_name` is the .wav filename extracted from a [sampl] tag.
@@ -266,8 +292,8 @@ static void DialogRestoreTopSpeaker(void);
  * actual Gadki.scr names don't follow that convention (e.g. section
  * `fj_gut04` → wav `fjgut04a.wav`), so the .wav is now taken straight
  * from the [sampl] tag. */
-static void dialog_play_line(uint16_t actor, const char *text,
-                             const char *wav_name)
+static void dialog_play_line(DialogStack *stack, uint16_t actor,
+                             const char *text, const char *wav_name)
 {
     int has_text  = text     && *text;
     int has_audio = wav_name && *wav_name;
@@ -285,7 +311,7 @@ static void dialog_play_line(uint16_t actor, const char *text,
      * bytecode. The per-entity VM (ExecEntityScript) advances frames
      * natively from the bytecode each tick — no manual mouth toggle
      * needed. DialogRestoreTopSpeaker swaps back on line end. */
-    DialogActivateTopSpeaker();
+    DialogActivateTopSpeaker(stack);
 
     extern Entity   *g_speech_balloon;
     extern uint16_t  g_speech_dismiss_ticks;
@@ -322,7 +348,7 @@ static void dialog_play_line(uint16_t actor, const char *text,
     }
     /* Flip atlas back to the speaker's original pose so they don't
      * stay frozen in talking-head form between lines. */
-    DialogRestoreTopSpeaker();
+    DialogRestoreTopSpeaker(stack);
 }
 
 /* ---- Activate / Restore top speaker ------------------------------- *
@@ -334,11 +360,11 @@ static void dialog_play_line(uint16_t actor, const char *text,
  *
  * Restore: reverse — write the atlas + bytecode backups taken at push
  * time back into the entity. */
-static void DialogActivateTopSpeaker(void)
+static void DialogActivateTopSpeaker(DialogStack *stack)
 {
-    if (s_dialog_stack_n == 0) return;
-    DialogStackSlot *slot = &s_dialog_stack[s_dialog_stack_n - 1];
-    Entity *e = slot->entity;
+    if (stack->count == 0) return;
+    DialogStackSlot *slot = &stack->slot[stack->count - 1];
+    Entity *e = (Entity *)slot->entity.target;
     if (!e || !slot->asset) return;
 
     EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = ent_ptr_intern(slot->asset);
@@ -353,17 +379,10 @@ static void DialogActivateTopSpeaker(void)
     EOFF(e, ENT_OFF_FRAME, uint16_t) = 0;
 }
 
-static void DialogRestoreTopSpeaker(void)
+static void DialogRestoreTopSpeaker(DialogStack *stack)
 {
-    if (s_dialog_stack_n == 0) return;
-    DialogStackSlot *slot = &s_dialog_stack[s_dialog_stack_n - 1];
-    Entity *e = slot->entity;
-    if (!e) return;
-
-    EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = slot->atlas_backup;
-    dialog_reset_speaker_state(e);
-    EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = slot->bytecode_backup;
-    EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
+    if (stack->count == 0) return;
+    dialog_restore_speaker(&stack->slot[stack->count - 1]);
 }
 
 /* ---- DialogStackPush / Pop ---------------------------------------- */
@@ -372,21 +391,17 @@ static void DialogRestoreTopSpeaker(void)
  * stack depth after push, or -1 on overflow / asset load failure
  * (matches original: only commits the slot if LoadAssetFromDtaBase
  * succeeded). */
-static int DialogStackPush(Entity *speaker, const char *dialog_name,
+static int DialogStackPush(DialogStack *stack, Entity *speaker,
+                           const char *dialog_name,
                            const uint8_t *opts_bytes,
                            uint32_t talk_anim_va)
 {
-    if (s_dialog_stack_n >= DIALOG_STACK_MAX) {
-        LOG_TRACE("dialog", "push: stack full (%d)", s_dialog_stack_n);
-        return -1;
-    }
-    if (!speaker) {
-        LOG_TRACE("dialog", "push: NULL speaker — skip");
+    if (stack->count >= DIALOG_STACK_MAX) {
+        LOG_TRACE("dialog", "push: stack full (%d)", stack->count);
         return -1;
     }
 
-    DialogStackSlot *slot = &s_dialog_stack[s_dialog_stack_n];
-    slot->entity       = speaker;
+    DialogStackSlot *slot = &stack->slot[stack->count];
     slot->talk_anim_va = talk_anim_va;
 
     /* Horner fold over opts (original: `h = h*2 + b`). */
@@ -395,12 +410,6 @@ static int DialogStackPush(Entity *speaker, const char *dialog_name,
         for (const uint8_t *p = opts_bytes; *p; ++p) h = h * 2u + *p;
     }
     slot->opts_hash = h;
-
-    /* Back up atlas + bytecode slots (intern handles — match the
-     * script-byte layout). Even if some are 0 (no current atlas) we
-     * still record. */
-    slot->atlas_backup    = EOFF(speaker, ENT_OFF_ATLAS_SLOT,    uint32_t);
-    slot->bytecode_backup = EOFF(speaker, ENT_OFF_BYTECODE_SLOT, uint32_t);
 
     /* Original commits the slot ONLY if load succeeded; we mirror
      * that — on failure, don't bump count. */
@@ -411,13 +420,19 @@ static int DialogStackPush(Entity *speaker, const char *dialog_name,
     }
     slot->asset = a;
 
-    ++s_dialog_stack_n;
-    return s_dialog_stack_n;
+    /* Even if some are NULL (no current atlas) we still record. */
+    WeakRefSet(&slot->entity, speaker);
+    WeakRefSet(&slot->atlas_backup,
+               ent_ptr_resolve(EOFF(speaker, ENT_OFF_ATLAS_SLOT, uint32_t)));
+    slot->bytecode_backup = ent_ptr_resolve(EOFF(speaker, ENT_OFF_BYTECODE_SLOT, uint32_t));
+
+    ++stack->count;
+    return stack->count;
 }
 
 /* Pop: iterate slots from BOTTOM to TOP (matches original loop
- * direction) restoring entity state + freeing per-slot asset. Resets
- * stack count to 0 (clear all).
+ * direction) restoring entity state + freeing per-slot asset. Always
+ * clears the whole stack.
  *
  * Atlas restore skips the size-realloc branch the original does
  * (check new_atlas dims vs entity bitmap bytes, realloc if larger):
@@ -426,24 +441,17 @@ static int DialogStackPush(Entity *speaker, const char *dialog_name,
  * practice. If the dialog asset was larger and the bitmap was grown
  * during dialog, the restored atlas references a smaller frame range,
  * which still works (the backing buffer is just over-allocated). */
-static void DialogStackPop(void)
+static void DialogStackPop(DialogStack *stack)
 {
-    for (int i = 0; i < s_dialog_stack_n; ++i) {
-        DialogStackSlot *slot = &s_dialog_stack[i];
-        Entity *e = slot->entity;
-        if (e) {
-            EOFF(e, ENT_OFF_ATLAS_SLOT, uint32_t) = slot->atlas_backup;
-            dialog_reset_speaker_state(e);
-            EOFF(e, ENT_OFF_FRAME,         uint16_t) = 0;
-            EOFF(e, ENT_OFF_BYTECODE_SLOT, uint32_t) = slot->bytecode_backup;
-        }
-        if (slot->asset) {
-            FreeAsset(slot->asset);
-            slot->asset = NULL;
-        }
-        slot->entity = NULL;
+    for (int i = 0; i < stack->count; ++i) {
+        DialogStackSlot *slot = &stack->slot[i];
+        dialog_restore_speaker(slot);
+        WeakRefDrop(&slot->entity);
+        WeakRefDrop(&slot->atlas_backup);
+        ReleaseAsset(slot->asset);
+        slot->asset = NULL;
     }
-    s_dialog_stack_n = 0;
+    stack->count = 0;
 }
 
 /* ---- per-section line runner -------------------------------------- *
@@ -456,7 +464,7 @@ static void DialogStackPop(void)
  * by [eb] / [fj] / [nic] speaker + text for the speech bubble.
  * `result_key` is the op 0x53 argument, chosen by the script's
  * IF-chain on var[4]. */
-static void dialog_play_section_lines(uint16_t actor,
+static void dialog_play_section_lines(DialogStack *stack, uint16_t actor,
                                       const char *section_name)
 {
     if (!section_name || !*section_name) return;
@@ -485,7 +493,7 @@ static void dialog_play_section_lines(uint16_t actor,
          * click payload. */
         (void)speaker;
         LOG_TRACE("dialog", "line %d wav='%s' speaker=%c text='%s'", i + 1, wav[0] ? wav : "(none)", speaker ? speaker : '-', text[0] ? text : "(none)");
-        dialog_play_line(actor, text, wav);
+        dialog_play_line(stack, actor, text, wav);
         ++played;
     }
     LOG_TRACE("dialog", "section '%s' played %d sampl blocks", section_name, played);
@@ -493,49 +501,73 @@ static void dialog_play_section_lines(uint16_t actor,
 
 /* ---- public state + ops ------------------------------------------- */
 
-/* Set while a dialog is open (between op 0x52 push and op 0x53 pop).
+/* Set while a dialog is open in any script run (between op 0x52 push and
+ * op 0x53 pop).
  * HandleSceneInput + DispatchClickEvent annotate logs with [dlg] tag
  * when this is set, so we can see exactly which click the user makes
  * during the choice picker. */
 uint8_t g_dialog_active = 0;
 
-/* T103 — Solund-menu non-audio gates. Set by SolundClick + restored
- * by ApplySavedSettings on boot. */
-uint8_t g_subtitles_on = 1;       /* fade_step mirror */
-uint8_t g_dialogues_on = 1;       /* fade_progress mirror — gates op 0x52/0x53 */
+/* Solund-menu "dialogues" switch, gates op 0x52/0x53. */
+uint8_t g_dialogues_on = 1;
 
-int ScriptCallDialogBegin(uint16_t actor, const char *dialog_name,
+/* Put back every speaker of `*owner` and free the stack. The interpreter
+ * calls this at the end of a run, because a script may push speakers
+ * (op 0x52) and end without playing a section. */
+void ScriptCallDialogRelease(DialogStack **owner)
+{
+    if (!*owner) return;
+    DialogStackPop(*owner);
+    xfree(*owner);
+    *owner = NULL;
+    if (--s_open_stacks == 0) g_dialog_active = 0;
+}
+
+int ScriptCallDialogBegin(DialogStack **owner, uint16_t actor,
+                          const char *dialog_name,
                           const uint8_t *opts, uint32_t talk_anim_va)
 {
-    /* T103 — gate on g_dialogues_on. Original op 0x52 wraps the call
-     * in `if (fade_progress != 0)`. If dialogues are disabled in
-     * Solund, no-op the entire op. */
+    /* With dialogues off in Solund the original skips the whole op too. */
     if (!g_dialogues_on) {
         LOG_TRACE("dlg", "op 0x52 BEGIN suppressed (dialogues_on=0)");
         return 0;
     }
     LOG_TRACE("dlg", "op 0x52 BEGIN actor=0x%04X asset=%s talk_anim_va=0x%08X", actor, dialog_name ? dialog_name : "(null)", talk_anim_va);
     g_stats.total_dialogs++;
-    g_dialog_active = 1;
 
     if (!dialog_name || !*dialog_name) return 0;
 
+    /* No speaker on screen: no stack either, so op 0x53 stays silent. */
     Entity *speaker = FindEntityByVerbId(actor);
-    DialogStackPush(speaker, dialog_name, opts, talk_anim_va);
+    if (!speaker) {
+        LOG_TRACE("dialog", "push: no entity for actor 0x%04X — skip", actor);
+        return 0;
+    }
+    if (!*owner) {
+        *owner = (DialogStack *)xmalloc(sizeof **owner);
+        if (!*owner) return 0;
+        memset(*owner, 0, sizeof **owner);
+        ++s_open_stacks;
+        g_dialog_active = 1;
+    }
+    DialogStackPush(*owner, speaker, dialog_name, opts, talk_anim_va);
     return 0;
 }
 
-void ScriptCallDialogEnd(const char *result)
+void ScriptCallDialogEnd(DialogStack **owner, const char *result)
 {
     if (!g_dialogues_on) {
         LOG_TRACE("dlg", "op 0x53 END suppressed (dialogues_on=0)");
         return;
     }
-    LOG_TRACE("dlg", "op 0x53 END result=%s (stack=%d) var[4]=0x%04X", result ? result : "(null)", s_dialog_stack_n, (unsigned)(g_script_vars[4] & 0xFFFF));
+    if (!*owner) {
+        LOG_TRACE("dlg", "op 0x53 END result=%s without a speaker — skip", result ? result : "(null)");
+        return;
+    }
+    LOG_TRACE("dlg", "op 0x53 END result=%s (stack=%d) var[4]=0x%04X", result ? result : "(null)", (*owner)->count, (unsigned)(g_script_vars[4] & 0xFFFF));
 
     /* Pass actor=0 so the balloon centres on screen — see the TODO
      * in dialog_play_section_lines. */
-    dialog_play_section_lines(0, result);
-    DialogStackPop();
-    if (s_dialog_stack_n == 0) g_dialog_active = 0;
+    dialog_play_section_lines(*owner, 0, result);
+    ScriptCallDialogRelease(owner);
 }

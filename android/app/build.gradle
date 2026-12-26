@@ -14,7 +14,8 @@ def releaseKeyPw   = System.getenv('WACKI_KEY_PASSWORD')      ?: findProperty('w
 // versionCode/Name from git so every build is a DISTINCT, upgradable artifact.
 // A constant versionCode makes `adb install -r` (and stores) treat a new APK as
 // "already installed" and keep the old build — which silently stranded testers
-// on a stale build. Commit count = monotonic; describe = human-readable.
+// on a stale build. Commit count = monotonic; describe = human-readable, with
+// --match limiting it to engine tags (the repo also has assets-explorer-v*).
 def gitOut = { List<String> cmd ->
     try {
         def os = new ByteArrayOutputStream()
@@ -24,7 +25,7 @@ def gitOut = { List<String> cmd ->
 }
 def gitCountStr = gitOut(['git', 'rev-list', '--count', 'HEAD'])
 def wackiVersionCode = gitCountStr.isInteger() ? gitCountStr.toInteger() : 1
-def wackiVersionName = gitOut(['git', 'describe', '--tags', '--always', '--dirty']) ?: '1.0'
+def wackiVersionName = gitOut(['git', 'describe', '--tags', '--match', 'v[0-9]*', '--always', '--dirty']) ?: '1.0'
 
 android {
     namespace 'pl.mszula.wacki'

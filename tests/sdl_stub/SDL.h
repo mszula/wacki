@@ -17,6 +17,7 @@
 #ifndef WACKI_TEST_SDL_STUB_H
 #define WACKI_TEST_SDL_STUB_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* ---- functions actually called by script.c / stubs.c ---------------- */
@@ -62,17 +63,52 @@ int  SDL_SetPaletteColors(SDL_Palette *palette, const SDL_Color *colors,
 int  SDL_SaveBMP(SDL_Surface *surface, const char *file);
 void SDL_FreeSurface(SDL_Surface *surface);
 
-/* ---- audio types + functions used by audio/sfx.c when it's linked
- * into the test binary. Concrete typedefs because mixer_internal.h
- * uses them in field types (Uint8 *, Uint32, SDL_AudioDeviceID), and
- * SDL_LockAudioDevice / SDL_UnlockAudioDevice need declarations so
- * sfx.c compiles. Implementations are no-op stubs in
- * tests/test_engine_stubs.c. */
+/* ---- audio types + functions used by the real mixer (src/audio.c,
+ * src/audio/sfx.c, src/audio/music_stream.c), which IS linked into the
+ * test binary. tests/fake_audio.c implements them without a sound card:
+ * memory from malloc, a small RIFF reader, and a nearest-sample converter
+ * to the mixer's output format. */
 typedef uint8_t  Uint8;
+typedef uint16_t Uint16;
 typedef uint32_t Uint32;
-typedef uint32_t SDL_AudioDeviceID;
 
-void SDL_LockAudioDevice  (SDL_AudioDeviceID dev);
-void SDL_UnlockAudioDevice(SDL_AudioDeviceID dev);
+typedef Uint16 SDL_AudioFormat;
+#define AUDIO_U8      ((SDL_AudioFormat)0x0008)
+#define AUDIO_S16SYS  ((SDL_AudioFormat)0x8010)
+#define SDL_AUDIO_BITSIZE(x)  ((x) & 0xFF)
+
+typedef struct SDL_AudioSpec {
+    int             freq;
+    SDL_AudioFormat format;
+    Uint8           channels;
+} SDL_AudioSpec;
+
+typedef struct SDL_AudioCVT {
+    SDL_AudioFormat src_format, dst_format;
+    int             src_channels, dst_channels;
+    int             src_rate, dst_rate;
+    Uint8          *buf;
+    int             len;
+    int             len_cvt;
+    int             len_mult;
+} SDL_AudioCVT;
+
+typedef struct SDL_RWops SDL_RWops;
+
+void *SDL_malloc(size_t n);
+void  SDL_free(void *p);
+void *SDL_memcpy(void *dst, const void *src, size_t n);
+void *SDL_memset(void *dst, int c, size_t n);
+
+SDL_RWops     *SDL_RWFromConstMem(const void *mem, int size);
+SDL_AudioSpec *SDL_LoadWAV_RW(SDL_RWops *src, int freesrc, SDL_AudioSpec *spec,
+                              Uint8 **audio_buf, Uint32 *audio_len);
+void           SDL_FreeWAV(Uint8 *audio_buf);
+int            SDL_BuildAudioCVT(SDL_AudioCVT *cvt,
+                                 SDL_AudioFormat src_format, Uint8 src_channels,
+                                 int src_rate,
+                                 SDL_AudioFormat dst_format, Uint8 dst_channels,
+                                 int dst_rate);
+int            SDL_ConvertAudio(SDL_AudioCVT *cvt);
 
 #endif

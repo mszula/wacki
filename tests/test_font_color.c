@@ -27,10 +27,10 @@
 
 struct FontHandle;
 typedef struct FontHandle FontHandle;
-extern FontHandle *ParseFutFontFile(const uint8_t *raw);
+extern FontHandle *ParseFutFontFile(const uint8_t *raw, uint32_t size);
 
 /* Layout-matching struct so tests can cast the opaque FontHandle pointer.
- * MUST stay in sync with src/font.c struct FontHandle (lines 46-59). */
+ * MUST stay in sync with the start of struct FontHandle in src/font.c. */
 struct test_fonthandle {
     uint16_t advance;
     uint16_t baseline;
@@ -80,7 +80,7 @@ TEST(parse_color_font_with_3_planes)
     write_be32(raw + 0x9A + 1*4, 0x00000180u);   /* plane[1] @ cell_base + 0x180 */
     write_be32(raw + 0x9A + 2*4, 0x00000200u);   /* plane[2] @ cell_base + 0x200 */
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NOT_NULL(f);
 
     struct test_fonthandle *fh = (struct test_fonthandle *)f;
@@ -116,7 +116,7 @@ TEST(parse_color_font_zero_offset_plane_skipped)
     write_be32(raw + 0x9A + 0*4, 0x00000100u);
     write_be32(raw + 0x9A + 1*4, 0x00000000u);
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NOT_NULL(f);
 
     struct test_fonthandle *fh = (struct test_fonthandle *)f;
@@ -140,7 +140,7 @@ TEST(parse_color_font_sub_magic_3EA_accepted)
     raw[0x90] = 1;
     write_be32(raw + 0x9A, 0x00000050u);    /* plane[0] offset */
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NOT_NULL(f);
 
     free(f);
@@ -160,7 +160,7 @@ TEST(parse_rejects_color_subfix_when_flag_not_set)
     raw[0x70] = 0x00;                       /* NOT color */
     write_be32(raw + 0x7C, 0x00000060u);    /* 1bpp plane offset */
 
-    FontHandle *f = ParseFutFontFile(raw);
+    FontHandle *f = ParseFutFontFile(raw, sizeof raw);
     ASSERT_NOT_NULL(f);
 
     struct test_fonthandle *fh = (struct test_fonthandle *)f;
@@ -170,10 +170,133 @@ TEST(parse_rejects_color_subfix_when_flag_not_set)
     free(f);
 }
 
+/* ---- damaged headers --------------------------------------------------- */
+
+#define FONT_BYTES 0x400
+
+/* A valid one-glyph ('A', 8 px wide, 30 rows, stride 1) font whose tables
+ * and planes sit apart from the header, unlike the layout tests above. */
+static void build_small_font(uint8_t *raw, int planes)
+{
+    memset(raw, 0, FONT_BYTES);
+    write_be32(raw + 0x00, 0x000003F3u);
+    write_be32(raw + 0x18, 0x000003EAu);
+    raw[0x62] = 0x0C;
+    write_be16(raw + 0x6E, 30);             /* cell height */
+    write_be16(raw + 0x72, 8);
+    raw[0x7A] = 'A';
+    raw[0x7B] = 'A';
+    write_be16(raw + 0x80, 1);              /* stride */
+    write_be32(raw + 0x82, 0x0A0);          /* width_tab   */
+    write_be32(raw + 0x86, 0x0A8);          /* advance_tab */
+    write_be32(raw + 0x8A, 0x0B0);          /* kern_tab    */
+    write_be16(raw + 0x20 + 0x0A2, 8);      /* glyph width */
+    write_be16(raw + 0x20 + 0x0A8, 9);      /* glyph step  */
+    write_be32(raw + 0x7C, 0x100);          /* 1bpp plane  */
+    if (planes) {
+        raw[0x70] = 0x40;
+        raw[0x90] = (uint8_t)planes;
+        for (int i = 0; i < planes && i < 8; ++i) write_be32(raw + 0x9A + i*4, 0x100);
+    }
+    memset(raw + 0x20 + 0x100, 0xFF, 30);
+}
+
+/* Parse an exact-size heap copy, so the sanitizer leg sees stray reads. */
+static int font_parses(const uint8_t *raw, uint32_t size)
+{
+    uint8_t *copy = (uint8_t *)malloc(size);
+    memcpy(copy, raw, size);
+    FontHandle *f = ParseFutFontFile(copy, size);
+    int ok = f != NULL;
+    free(f);
+    free(copy);
+    return ok;
+}
+
+TEST(small_font_parses)
+{
+    uint8_t raw[FONT_BYTES];
+    build_small_font(raw, 0);
+    ASSERT_EQ(font_parses(raw, sizeof raw), 1);
+    build_small_font(raw, 8);
+    ASSERT_EQ(font_parses(raw, sizeof raw), 1);
+}
+
+TEST(more_planes_than_the_handle_holds_is_rejected)
+{
+    /* Used to write past FontHandle.plane[8]. */
+    uint8_t raw[FONT_BYTES];
+    build_small_font(raw, 200);
+    ASSERT_EQ(font_parses(raw, sizeof raw), 0);
+}
+
+TEST(truncated_font_header_is_rejected)
+{
+    uint8_t raw[FONT_BYTES];
+    build_small_font(raw, 0);
+    ASSERT_EQ(font_parses(raw, 0x40), 0);
+}
+
+TEST(font_table_or_plane_past_the_end_is_rejected)
+{
+    static const uint32_t k_offset_fields[] = { 0x7C, 0x82, 0x86, 0x8A };
+    for (size_t i = 0; i < sizeof k_offset_fields / sizeof k_offset_fields[0]; ++i) {
+        uint8_t raw[FONT_BYTES];
+        build_small_font(raw, 0);
+        write_be32(raw + k_offset_fields[i], FONT_BYTES);
+        ASSERT_EQ(font_parses(raw, sizeof raw), 0);
+        write_be32(raw + k_offset_fields[i], 0xFFFFFFF0u);
+        ASSERT_EQ(font_parses(raw, sizeof raw), 0);
+    }
+}
+
+TEST(last_char_below_first_char_is_rejected)
+{
+    uint8_t raw[FONT_BYTES];
+    build_small_font(raw, 0);
+    raw[0x7B] = '@';
+    ASSERT_EQ(font_parses(raw, sizeof raw), 0);
+}
+
+TEST(glyph_bitmap_past_the_end_is_not_drawn)
+{
+    /* The plane starts inside the file, its last rows do not: the glyph is
+     * left out, the cursor still moves on. */
+    uint8_t raw[FONT_BYTES];
+    uint8_t pixels[16 * 30];
+    build_small_font(raw, 0);
+    for (int damaged = 0; damaged < 2; ++damaged) {
+        if (damaged) write_be32(raw + 0x7C, FONT_BYTES - 0x20 - 4);
+        uint8_t *copy = (uint8_t *)malloc(sizeof raw);
+        memcpy(copy, raw, sizeof raw);
+        FontHandle *f = ParseFutFontFile(copy, sizeof raw);
+        ASSERT_NOT_NULL(f);
+
+        memset(pixels, 0, sizeof pixels);
+        TextRenderTarget t = { 0 };
+        t.font = f;
+        t.pixels = pixels;
+        t.stride = 16;
+        t.color_base = 7;
+        RenderTextLineToBuffer(&t, (const uint8_t *)"A");
+        ASSERT_EQ(pixels[0], damaged ? 0 : 7);
+        ASSERT_EQ(pixels[16 * 29 + 7], damaged ? 0 : 7);
+        ASSERT_EQ(t.x, 9);
+        free(f);
+        free(copy);
+    }
+}
+
 SUITE(font_color)
 {
     RUN_TEST(parse_color_font_with_3_planes);
     RUN_TEST(parse_color_font_zero_offset_plane_skipped);
     RUN_TEST(parse_color_font_sub_magic_3EA_accepted);
     RUN_TEST(parse_rejects_color_subfix_when_flag_not_set);
+    RUN_TEST(small_font_parses);
+    RUN_TEST(more_planes_than_the_handle_holds_is_rejected);
+    RUN_TEST(truncated_font_header_is_rejected);
+    RUN_TEST(font_table_or_plane_past_the_end_is_rejected);
+    RUN_TEST(last_char_below_first_char_is_rejected);
+    RUN_TEST(glyph_bitmap_past_the_end_is_not_drawn);
 }

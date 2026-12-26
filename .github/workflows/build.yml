@@ -42,7 +42,7 @@ jobs:
     name: Unit tests + sanitizers
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Unit tests
         run: make test
       - name: Unit tests (ASan + UBSan)
@@ -83,7 +83,7 @@ jobs:
       # fetch-depth: 0 so the "Resolve build version" step's `git describe
       # --tags` sees the release tag; the default shallow clone has no tags
       # and would yield a bare sha.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -97,8 +97,9 @@ jobs:
       # same git that did the checkout, so no dubious-ownership trap) and
       # passing it via $GITHUB_ENV fixes Windows and keeps every platform
       # consistent: the Makefile's `WACKI_VERSION ?=` honours the env.
+      # --match keeps the Explorer's assets-explorer-v* tags out of it.
       - name: Resolve build version
-        run: echo "WACKI_VERSION=$(git describe --tags --always --dirty)" >> "$GITHUB_ENV"
+        run: echo "WACKI_VERSION=$(git describe --tags --match 'v[0-9]*' --always --dirty)" >> "$GITHUB_ENV"
 
       # ---- Linux: install SDL2's build-time deps so the static SDL2 can
       #   embed its dlopen stubs against system libs (libasound,
@@ -141,7 +142,7 @@ jobs:
       # ---- cache the built static SDL2 across CI runs --------------
       - name: Cache static SDL2
         if: matrix.os != 'windows-latest'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         id: sdl2-cache
         with:
           path: sdl2-install
@@ -155,7 +156,7 @@ jobs:
           curl -fsSL -o sdl2.tar.gz \
             "https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-${SDL2_VERSION}.tar.gz"
           tar xf sdl2.tar.gz
-          cd SDL2-${SDL2_VERSION}
+          cd "SDL2-${SDL2_VERSION}"
           # -ffunction-sections + -fdata-sections so the engine link
           # can drop individual unused SDL2 functions via
           # --gc-sections / -dead_strip. Without these flags the
@@ -289,7 +290,7 @@ jobs:
           else
               cp dist/wacki staging/
           fi
-          cp README.md  staging/ 2>/dev/null || true
+          cp -R README.md LICENSE THIRD-PARTY.md licenses staging/
           tar czf "${{ matrix.artifact }}.tar.gz" -C staging .
 
       - name: Package (Windows)
@@ -298,11 +299,11 @@ jobs:
         run: |
           mkdir -p staging
           cp dist/wacki.exe staging/
-          cp README.md staging/ 2>/dev/null || true
+          cp -R README.md LICENSE THIRD-PARTY.md licenses staging/
           (cd staging && zip -r "../${{ matrix.artifact }}.zip" .)
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.${{ matrix.archive_ext }}
@@ -323,7 +324,7 @@ jobs:
       # fetch-depth: 0 so `git describe --tags` sees tags + full history;
       # the default shallow clone would bake a bare sha (or "unknown")
       # into the version string instead of the release tag.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -352,7 +353,7 @@ jobs:
         run: ./tools/pack-miyoo.sh dist/wacki-miyoo.zip
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wacki-miyoo
           path: dist/wacki-miyoo.zip
@@ -381,7 +382,7 @@ jobs:
       # fetch-depth: 0 so `git describe --tags` (run on the host by
       # build-portmaster.sh) resolves the release tag rather than a bare
       # sha from the default shallow clone.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -404,7 +405,7 @@ jobs:
       # Hand the bare ELF to the packaging job. Named per-arch so
       # download-artifact can merge both back into dist/portmaster/.
       - name: Upload per-arch ELF
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: portmaster-elf-${{ matrix.arch }}
           path: dist/portmaster/wacki.${{ matrix.arch }}
@@ -425,12 +426,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Download per-arch ELFs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: pm-elfs
           pattern: portmaster-elf-*
@@ -446,7 +447,7 @@ jobs:
         run: ./tools/pack-portmaster.sh dist/wacki-portmaster.zip
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wacki-portmaster
           path: dist/wacki-portmaster.zip
@@ -466,7 +467,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -488,7 +489,7 @@ jobs:
         run: ./tools/pack-ps2.sh dist/wacki-ps2.zip
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wacki-ps2
           path: dist/wacki-ps2.zip
@@ -516,13 +517,13 @@ jobs:
       # fetch-depth: 0 so CMake's `git describe` bakes the real version, not a
       # bare sha. submodules: recursive checks out app/jni/SDL — the native
       # build does add_subdirectory(SDL), so a missing submodule fails configure.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -532,7 +533,7 @@ jobs:
       # android/app/build.gradle pins (ndkVersion + cmake version) so CI matches
       # an Android Studio build.
       - name: Set up Android SDK + NDK + CMake
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125 cmake;3.22.1'
 
@@ -572,6 +573,13 @@ jobs:
             echo "have=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # app/src/main/assets is Gradle's default assets dir, so the texts end up
+      # under assets/ inside the APK. Copied here, not committed twice.
+      - name: Add licence texts to the APK
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -R LICENSE THIRD-PARTY.md licenses android/app/src/main/assets/
+
       # Keystore present (maintainer's branches + tags) → signed release APK,
       # so the artifact you download/test is the production-signed app and a v*
       # tag ships the same. No keystore (forks / PRs) → debug APK. Either way
@@ -600,7 +608,7 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/wacki-android.apk"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wacki-android
           path: wacki-android.apk
@@ -610,10 +618,11 @@ jobs:
   # ---- release -----------------------------------------------------
   # Only fires on tag push (`v*`). Pulls the per-platform archives from the
   # matrix build + the Miyoo, PortMaster, PS2 and Android jobs and attaches
-  # them to a GitHub Release named after the tag.
+  # them to a GitHub Release named after the tag. `test` produces no archive;
+  # it is listed so a sanitizer finding blocks the release.
   release:
     name: GitHub Release
-    needs: [build, miyoo, portmaster-package, ps2, android]
+    needs: [test, build, miyoo, portmaster-package, ps2, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     # itch.io upload key for the butler steps below. Optional: when the
@@ -631,11 +640,11 @@ jobs:
       # tag against its predecessor. Checkout MUST be the first step: a
       # checkout after download-artifact would `git clean` the workspace
       # and delete the archives we just pulled.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
 
@@ -652,7 +661,7 @@ jobs:
       - name: Generate changelog
         run: bash tools/gen-changelog.sh "${GITHUB_REF_NAME}" | tee RELEASE_NOTES.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             wacki-*.tar.gz

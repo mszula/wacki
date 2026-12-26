@@ -20,9 +20,9 @@ params:
     - { action: "Kliknięcie (idź / akcja)", input: "LPM" }
     - { action: "Przełącz postać", input: "Spacja / PPM" }
     - { action: "Quick-save / quick-load", input: "F5 / F9" }
-    - { action: "Menu pauzy", input: "F12" }
+    - { action: "Pytanie o wyjście do menu", input: "F12" }
     - { action: "Pełny ekran", input: "F11" }
-    - { action: "Wyjście z gry", input: "Esc" }
+    - { action: "Powrót do menu, bez pytania i bez zapisu", input: "Esc" }
   logPath: "`wacki.log` — automatycznie obok `wacki.exe`"
 ---
 
@@ -51,5 +51,5 @@ dyski. Jeśli niczego nie znajdzie, pokaże okno wyboru folderu.
 ## Coś nie działa?
 
 `wacki.exe` jest aplikacją GUI, więc logi lecą do pliku **`wacki.log`**
-tworzonego automatycznie obok binarki. Dołącz go (oraz wersję portu z pierwszej
-linii logu) do zgłoszenia błędu.
+tworzonego automatycznie obok binarki. Dołącz go do zgłoszenia błędu, razem
+z wersją portu ze stopki ekranu tytułowego.

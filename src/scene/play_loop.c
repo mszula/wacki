@@ -10,8 +10,7 @@
  *
  * Per-frame work:
  *   - Exit polls (PlatformShouldQuit, g_scene_quit, g_game_over_code)
- *   - update_actor_perspective_scale  — entity[+0x58] scale_pct
- *   - ProcessGameFrameTickInner       — BG paint + entity tick + HUD + cursor
+ *   - ProcessGameFrameTickInner — BG paint + entity tick + HUD + cursor
  *   - FlushFrameToPrimary + TickMenuMusic
  *   - Keyboard handlers (SPACE / ESC)
  *   - F5 / F9 quicksave / quickload latches
@@ -59,19 +58,14 @@
  * independent of game.c's title-constants block. */
 #define SCENE_NEUTRAL_VERB          0x26
 
-/* Perspective scale clamps for the +0x58 scale_pct write. */
-#define PERSPECTIVE_BASELINE_Y      400
-#define PERSPECTIVE_SCALE_MIN_PCT   30
-#define PERSPECTIVE_SCALE_MAX_PCT   160
-
 /* g_game_over_code value for "user-confirmed quit to main menu". */
 #define GAME_OVER_USER_QUIT         2
 
 /* F12 Pytanie return code: TAK ("Yes" → confirm quit). */
 #define PYTANIE_RC_TAK              3
 
-/* QuickSave / QuickLoad slot + the marker name persist_audio_opts
- * writes so the user can tell quicksaves apart in the Load menu. */
+/* QuickSave / QuickLoad slot + the slot name a quicksave gets,
+ * so the user can tell quicksaves apart in the Load menu. */
 #define QUICK_SAVE_SLOT             0
 #define QUICK_SAVE_DISPLAY_NAME     "Quick"
 
@@ -115,12 +109,8 @@ extern const uint8_t         *g_walk_fld_pixels;
  * 256×3 palette, so this must happen before any BG/sprite paint. */
 static void install_room_palette(void)
 {
-    void    *pal = NULL;
-    uint32_t psz = 0;
-    if (LoadFileFromDta(ROOM_PALETTE_FILENAME, &pal, &psz) && pal) {
-        InstallPalette((uint8_t *)pal, 0);
-        xfree(pal);
-    }
+    uint8_t pal[PALETTE_RGB_BYTES];
+    if (LoadPaletteFromDta(ROOM_PALETTE_FILENAME, pal)) InstallPalette(pal, 0);
 }
 
 /* Load the HUD panel asset (singleton, shared across stage-1 komnaty).
@@ -148,9 +138,15 @@ static void resolve_actor_atlases(AnimAsset *out[2])
 /* Spawn Ebek (id=1) + Fjej (id=2) as entity-backed actors so the
  * original scripts can position them via op 0x28 SET_ENTITY_XY. Actor
  * entities PERSIST across scene transitions (preserved by EntityList
- * ClearAll); we only spawn on the FIRST scene. */
-static void spawn_persistent_actors_if_needed(AnimAsset *atlases[2])
+ * ClearAll), so this only creates the ones that do not exist yet: both on
+ * the first stage, and both again on the way out of stage 5, which has no
+ * actors. LoadStage calls it because a save can be loaded without leaving
+ * play_demo_scene. */
+void SpawnMissingActors(void)
 {
+    AnimAsset *atlases[2];
+    resolve_actor_atlases(atlases);
+
     if (!g_actor[0] && atlases[0]) {
         g_actor[0] = SpawnActorEntity(ACTOR_VERB_EBEK, atlases[0],
                                       ACTOR_INIT_FRAME,
@@ -192,27 +188,6 @@ static void publish_scene_walk_bounds(const DemoScene *scene)
 
 /* ---- per-frame helpers ------------------------------------------- */
 
-/* Recompute the perspective scale_pct at entity[+0x58] each frame for
- * both actors, matching the prologue of the original UpdateActorMovement.
- * The walker itself doesn't write +0x58. */
-static void update_actor_perspective_scale(void)
-{
-    extern int g_actor_scale_frozen[2];
-    for (int i = 0; i < 2; ++i) {
-        if (!g_actor[i]) continue;
-        if (g_actor_scale_frozen[i]) continue;   /* action/climb holds its scale */
-        uint8_t *eb = (uint8_t *)g_actor[i];
-        int16_t anchor_y = EOFF(eb, ENT_OFF_ANCHOR_Y, int16_t);
-        int     scale_pct =
-            (int)g_cursor_speed
-            - ((PERSPECTIVE_BASELINE_Y - anchor_y) * (int)g_perspective_min)
-              / (int)g_perspective_step;
-        if (scale_pct < PERSPECTIVE_SCALE_MIN_PCT) scale_pct = PERSPECTIVE_SCALE_MIN_PCT;
-        if (scale_pct > PERSPECTIVE_SCALE_MAX_PCT) scale_pct = PERSPECTIVE_SCALE_MAX_PCT;
-        EOFF(eb, ENT_OFF_SCALE_PCT, uint16_t) = (uint16_t)scale_pct;
-    }
-}
-
 /* Drain SPACE (toggle active actor) / ESC (user-confirmed quit) from
  * the platform key queue.
  *
@@ -246,7 +221,7 @@ static void handle_quicksave_quickload_requests(void)
         WackiSlot *qs = &g_save.slots[QUICK_SAVE_SLOT];
         memset(qs->name, 0, sizeof qs->name);
         snprintf(qs->name, sizeof qs->name, QUICK_SAVE_DISPLAY_NAME);
-        QuickSaveToSlot(QUICK_SAVE_SLOT);
+        if (!QuickSaveToSlot(QUICK_SAVE_SLOT)) ShowSaveFailedMessage();
     }
     if (g_quickload_request) {
         g_quickload_request = 0;
@@ -312,11 +287,9 @@ const char *play_demo_scene(const DemoScene *scene)
     LoadKomnataScene(g_cur_komnata);
 
     prepare_panel_asset();
-    AnimAsset *atlases[2];
-    resolve_actor_atlases(atlases);
-    LOG_TRACE("scene", "initial entry: panel=%d ebek=%d fjej=%d", g_panel_asset ? g_panel_asset->frame_count : 0, atlases[0]    ? atlases[0]   ->frame_count : 0, atlases[1]    ? atlases[1]   ->frame_count : 0);
+    SpawnMissingActors();
+    LOG_TRACE("scene", "initial entry: panel=%d ebek=%d fjej=%d", g_panel_asset ? g_panel_asset->frame_count : 0, g_actor[0] != NULL, g_actor[1] != NULL);
 
-    spawn_persistent_actors_if_needed(atlases);
     run_actor_entry_chain();
     publish_scene_walk_bounds(scene);
 
@@ -328,8 +301,6 @@ const char *play_demo_scene(const DemoScene *scene)
         if (PlatformShouldQuit()) break;
         if (g_scene_quit) { g_scene_quit = 0; quit = 1; break; }
         if (g_game_over_code) { quit = 1; break; }
-
-        update_actor_perspective_scale();
 
         ProcessGameFrameTickInner();
         FlushFrameToPrimary();

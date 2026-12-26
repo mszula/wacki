@@ -17,7 +17,8 @@
  * OpenDtaArchiveFile loads + depacks the SPIS index into s_dir[].
  * LoadFileFromDta does an UPPER-cased linear name lookup and depacks
  * the matching file in-place; the caller owns the returned buffer
- * (free via xfree). */
+ * (free via xfree). A short read or a damaged stream is reported as 0,
+ * the same as a missing name, and never reaches the RAM cache. */
 
 #include "wacki.h"
 #include "wacki/log.h"
@@ -32,6 +33,10 @@
  * corrupt header doesn't request a multi-GB allocation. */
 #define DTA_PATH_BYTES                      260
 #define SPIS_MAX_SIZE_BYTES                 (32u * 1024u * 1024u)
+
+/* Same ceiling for a single entry: the largest one in the shipped archive
+ * unpacks to 4.3 MB, so anything near this is a damaged size field. */
+#define DTA_ENTRY_MAX_SIZE_BYTES            (32u * 1024u * 1024u)
 
 /* Each DtaIndexEntry is 16 bytes (= 4-byte file-offset + 12-byte
  * NUL-padded name) — the depacked SPIS length divided by this gives
@@ -115,6 +120,10 @@ static int read_spis_header(CygFile *f, int32_t spis_size,
                             uint32_t *out_comp, uint32_t *out_unp)
 {
     uint32_t spis_hdr[SPIS_HEADER_BYTES / 4] = {0};
+    if (spis_size <= 0 || (uint32_t)spis_size > SPIS_MAX_SIZE_BYTES) {
+        LOG_INFO("log", "%s: SPIS offset %d out of range", path, spis_size);
+        return 0;
+    }
     fseek_cyg(f, -(spis_size + (int32_t)SPIS_FOOTER_SIZE_BYTES
                               + (int32_t)SPIS_FOOTER_SIZE_BYTES), SEEK_END);
     fread_cyg(spis_hdr, 1, sizeof spis_hdr, f);
@@ -176,7 +185,7 @@ int OpenDtaArchiveFile(const char *path)
         return 0;
     }
     uint32_t cap = comp > unp ? comp : unp;
-    if (!cap || cap > SPIS_MAX_SIZE_BYTES) {
+    if (comp < sizeof(Pkv2Header) || cap > SPIS_MAX_SIZE_BYTES) {
         LOG_INFO("log", "%s: SPIS size %u/%u out of range", path, comp, unp);
         fclose_cyg(f);
         return 0;
@@ -186,10 +195,15 @@ int OpenDtaArchiveFile(const char *path)
     s_dir = (DtaIndexEntry *)xmalloc(cap);
     if (!s_dir) { fclose_cyg(f); return 0; }
     fseek_cyg(f, -(spis_size + (int32_t)SPIS_FOOTER_SIZE_BYTES), SEEK_END);
-    fread_cyg(s_dir, 1, comp, f);
+    if (fread_cyg(s_dir, 1, comp, f) != comp ||
+        !DepackPkv2Buffer(s_dir, s_dir, NULL)) {
+        LOG_INFO("log", "%s: SPIS index is damaged", path);
+        xfree(s_dir);
+        s_dir = NULL;
+        fclose_cyg(f);
+        return 0;
+    }
     s_dta_fp = f;                /* keep open for per-asset reads */
-
-    DepackPkv2Buffer(s_dir, s_dir, NULL);
     s_dir_count = (int32_t)(unp >> DTA_INDEX_ENTRY_LOG2);
     LOG_TRACE("archive", "%s mounted (%d entries)", path, s_dir_count);
     return 1;
@@ -288,6 +302,34 @@ static void dta_cache_put(const char *key, const void *data, uint32_t size, int 
     s_cache[slot].pinned = pin;
 }
 
+/* Read + depack the entry at `off` into a fresh buffer. Returns NULL when
+ * the read comes up short or the stream is damaged: whatever is in the
+ * buffer then is not the asset, so nobody may see it. */
+static void *dta_read_entry(CygFile *f, int32_t off, uint32_t *out_size)
+{
+    DtaFileHeader hdr;
+    fseek_cyg(f, off, SEEK_SET);
+    if (fread_cyg(&hdr, 1, sizeof hdr, f) != sizeof hdr) return NULL;
+
+    uint32_t cap = hdr.compressed_size > hdr.unpacked_size
+                 ? hdr.compressed_size : hdr.unpacked_size;
+    if (hdr.magic != PKV2_MAGIC || hdr.compressed_size < sizeof hdr ||
+        cap > DTA_ENTRY_MAX_SIZE_BYTES) return NULL;
+    void *buf = xmalloc(cap);
+    if (!buf) return NULL;
+
+    /* Re-read INCLUDING the header — DepackPkv2Buffer expects the full
+     * PKv2 stream (magic + sizes + payload). */
+    fseek_cyg(f, off, SEEK_SET);
+    if (fread_cyg(buf, 1, hdr.compressed_size, f) != hdr.compressed_size ||
+        !DepackPkv2Buffer(buf, buf, NULL)) {
+        xfree(buf);
+        return NULL;
+    }
+    *out_size = hdr.unpacked_size;
+    return buf;
+}
+
 int LoadFileFromDta(const char *name, void **out_buf, uint32_t *out_size)
 {
     char key[DTA_NAME_LEN];
@@ -318,25 +360,16 @@ int LoadFileFromDta(const char *name, void **out_buf, uint32_t *out_size)
     CygFile *f = s_dta_fp;       /* archive stays open across loads */
     if (!f) return 0;
 
-    fseek_cyg(f, off, SEEK_SET);
-    DtaFileHeader hdr;
-    fread_cyg(&hdr, 1, sizeof hdr, f);
-
-    uint32_t cap = hdr.compressed_size > hdr.unpacked_size
-                 ? hdr.compressed_size : hdr.unpacked_size;
-    void *buf = xmalloc(cap);
-    if (!buf) return 0;
-
-    /* Re-read INCLUDING the header — DepackPkv2Buffer expects the full
-     * PKv2 stream (magic + sizes + payload). */
-    fseek_cyg(f, off, SEEK_SET);
-    fread_cyg(buf, 1, hdr.compressed_size, f);
-
-    DepackPkv2Buffer(buf, buf, NULL);
+    uint32_t size = 0;
+    void *buf = dta_read_entry(f, off, &size);
+    if (!buf) {
+        LOG_INFO("log", "*** %s: read or depack failed, entry skipped", name);
+        return 0;
+    }
 
     *out_buf  = buf;
-    *out_size = hdr.unpacked_size;
-    dta_cache_put(key, buf, hdr.unpacked_size, 0);   /* serve repeats from RAM */
+    *out_size = size;
+    dta_cache_put(key, buf, size, 0);   /* serve repeats from RAM */
     return 1;
 }
 

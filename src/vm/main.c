@@ -9,7 +9,7 @@
  *   word2.. = additional operand dwords (4 bytes each)
  * Total instruction size = len * 4 bytes (len is in DWORDS).
  *
- * The opcode table covers all 78 opcodes the engine emits. Where an
+ * The opcode table covers all 84 opcodes the engine emits. Where an
  * opcode calls into a subsystem we haven't ported (entity walker,
  * DirectSound mixer, palette fader), we trace via [script] log and
  * pc-advance so the VM keeps running deterministically.
@@ -71,6 +71,7 @@ extern void  PaletteFadeStep(int delta);
 extern void  PrintTextOnScreen(uint16_t hx, uint16_t hy, const char *text);
 extern uint32_t g_frame_delta_ms;           /* real wall-clock ms */
 extern uint16_t g_frame_delta_ticks;        /* 10 ms ticks */
+extern void     DropActorWalkPath(const Entity *actor);
 
 /* Stub-side script bridges (defined in stubs.c if missing). They take the
  * raw operand words and the active register id, and may pc-advance the
@@ -81,6 +82,8 @@ extern void ScriptCallPalLoad   (uint16_t fade_step, uint32_t selector, int with
 extern int  ScriptCallPalFadeStep(void);   /* returns 1 when fade complete */
 extern void ScriptCallBgMaskSetup(const char *name);     /* op 0x2C */
 extern void ScriptCallRegMaskList(uint16_t id, uint32_t click_ptr, int verb_table);  /* op 0x2E/0x2F */
+extern void ScriptCallMaskSetActive(uint16_t id, uint16_t frame, int active);  /* op 0x50 */
+extern void ScriptCallMaskSetDepth (uint16_t id, uint16_t frame, int16_t depth);  /* op 0x51 */
 extern void ScriptCallLoadAsset (const char *name, uint16_t id);
 extern void ScriptCallSpawnEntity(uint16_t id, uint16_t flags,
                                   uint32_t click_payload_addr,
@@ -96,8 +99,12 @@ extern void ScriptCallWalkMode  (uint16_t id, int mode);
 extern void ScriptCallWalkTo    (uint16_t id, uint16_t target, int mode);
 extern void ScriptCallAttachProp(uint16_t actor, uint16_t prop, int keep);
 extern void ScriptCallShowText  (uint16_t actor, const char *text);
-extern int  ScriptCallDialogBegin(uint16_t actor, const char *a, const uint8_t *b, uint32_t c);
-extern void ScriptCallDialogEnd  (const char *result);
+/* Speakers pushed by op 0x52; NULL until a run pushes its first one. */
+struct DialogStack;
+extern int  ScriptCallDialogBegin  (struct DialogStack **owner, uint16_t actor,
+                                    const char *a, const uint8_t *b, uint32_t c);
+extern void ScriptCallDialogEnd    (struct DialogStack **owner, const char *result);
+extern void ScriptCallDialogRelease(struct DialogStack **owner);
 
 /* Register-file accessors (var_get/var_set) and bytecode scanners
  * (skip_to_endif, find_label) live in src/vm/parser.{c,h} (included
@@ -107,7 +114,7 @@ extern void ScriptCallDialogEnd  (const char *result);
 #define skip_to_endif  vm_skip_to_endif
 #define find_label     vm_find_label
 
-/* ---- RunScriptInterpreter — 78 opcodes --------------------------- */
+/* ---- RunScriptInterpreter — 84 opcodes --------------------------- */
 #define VM_CALL_STACK_DEPTH  10
 #define VM_LOOP_SLOTS        10
 
@@ -138,6 +145,10 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
     uint32_t dlg_ptr    [6] = {0};
     uint32_t dlg_data   [6] = {0};
     uint16_t dlg_count       = 0;
+
+    /* The run's own dialogue speakers. A nested run (a queued click that
+     * fires while a line plays) gets its own, never this one. */
+    struct DialogStack *dialog_stack = NULL;
 
     g_script_running = 1;
     ++g_script_reentry;
@@ -266,39 +277,22 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * skipping this opcode. */
             break;
         }
-        case OP_LOOP_COUNTED: {                            /* LOOP_COUNTED
- * Ghidra case OP_LOOP_COUNTED: counter slot = number of 0x18 opcodes
- * appearing BEFORE the current pc in this script. Up to 10
- * slots. Each increment compares against arg=a0 (limit); if
- * still under, jump to op 0x16 LABEL with matching index
- * (a2 = pc[2]); if reached, reset counter and fall through.
- *
- * Original walks param_3 → local_158 counting bytes 0x18,
- * we replicate exactly by walking the bytecode forward from
- * base to pc, counting opcode==0x18 bytes (each instruction
- * is `dlt * 2` bytes wide where dlt = bytecode[1]).
- *
- * Earlier port used `(pc-base) & 15` as slot index — was
- * not Now matches. */
+        case OP_LOOP_COUNTED: {        /* [limit, label] */
+            /* Each LOOP of a script has its own pass counter; its number is
+             * how many LOOPs stand before it. Below the limit the script goes
+             * back to the label, at the limit the counter starts over. */
             int slot = 0;
-            if (base && base != pc) {
-                const uint16_t *p = base;
-                while (p && p < pc) {
-                    uint8_t op_at  = ((const uint8_t *)p)[0];
-                    uint8_t dlt_at = ((const uint8_t *)p)[1];
-                    if (op_at == 0x18) ++slot;
-                    if (dlt_at == 0) break;          /* malformed → bail */
-                    p += dlt_at;                     /* uint16_t* +=
- * dlt = byte +=
- * dlt*2 */
-                }
+            for (const uint16_t *p = base; p && p < pc; ) {
+                uint8_t op_at  = ((const uint8_t *)p)[0];
+                uint8_t len_at = ((const uint8_t *)p)[1];
+                if (op_at == OP_LOOP_COUNTED) ++slot;
+                if (len_at == 0) break;                  /* malformed */
+                p += len_at * 2;                         /* len counts dwords */
             }
-            if (slot < 10) {
+            if (slot < VM_LOOP_SLOTS) {
                 ++loop_counters[slot];
                 if (loop_counters[slot] < a0) {
-                    /* Original reads `local_158[2]` (= a2, the operand
- * at +4) as the label index to jump to. */
-                    const uint16_t *t = find_label(base, a2);
+                    const uint16_t *t = find_label(base, a1);
                     if (t) { pc = t; advanced = 1; }
                 } else {
                     loop_counters[slot] = 0;
@@ -356,15 +350,22 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             extern Entity *FindEntityByVerbId(uint16_t verb_id);
             Entity *e = FindEntityByVerbId(reg_id);
             if (e) {
-                uint8_t *eb = (uint8_t *)e;
+                /* A queued script can destroy `e` in any tick below, here
+                 * and in the two waits that follow. */
+                WeakRef awaited;
+                WeakRefSet(&awaited, e);
+                const uint8_t *eb;
                 int safety = 2000;
                 while (safety-- > 0 &&
+                       (eb = (const uint8_t *)awaited.target) != NULL &&
                        (*(uint32_t *)(eb + 0x4C) || *(uint32_t *)(eb + 0x50))) {
                     ProcessGameFrameTick();
                     if (PlatformShouldQuit() || g_game_over_code) break;
                     EnginePaceFrame(33);
                 }
-                if (safety <= 0) {
+                eb = (const uint8_t *)awaited.target;
+                WeakRefDrop(&awaited);
+                if (safety <= 0 && eb) {
                     LOG_INFO("vm-wait", "OP_WAIT_ENTITY_IDLE id=0x%04X "
                                         "WATCHDOG — walk_dx=%u walk_dy=%u",
                              reg_id,
@@ -383,15 +384,20 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             Entity *e = FindEntityByVerbId(reg_id);
             uint16_t target = (len >= 2) ? pc[2] : 0;
             if (e) {
-                uint8_t *eb = (uint8_t *)e;
+                WeakRef awaited;
+                WeakRefSet(&awaited, e);
+                const uint8_t *eb;
                 int safety = 2000;
                 while (safety-- > 0 &&
+                       (eb = (const uint8_t *)awaited.target) != NULL &&
                        *(uint16_t *)(eb + 0x30) != target) {
                     ProcessGameFrameTick();
                     if (PlatformShouldQuit() || g_game_over_code) break;
                     EnginePaceFrame(33);
                 }
-                if (safety <= 0) {
+                eb = (const uint8_t *)awaited.target;
+                WeakRefDrop(&awaited);
+                if (safety <= 0 && eb) {
                     LOG_INFO("vm-wait", "OP_WAIT_ANIM_FRAME id=0x%04X "
                                         "WATCHDOG — target=%u got=%u",
                              reg_id, (unsigned)target,
@@ -409,14 +415,20 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             void *e = FindUpdateRegistration(2, reg_id);
             if (e) {
                 uint16_t target = a1;
-                uint8_t *eb = (uint8_t *)e;
+                WeakRef awaited;
+                WeakRefSet(&awaited, e);
+                const uint8_t *eb;
                 int safety = 2000;
-                while (safety-- > 0 && *(uint16_t *)(eb + 0x30) != target) {
+                while (safety-- > 0 &&
+                       (eb = (const uint8_t *)awaited.target) != NULL &&
+                       *(uint16_t *)(eb + 0x30) != target) {
                     ProcessGameFrameTick();
                     if (PlatformShouldQuit() || g_game_over_code) break;
                     EnginePaceFrame(33);
                 }
-                if (safety <= 0) {
+                eb = (const uint8_t *)awaited.target;
+                WeakRefDrop(&awaited);
+                if (safety <= 0 && eb) {
                     LOG_INFO("vm-wait", "OP_WAIT_KIND2_FRAME id=0x%04X "
                                         "WATCHDOG — target=%u got=%u",
                              reg_id, (unsigned)target,
@@ -492,6 +504,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
                 *(uint16_t *)(eb + 0x32) = 0;
                 *(uint32_t *)(eb + 0x50) = 0;
                 *(uint32_t *)(eb + 0x4C) = 0;
+                DropActorWalkPath(e);
                 /* Bytecode reset — read from PE stage descriptor. */
                 if (g_stage_va) {
                     extern const void *PeLoaderRead(uint32_t va);
@@ -655,6 +668,11 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
                 *(uint16_t *)(eb + 0x32) = 0;
                 *(uint32_t *)(eb + 0x50) = 0;
                 *(uint32_t *)(eb + 0x4C) = 0;
+                /* NOTE: the original keeps the rest of a waypoint walk
+                 * here. The next tick then put the actor back into a walk,
+                 * so a remark made on the way played no animation, and the
+                 * script could wait for its last frame for good. */
+                DropActorWalkPath(e);
                 /* Bind new script + reset frame. */
                 const void *new_bc = xlat_binary_ptr(i32_at4);
                 extern uint32_t ent_ptr_intern(void *p);
@@ -908,12 +926,16 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             ScriptCallBgMaskSetup(name);
             break;
         }
+        /* The ops that register or destroy things by id (0x2D..0x32) take
+         * the id as written. 0x27 and 0x28 are ordinary asset ids there,
+         * not "that" and "this": a script loads its prop as 0x28 and
+         * attaches it as 0x28. */
         case OP_LOAD_ASSET: {                            /* LOAD_ASSET */
             const char *name = NULL;
             if (PeLoaderContainsVA(i32_at4))
                 name = xlat_asset_name(i32_at4);
             else name = (const char *)(pc + 2);
-            ScriptCallLoadAsset(name, reg_id);
+            ScriptCallLoadAsset(name, a0);
             break;
         }
         case OP_REG_MASK_LIST: {                            /* REGISTER_MASK_E6D8 — per
@@ -924,7 +946,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * Asset must already be
  * loaded via op 0x2D. */
             uint32_t click_addr = i32_at4;
-            ScriptCallRegMaskList(reg_id, click_addr, 0);
+            ScriptCallRegMaskList(a0, click_addr, 0);
             break;
         }
         case OP_REG_VERB_MASK: {                            /* REGISTER_MASK_E700 — same
@@ -932,7 +954,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * &verb_mask_list_head (the verb-list
  * mask table). */
             uint32_t click_addr = i32_at4;
-            ScriptCallRegMaskList(reg_id, click_addr, 1);
+            ScriptCallRegMaskList(a0, click_addr, 1);
             break;
         }
         case OP_SPAWN_ENTITY: {                            /* SPAWN_ENTITY (16 bytes) */
@@ -942,7 +964,7 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             uint32_t click_addr = 0, script_addr = 0;
             if (len >= 3) memcpy(&click_addr,  ((const uint8_t *)pc) + 4, 4);
             if (len >= 4) memcpy(&script_addr, ((const uint8_t *)pc) + 8, 4);
-            ScriptCallSpawnEntity(reg_id, flags2, click_addr, script_addr);
+            ScriptCallSpawnEntity(a0, flags2, click_addr, script_addr);
             break;
         }
         /*/0x32:
@@ -952,9 +974,9 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
  * `1` arg only controls whether the kind=1 asset slot is also
  * cleared. Use the proper-named call. */
         case OP_DESTROY_ENT_A: { extern void ScriptCallDestroyEnt(uint16_t, int);
-                     ScriptCallDestroyEnt(reg_id, 1); break; }
+                     ScriptCallDestroyEnt(a0, 1); break; }
         case OP_DESTROY_ENT_B: { extern void ScriptCallDestroyEnt(uint16_t, int);
-                     ScriptCallDestroyEnt(reg_id, 0); break; }
+                     ScriptCallDestroyEnt(a0, 0); break; }
 
         /* ---- walk / actor positioning -------------------------------- */
         case OP_WALK_MODE_A: ScriptCallWalkMode(reg_id, 1); break;
@@ -1097,10 +1119,8 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
         }
 
         /* ---- call / tail-call ---------------------------------------- */
-        case OP_CALL_SUB: {                            /* TAILCALL
- * case 0x24 (, line ~817):
- *
- * End-of-iteration: `pc = base` (not advanced) because op was
+        case OP_TAILCALL: {
+            /* End-of-iteration: `pc = base` (not advanced) because op was
  * 0x24/0x25. No stack push. Effectively a jump replacing the
  * current script with the target function — the call frame
  * stays where it was. */
@@ -1117,11 +1137,8 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             advanced = 1;
             break;
         }
-        case OP_TAILCALL: {                            /* CALL_SUB
- * bVar2++;
- * // → effectively re-enters the current script at offset 0)
- *
- * End-of-iteration code (line ~1382):
+        case OP_CALL_SUB: {
+            /* End-of-iteration code (line ~1382):
  * if (op != 0x24 && op != 0x25) pc += len*4;
  * else pc = base; // jump
  *
@@ -1200,72 +1217,13 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
         case OP_PAL_FADE_STEP: g_return_reg = (uint16_t)ScriptCallPalFadeStep(); break;
         case OP_PAL_LOAD_INSTANT: ScriptCallPalLoad(0,  i32_at4, 0); break;
 
-        /* ---- subanim toggles ---------------------------------------- */
-        case OP_SUBANIM_HIDE_TOGGLE: {                            /* SUBANIM_HIDE_TOGGLE — 
- * with Ghidra case OP_SUBANIM_HIDE_TOGGLE:
- * whose +0x16 == asset->pixel_ptrs[frame];
- * } */
-            extern void *FindUpdateRegistration(uint16_t kind, uint16_t id);
-            extern int   EntityListCount(int);
-            extern Entity *EntityListAt(int, int);
-            extern void *ent_ptr_resolve(uint32_t slot);
-            AnimAsset *asset = (AnimAsset *)FindUpdateRegistration(1, reg_id);
-            uint16_t frame = (len >= 2) ? pc[2] : 0;
-            uint16_t flag  = (len >= 2) ? pc[3] : 0;
-            int matched = 0;
-            if (asset && asset->pixel_ptrs && frame < asset->frame_count) {
-                void *target_pix = asset->pixel_ptrs[frame];
-                int nclk = EntityListCount(1);          /* click list */
-                for (int i = 0; i < nclk; ++i) {
-                    Entity *m = EntityListAt(1, i);
-                    if (!m) continue;
-                    uint8_t *mb = (uint8_t *)m;
-                    if (*(uint16_t *)(mb + 8) != 2) continue; /* kind=2 click */
-                    Entity *owner = (Entity *)ent_ptr_resolve(*(uint32_t *)(mb + 0x0a));
-                    if (!owner) continue;
-                    void *owner_pix =
-                        ent_ptr_resolve(*(uint32_t *)((uint8_t *)owner + 0x16));
-                    if (owner_pix != target_pix) continue;
-                    uint8_t *ob = (uint8_t *)owner;
-                    if (flag == 0) *(uint16_t *)(ob + 0x14) &= (uint16_t)~0x8000u;
-                    else            ob[0x15] |= 0x80;
-                    matched = 1;
-                    break;
-                }
-            }
-            LOG_TRACE("op50", "id=%u asset=%s frame=%u flag=%u → %s%s", reg_id, asset ? asset->name : "(none)", frame, flag, flag == 0 ? "HIDE" : "SHOW", matched ? "" : " (NO MASK MATCHED)");
+        /* ---- walk-behind masks -------------------------------------- */
+        case OP_SUBANIM_HIDE_TOGGLE:   /* [frame, on]: switch a mask on / off */
+            if (len >= 2) ScriptCallMaskSetActive(reg_id, pc[2], pc[3]);
             break;
-        }
-        case OP_SUBANIM_SET_PARAM: {                            /* SUBANIM_SET_PARAM — 
- * with Ghidra case OP_SUBANIM_SET_PARAM: same asset+frame lookup as 0x50,
- * then writes local_158[3] into mask's +0x12 (foot_y mirror
- * used for z-sort + hit-test bbox bottom). */
-            extern void *FindUpdateRegistration(uint16_t kind, uint16_t id);
-            extern int   EntityListCount(int);
-            extern Entity *EntityListAt(int, int);
-            extern void *ent_ptr_resolve(uint32_t slot);
-            AnimAsset *asset = (AnimAsset *)FindUpdateRegistration(1, reg_id);
-            uint16_t frame = (len >= 2) ? pc[2] : 0;
-            uint16_t val   = (len >= 2) ? pc[3] : 0;
-            if (asset && asset->pixel_ptrs && frame < asset->frame_count) {
-                void *target_pix = asset->pixel_ptrs[frame];
-                int nclk = EntityListCount(1);
-                for (int i = 0; i < nclk; ++i) {
-                    Entity *m = EntityListAt(1, i);
-                    if (!m) continue;
-                    uint8_t *mb = (uint8_t *)m;
-                    if (*(uint16_t *)(mb + 8) != 2) continue;
-                    Entity *owner = (Entity *)ent_ptr_resolve(*(uint32_t *)(mb + 0x0a));
-                    if (!owner) continue;
-                    void *owner_pix =
-                        ent_ptr_resolve(*(uint32_t *)((uint8_t *)owner + 0x16));
-                    if (owner_pix != target_pix) continue;
-                    *(uint16_t *)((uint8_t *)owner + 0x12) = val;
-                    break;
-                }
-            }
+        case OP_SUBANIM_SET_PARAM:     /* [frame, depth]: move a mask in depth */
+            if (len >= 2) ScriptCallMaskSetDepth(reg_id, pc[2], (int16_t)pc[3]);
             break;
-        }
 
         /* ---- dialogue subsystem -------------------------------------
          *
@@ -1296,12 +1254,12 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             if (len >= 4) memcpy(&talk_anim_va, ((const uint8_t *)pc) + 12, 4);
             const char    *name = (const char *)xlat_binary_ptr(i32_at4);
             const uint8_t *opts = (const uint8_t *)xlat_binary_ptr(opts_va);
-            ScriptCallDialogBegin(reg_id, name, opts, talk_anim_va);
+            ScriptCallDialogBegin(&dialog_stack, reg_id, name, opts, talk_anim_va);
             break;
         }
         case OP_DIALOG_PLAY: {
             const char *result_key = (const char *)xlat_binary_ptr(i32_at4);
-            ScriptCallDialogEnd(result_key);
+            ScriptCallDialogEnd(&dialog_stack, result_key);
             break;
         }
         case OP_SHOW_PICTURE: {                            /* SHOW_PICTURE
@@ -1386,6 +1344,8 @@ int RunScriptInterpreter(uint16_t this_id, uint16_t that_id,
             pc   = call_pc_ret  [call_sp];
         }
     }
+
+    ScriptCallDialogRelease(&dialog_stack);
 
     if (--g_script_reentry <= 0) {
         g_script_running   = 0;

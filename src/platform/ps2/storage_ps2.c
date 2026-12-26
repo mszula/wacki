@@ -19,6 +19,7 @@
 
 #include "wacki/platform/storage.h"   /* save / data-root / file-I/O / flic */
 #include "ps2_internal.h"             /* platform_ps2_mount_usb (data-root) */
+#include "save_pair.h"                /* the two alternating save copies */
 
 /* The memory-card IOP modules, loaded lazily by ps2_mc_ensure() on the first
  * save access (bin2c-embedded; -I/tmp/embed). */
@@ -36,7 +37,9 @@ extern void SDL_Delay(unsigned int ms);       /* read-ahead thread pacing */
 /* ---- save to the PS2 memory card (libmc) ------------------------- *
  *
  * save.c's stdio path reaches no device on PS2, so its save read/write are
- * routed here. The save lives in MC_SAVE_PATH on mc0: (port 0, slot 0).
+ * routed here. The save lives in MC_SAVE_DIR on mc0: (port 0, slot 0) as two
+ * files written in turn, so a power cut or a pulled card during a save costs
+ * at most that save (see save_pair.h). Two copies take 242 KB of the 8 MB.
  * mcman/mcserv are loaded lazily on first access: the save is read/written
  * from InitializeGameSubsystems / in-game, by which point the SDL pad init
  * (PlatformInit) has already loaded their sio2man dependency — loading
@@ -50,10 +53,17 @@ extern void SDL_Delay(unsigned int ms);       /* read-ahead thread pacing */
  * games do (mc0:/B<region><serial> or the bare serial). NOTE: changing
  * this orphans saves under the old /WACKI folder — they don't migrate. */
 #define MC_SAVE_DIR  "/WACK-00101"
-#define MC_SAVE_PATH "/WACK-00101/Wacki.sav"
-#define MC_XFER_MAX  16384                /* bound a single mcRead/mcWrite RPC */
+#define MC_CLUSTER_BYTES   1024           /* unit of mcGetInfo's free space */
+#define MC_CARD_TYPE_PS2   2              /* mcGetInfo type: a PS2 card */
+#define MC_SAME_CARD       0              /* mcGetInfo: not swapped since last */
 
-static int s_mc_ready = 0;
+/* Index = SavePair copy. The first keeps the name every earlier build used. */
+static const char *const MC_SAVE_PATHS[SAVE_PAIR_COPIES] = {
+    MC_SAVE_DIR "/Wacki.sav", MC_SAVE_DIR "/Wacki2.sav"
+};
+
+static int      s_mc_ready = 0;
+static SavePair s_saves;                  /* what is known about both copies */
 
 /* Block until the pending async mc* op finishes; return its result. Polls
  * (MC_NOWAIT) rather than trusting a blocking MC_WAIT — robust either way.
@@ -73,16 +83,50 @@ static int ps2_mc_ensure(void)
     SifExecModuleBuffer(mcman_irx,  size_mcman_irx,  0, NULL, &ret);
     SifExecModuleBuffer(mcserv_irx, size_mcserv_irx, 0, NULL, &ret);
     if (mcInit(MC_TYPE_MC) < 0) return 0;   /* mcInit is the one sync call */
-    /* Required first step: mcGetInfo establishes the card connection in
-     * mcman — without it every file op fails with -13 (sceMcResFailDetect2).
-     * The first call returns -1 ("formatted card newly seen"), which is
-     * expected; we only need the side effect of detecting the card. */
-    int type = 0, freeclu = 0, format = 0;
-    mcGetInfo(0, 0, &type, &freeclu, &format);
-    mc_block();
     s_mc_ready = 1;
     return 1;
 }
+
+/* Look at the card before touching its files; returns its free space in bytes
+ * (or SAVE_PAIR_FREE_UNKNOWN). Required first step: mcGetInfo establishes the
+ * card connection in mcman — without it every file op fails with -13
+ * (sceMcResFailDetect2). It also tells whether this is still the card of the
+ * previous call (0) or another one (-1, also on the very first call); what we
+ * remember about the save copies is only good for the same card. */
+static int ps2_mc_look(void)
+{
+    int type = 0, freeclu = 0, format = 0;
+    mcGetInfo(0, 0, &type, &freeclu, &format);
+    if (mc_block() != MC_SAME_CARD) s_saves.known = 0;
+    return type == MC_CARD_TYPE_PS2 ? freeclu * MC_CLUSTER_BYTES
+                                    : SAVE_PAIR_FREE_UNKNOWN;
+}
+
+/* The card as save_pair.c drives it: libmc calls made synchronous. */
+static int mc_copy_open(int copy, int for_write)
+{
+    mcOpen(0, 0, MC_SAVE_PATHS[copy],
+           for_write ? MC_O_WRONLY | MC_O_CREAT | MC_O_TRUNC : MC_O_RDONLY);
+    return mc_block();
+}
+static int mc_copy_read(int fd, void *dst, int n)
+{
+    mcRead(fd, dst, n);
+    return mc_block();
+}
+static int mc_copy_write(int fd, const void *src, int n)
+{
+    mcWrite(fd, src, n);
+    return mc_block();
+}
+static int mc_copy_close(int fd)
+{
+    mcClose(fd);
+    return mc_block();
+}
+static const SavePairIo MC_COPY_IO = {
+    mc_copy_open, mc_copy_read, mc_copy_write, mc_copy_close
+};
 
 /* ---- BIOS browser presentation: icon.sys + a minimal 3D icon ----- *
  *
@@ -199,49 +243,29 @@ static void ps2_write_icons(void)
 }
 
 /* Storage HAL (include/wacki/platform/storage.h): the save lives on the
- * memory card via libmc. Write `size` bytes; returns 1 on full success. */
+ * memory card via libmc. Returns 1 only when the card was read back and holds
+ * these bytes; on 0 the previous save is still there, unless the card had no
+ * room for two copies. */
 int plat_save_write(const void *buf, int size)
 {
     if (!ps2_mc_ensure()) return 0;
+    int free_bytes = ps2_mc_look();
     mcMkDir(0, 0, MC_SAVE_DIR); mc_block();           /* ok if it exists */
-    ps2_write_icons();   /* refresh icon.sys (title); writes icon.ico if absent */
-    mcOpen(0, 0, MC_SAVE_PATH, MC_O_WRONLY | MC_O_CREAT | MC_O_TRUNC);
-    int fd = mc_block();
-    if (fd < 0) return 0;
-    const char *p = (const char *)buf;
-    int total = 0;
-    while (total < size) {
-        int chunk = size - total;
-        if (chunk > MC_XFER_MAX) chunk = MC_XFER_MAX;
-        mcWrite(fd, p + total, chunk);
-        int w = mc_block();
-        if (w <= 0) break;
-        total += w;
-    }
-    mcClose(fd); mc_block();
-    return total == size;
+    if (!save_pair_store(&s_saves, &MC_COPY_IO, buf, size, free_bytes))
+        return 0;
+    /* Only for the BIOS browser, so after the save: a card pulled now, or one
+     * with no room left for the icon, costs the picture and not the progress. */
+    ps2_write_icons();
+    return 1;
 }
 
-/* Storage HAL: read up to `size` bytes from the card save. Returns bytes
- * read (0 if the save is absent / unreadable). */
+/* Storage HAL: read the newest complete save from the card. Returns `size`,
+ * or 0 if there is none. */
 int plat_save_read(void *buf, int size)
 {
     if (!ps2_mc_ensure()) return 0;
-    mcOpen(0, 0, MC_SAVE_PATH, MC_O_RDONLY);
-    int fd = mc_block();
-    if (fd < 0) return 0;
-    char *p = (char *)buf;
-    int total = 0;
-    while (total < size) {
-        int chunk = size - total;
-        if (chunk > MC_XFER_MAX) chunk = MC_XFER_MAX;
-        mcRead(fd, p + total, chunk);
-        int r = mc_block();
-        if (r <= 0) break;
-        total += r;
-    }
-    mcClose(fd); mc_block();
-    return total;
+    ps2_mc_look();
+    return save_pair_load(&s_saves, &MC_COPY_IO, buf, size);
 }
 
 /* ---- data-root discovery (storage HAL) --------------------------- *
@@ -383,6 +407,8 @@ int32_t ftell_cyg(CygFile *f)
  * s_aread_seekreq. The underlying bytes come through the fopen_cyg/... shim
  * (the PS2 file backend above). */
 #define AREAD_RING (2 * 1024 * 1024)          /* ~2.4 s at the AVI bitrate */
+#define AREAD_MAX_FAILS  10    /* failed reads in a row before giving up; the
+                                * drive already retries inside each of them */
 static uint8_t  s_aread_ring[AREAD_RING] __attribute__((aligned(64)));
 static char     s_aread_stack[16 * 1024]  __attribute__((aligned(16)));
 static CygFile *s_aread_cf       = NULL;
@@ -390,12 +416,16 @@ static int32_t  s_aread_filesize = 0;
 static volatile uint32_t s_aread_wpos = 0, s_aread_rpos = 0;
 static volatile int32_t  s_aread_rfilepos = 0, s_aread_wfilepos = 0;
 static volatile int32_t  s_aread_seekreq = -1;
-static volatile int      s_aread_run = 0, s_aread_eof = 0, s_aread_alive = 0;
+static volatile int      s_aread_run = 0, s_aread_alive = 0;
+/* No more bytes will come: end of file, or the disc stopped answering. Set
+ * only after the last bytes were published through s_aread_wpos. */
+static volatile int      s_aread_eof = 0;
 static int               s_aread_tid = -1;
 
 static void aread_thread(void *arg)
 {
     (void)arg;
+    int fails = 0;                                   /* reads failed in a row */
     s_aread_alive = 1;
     while (s_aread_run) {
         if (s_aread_seekreq >= 0) {                  /* consumer asked to reposition */
@@ -404,10 +434,12 @@ static void aread_thread(void *arg)
             s_aread_rpos = s_aread_wpos = 0;
             s_aread_rfilepos = s_aread_wfilepos = t;
             s_aread_eof = (t >= s_aread_filesize);
+            fails = 0;
             s_aread_seekreq = -1;
             continue;
         }
-        if (s_aread_wfilepos >= s_aread_filesize) { s_aread_eof = 1; SDL_Delay(2); continue; }
+        if (s_aread_wfilepos >= s_aread_filesize) s_aread_eof = 1;
+        if (s_aread_eof) { SDL_Delay(2); continue; }     /* idle until a seek */
         uint32_t used  = (s_aread_wpos - s_aread_rpos + AREAD_RING) % AREAD_RING;
         uint32_t freeb = AREAD_RING - used - 1;
         if (freeb < 4096) { SDL_Delay(1); continue; }     /* ring full → wait */
@@ -418,7 +450,13 @@ static void aread_thread(void *arg)
         uint32_t favail = (uint32_t)(s_aread_filesize - s_aread_wfilepos);
         if (n > favail) n = favail;
         uint32_t got = fread_cyg(s_aread_ring + s_aread_wpos, 1, n, s_aread_cf);
-        if (got == 0) { s_aread_eof = 1; SDL_Delay(2); continue; }
+        if (got == 0) {
+            if (fails < AREAD_MAX_FAILS) ++fails;
+            else                         s_aread_eof = 1;
+            SDL_Delay(2);
+            continue;
+        }
+        fails = 0;
         SyncDCache(s_aread_ring + s_aread_wpos, s_aread_ring + s_aread_wpos + got);
         s_aread_wpos = (s_aread_wpos + got) % AREAD_RING;
         s_aread_wfilepos += (int32_t)got;
@@ -446,7 +484,12 @@ int plat_flic_open(const char *path)
     th.initial_priority = 36;            /* below audio (32), above game (40) */
     th.attr = 0; th.option = 0;
     s_aread_tid = CreateThread(&th);
-    if (s_aread_tid >= 0) StartThread(s_aread_tid, NULL);
+    if (s_aread_tid < 0) {               /* no reader → every read would wait */
+        fclose_cyg(s_aread_cf);
+        s_aread_cf = NULL;
+        return 0;
+    }
+    StartThread(s_aread_tid, NULL);
     return 1;
 }
 
@@ -455,9 +498,15 @@ uint32_t plat_flic_read(void *dst, uint32_t n)
     uint8_t *d = (uint8_t *)dst;
     uint32_t got = 0;
     while (got < n) {
+        /* Order matters: eof first. Seen after an empty ring it could belong
+         * to bytes published between the two reads, and would drop them. */
+        int      eof   = s_aread_eof;
         uint32_t avail = (s_aread_wpos - s_aread_rpos + AREAD_RING) % AREAD_RING;
         if (avail == 0) {
-            if (s_aread_eof && s_aread_rfilepos >= s_aread_filesize) break;
+            /* NOTE: eof can come before the file size on an unreadable disc.
+             * The short read makes flic.c end the cutscene; waiting for the
+             * rest would freeze the game for good. */
+            if (eof) break;
             SDL_Delay(1);                /* underrun — wait for the reader */
             continue;
         }

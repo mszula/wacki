@@ -86,6 +86,7 @@ set(WACKI_SRCS
     ${WACKI_ROOT}/src/actor/intern.c
     ${WACKI_ROOT}/src/actor/registration.c
     ${WACKI_ROOT}/src/actor/list.c
+    ${WACKI_ROOT}/src/actor/release.c
     ${WACKI_ROOT}/src/actor/vm.c
     ${WACKI_ROOT}/src/actor/render.c
     ${WACKI_ROOT}/src/actor/alloc.c
@@ -101,6 +102,7 @@ set(WACKI_SRCS
     ${WACKI_ROOT}/src/pe_loader.c
     ${WACKI_ROOT}/src/log.c
     ${WACKI_ROOT}/src/platform/sdl/platform_sdl.c
+    ${WACKI_ROOT}/src/platform/sdl/virtual_cursor.c
     ${WACKI_ROOT}/src/vm/script_obj.c
     ${WACKI_ROOT}/src/vm/parser.c
     ${WACKI_ROOT}/src/util/rng.c
@@ -156,6 +158,7 @@ set(WACKI_SRCS
     ${WACKI_ROOT}/src/platform/android/data_root_android.c
     ${WACKI_ROOT}/src/platform/android/saf.c
     ${WACKI_ROOT}/src/platform/android/touch_overlay.c
+    ${WACKI_ROOT}/src/platform/android/touch_layout.c
 )
 
 # SDLActivity loads "SDL2" then "main" → this must be libmain.so.
@@ -164,8 +167,9 @@ add_library(main SHARED ${WACKI_SRCS})
 target_include_directories(main PRIVATE ${WACKI_ROOT}/include)
 
 # Version string baked into the startup banner (git describe, or "android").
+# --match: engine tags only, never the Explorer's assets-explorer-v* ones.
 execute_process(
-    COMMAND git -C ${WACKI_ROOT} describe --tags --always --dirty
+    COMMAND git -C ${WACKI_ROOT} describe --tags --match "v[0-9]*" --always --dirty
     OUTPUT_VARIABLE WACKI_VERSION
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET

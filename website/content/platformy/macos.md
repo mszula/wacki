@@ -19,10 +19,10 @@ params:
     - { action: "Kliknięcie (idź / akcja)", input: "LPM" }
     - { action: "Przełącz postać", input: "Spacja / PPM" }
     - { action: "Quick-save / quick-load", input: "F5 / F9" }
-    - { action: "Menu pauzy", input: "F12" }
+    - { action: "Pytanie o wyjście do menu", input: "F12" }
     - { action: "Pełny ekran", input: "F11" }
-    - { action: "Wyjście z gry", input: "Esc" }
-  logPath: "stderr w terminalu lub `Console.app`"
+    - { action: "Powrót do menu, bez pytania i bez zapisu", input: "Esc" }
+  logPath: "stderr w terminalu"
 ---
 
 ## Instalacja
@@ -62,5 +62,5 @@ wybierz jeden ze sposobów:
 ## Coś nie działa?
 
 Logi lecą na stderr — uruchom z terminala
-`Wacki.app/Contents/MacOS/Wacki`, żeby je zobaczyć (albo zajrzyj do
-`Console.app`). Dołącz je do zgłoszenia błędu wraz z wersją portu.
+`Wacki.app/Contents/MacOS/Wacki`, żeby je zobaczyć. Dołącz je do zgłoszenia
+błędu wraz z wersją portu (jest w stopce ekranu tytułowego).

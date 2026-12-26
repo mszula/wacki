@@ -70,7 +70,7 @@ by pushing an `assets-explorer-v*` tag — it gets its own GitHub Release (marke
 non-latest so it doesn't displace the engine's):
 
 ```sh
-git tag assets-explorer-v1.0.0 && git push origin assets-explorer-v1.0.0
+git tag assets-explorer-vX.Y.Z && git push origin assets-explorer-vX.Y.Z
 ```
 
 ## What it previews
@@ -82,7 +82,7 @@ git tag assets-explorer-v1.0.0 && git push origin assets-explorer-v1.0.0
 | PAL         | 16×16 swatch grid; "Palette test" renders the current sprite in every palette |
 | MASK / FILD | 1bpp/8bpp region bitmap (FILD = a room's walkability map)         |
 | WAV         | waveform + playback (play/stop), raw `.wav` export                |
-| FLIC/AVI    | cutscene player (DANE_30/40/50) with synced audio                |
+| FLIC/AVI    | cutscene player with synced audio (DANE_10 and up are AVI files)  |
 | SCR         | section-coloured plain-text view (Wacky/Gadki/Item scripts)      |
 
 Every asset also has: type badge, sortable/filterable list, metadata cards, an

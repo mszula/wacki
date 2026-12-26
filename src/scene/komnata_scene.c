@@ -64,6 +64,12 @@ extern int               g_walk_fld_w, g_walk_fld_h;
 extern int               g_walk_fld_ox, g_walk_fld_oy;
 extern int               g_walk_fld_stride;
 extern const void       *PeLoaderRead(uint32_t va);
+extern int               g_script_running;        /* vm/main.c */
+
+/* Non-zero while LoadKomnataScene runs. The enter script counts as a
+ * running script, but LoadKomnata also pumps settling ticks outside of
+ * any script; HandleSceneInput must stay closed for those too. */
+int g_scene_loading = 0;
 
 /* ---- helpers ------------------------------------------------------ */
 
@@ -203,7 +209,12 @@ static void load_scene_walkability_fallback(const DemoScene *s)
 
 void LoadKomnataScene(uint16_t id)
 {
-    if (id == 0) return;
+    /* No such room: the player stays where he is, so nothing of this room
+     * may be freed or reset. */
+    if (!KomnataExists(g_cur_etap, id)) {
+        LOG_INFO("scene", "LoadKomnataScene(%u): no such room in etap %u", id, g_cur_etap);
+        return;
+    }
 
     /* Hold the screen on the last good frame for the whole load: LoadKomnata's
      * settling ticks (Step 3) paint the new room's entities while the shadow
@@ -225,7 +236,9 @@ void LoadKomnataScene(uint16_t id)
     free_previous_scene_assets();
 
     /* --- Step 3: run the script-level load ----------------------- */
+    ++g_scene_loading;
     const char *name = LoadKomnata(id);
+    --g_scene_loading;
     if (!name) {
         g_present_suppressed = 0;
         LOG_TRACE("scene", "LoadKomnataScene(%u) — LoadKomnata failed", id);
@@ -266,6 +279,11 @@ void LoadKomnataScene(uint16_t id)
      * single frame. */
     if (g_scene_bg_raw) paint_rawb_pic(g_scene_bg_raw, g_scene_bg_size, 0);
     PaintSceneBgAtlasIfAny();
+
+    /* A room loaded outside of any script (stage start, loaded game) drops
+     * the clicks made meanwhile, as in the original: they were aimed at
+     * the previous screen. */
+    if (!g_script_running) g_lmb_clicked = 0;
 
     /* New scene composited clean (new BG painted; the embedded entity paint is
      * wiped and re-rendered by the outer tick) — resume presenting. */

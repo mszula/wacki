@@ -211,11 +211,23 @@ typedef struct StageDef
     char *alt3_avi;
 } StageDef;
 
+/* Save bytes 4..11, one per button of the Grafika and Solund option screens,
+ * with the meaning they have in the original. */
 typedef struct WackiSettings
 {
-    uint8_t video_mode, sound_on, music_on, pad0;
-    uint8_t voice_on, subtitles_on, dialogues_on, pad1;
+    uint8_t video_mode;         /* Grafika 0x12: light on the sprites */
+    uint8_t fades_on;           /* Grafika 0x13: 0 = cut instead of fading */
+    uint8_t all_sound_on;       /* Solund 0x12 */
+    uint8_t speakers_swapped;   /* Solund 0x16 */
+    uint8_t stereo_on;          /* Solund 0x14 */
+    uint8_t full_rate_on;       /* Solund 0x13: 1 = 22 kHz, 0 = 11 kHz */
+    uint8_t dialogues_on;       /* Solund 0x15 */
+    uint8_t format;             /* WACKI_SETTINGS_FORMAT; unused by the original */
 } WackiSettings;
+
+/* Older versions of the port wrote 0 here, as the original does, and used
+ * some of the other bytes for options of their own (see save.c). */
+#define WACKI_SETTINGS_FORMAT 1
 
 /* Slot layout exactly fills WACKI_SLOT_SIZE (0x3012) — checked via
  * static assert below. */

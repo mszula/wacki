@@ -12,11 +12,13 @@
  *   - kind=2 (mask payload) first match → IMMEDIATE return (kind=2
  *     short-circuits the search — used for walk-behind scenery overlays).
  *   - kind=1 (sprite payload) matches → accumulate; deepest foot_y wins
- *     (foot_y at owner+0x12; higher = closer to camera).
+ *     (higher = closer to camera). Sprites keep foot_y at owner+0x26,
+ *     masks at owner+0x12.
  *   - No hits → out_verb = 0x26 (neutral sentinel).
  *
  * Per-pixel test dispatch:
- *   - kind=1: 8bpp atlas frame at owner+0x28, pixel != 0 → hit
+ *   - kind=1: the frame of the atlas at owner+0x28, unpacked if it is
+ *     RLE and placed the way the renderer draws it; visible pixel → hit
  *   - kind=2: mask flag at owner+0x14:
  *       bit 0x10   = always-hit (bbox-only)
  *       bit 0x8000 = HITTABLE — REQUIRED unless 0x10 set
@@ -44,7 +46,10 @@
 
 extern int ClickHitTest(int16_t mouse_x, int16_t mouse_y, uint16_t *out_verb);
 
-extern Entity *g_click_list_head;
+extern Entity  *g_click_list_head;
+extern Entity  *g_render_list_head;
+extern uint8_t *g_back_shadow;
+extern void     EntityRenderAll(Entity *head);
 extern void    EntityListClearAll(void);
 extern void    LinkEntityToList(Entity **head, Entity *e, int position);
 extern uint32_t ent_ptr_intern(void *p);
@@ -54,6 +59,15 @@ extern uint32_t ent_ptr_intern(void *p);
  * owners + 4 click descriptors. */
 static uint8_t  s_owners [4][256];
 static uint8_t  s_clicks [4][256];
+
+/* Fields every loaded atlas has: per-frame size tables (up to 10 frames
+ * of the same size here) and the file buffer the pixels live in. */
+#define SAME10(v) { v, v, v, v, v, v, v, v, v, v }
+static uint16_t s_size_1[10] = SAME10(1);
+static uint16_t s_size_4[10] = SAME10(4);
+#define ATLAS_BODY(sizes, pixels)                                         \
+    .off_widths = (sizes), .off_heights = (sizes),                        \
+    .raw_buffer = (pixels), .raw_size = sizeof (pixels)
 
 /* Configure owner entity at +0x0A draw_x/+0x0C draw_y/+0x0E width/
  * +0x10 height/+0x12 foot_y. (Per Entity layout: e[+0x0A]=drawX,
@@ -103,6 +117,11 @@ static Entity *make_click_kind1(int slot, Entity *owner,
     uint8_t *ob = (uint8_t *)owner;
     *(uint32_t *)(ob + 0x28) = ent_ptr_intern(atlas);
     *(uint16_t *)(ob + 0x30) = frame;
+
+    /* A sprite's foot_y lives at +0x26; +0x12 is the mask-only field and
+     * stays 0 on every sprite in the game. */
+    *(int16_t *)(ob + 0x26) = *(int16_t *)(ob + 0x12);
+    *(int16_t *)(ob + 0x12) = 0;
     return (Entity *)cb;
 }
 
@@ -280,6 +299,7 @@ TEST(click_kind1_opaque_pixel_hits)
     static AnimAsset atlas = {
         .frame_count = 1,
         .pixel_ptrs  = pixel_ptrs,
+        ATLAS_BODY(s_size_4, pixels),
     };
     static uint16_t verb_tab[2] = { /*count=*/1, /*verb=*/0xC3 };
 
@@ -309,6 +329,7 @@ TEST(click_kind1_transparent_pixel_misses)
     static AnimAsset atlas = {
         .frame_count = 1,
         .pixel_ptrs  = pixel_ptrs,
+        ATLAS_BODY(s_size_4, pixels),
     };
     static uint16_t verb_tab[2] = { 1, 0xC3 };
 
@@ -335,6 +356,7 @@ TEST(click_kind1_frame_selects_verb)
     static AnimAsset atlas = {
         .frame_count = 3,
         .pixel_ptrs  = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
     };
     static uint16_t verb_tab[4] = { 3, 0xAA, 0xBB, 0xCC };
 
@@ -368,6 +390,7 @@ TEST(click_kind1_frame_overflow_uses_last_verb)
     static AnimAsset atlas = {
         .frame_count = 10,                         /* > owner frame (5) */
         .pixel_ptrs  = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
     };
     static uint16_t verb_tab[4] = { 3, 0xAA, 0xBB, 0xCC };
 
@@ -394,7 +417,10 @@ TEST(click_kind1_deeper_foot_y_wins)
      * After walking the list, hit_verb reflects the maximum foot_y. */
     static uint8_t pixels[1] = { 1 };
     static uint8_t *pixel_ptrs[1] = { pixels };
-    static AnimAsset atlas = { .frame_count = 1, .pixel_ptrs = pixel_ptrs };
+    static AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
+    };
     static uint16_t verb_far [2] = { 1, 0x10 };    /* low foot_y */
     static uint16_t verb_near[2] = { 1, 0x20 };    /* high foot_y */
 
@@ -420,7 +446,10 @@ TEST(click_kind1_list_order_does_not_change_winner)
      * was registered first. */
     static uint8_t pixels[1] = { 1 };
     static uint8_t *pixel_ptrs[1] = { pixels };
-    static AnimAsset atlas = { .frame_count = 1, .pixel_ptrs = pixel_ptrs };
+    static AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
+    };
     static uint16_t verb_far [2] = { 1, 0x10 };
     static uint16_t verb_near[2] = { 1, 0x20 };
 
@@ -446,11 +475,14 @@ TEST(click_kind2_short_circuits_even_with_deeper_kind1)
      * immediately — kind=1 with a deeper foot_y never gets compared. */
     static uint8_t pixels[1] = { 1 };
     static uint8_t *pixel_ptrs[1] = { pixels };
-    static AnimAsset atlas = { .frame_count = 1, .pixel_ptrs = pixel_ptrs };
+    static AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
+    };
     static uint16_t verb_kind1[2] = { 1, 0xDD };
 
     reset_clicks();
-    Entity *o1 = make_owner(0, 50, 50, 100, 80, /*foot_y=*/200);     /* DEEPER */
+    Entity *o1 = make_owner(0, 100, 90, 1, 1, /*foot_y=*/200);       /* DEEPER */
     Entity *o2 = make_owner(1, 50, 50, 100, 80, /*foot_y=*/100);
     Entity *c1 = make_click_kind1(0, o1, verb_kind1, 0, &atlas);
     Entity *c2 = make_click_kind2(1, o2, /*verb=*/0xEE, 0x8004);
@@ -464,6 +496,43 @@ TEST(click_kind2_short_circuits_even_with_deeper_kind1)
     ASSERT_EQ(out, 0xEE);                          /* kind=2 wins */
 }
 
+/* ---- sprite vs. mask: both depths land on the same scale ------------- */
+
+/* Sprite (verb 0xDD) and bbox mask (verb 0xEE) over the same pixel, sprite
+ * walked first so the mask only wins if it is closer to the camera. */
+static uint16_t hit_sprite_then_mask(int16_t sprite_foot_y, int16_t mask_foot_y)
+{
+    static uint8_t pixels[1] = { 1 };
+    static uint8_t *pixel_ptrs[1] = { pixels };
+    static AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
+    };
+    static uint16_t verb_sprite[2] = { 1, 0xDD };
+
+    reset_clicks();
+    Entity *o1 = make_owner(0, 50, 50, 1, 1, sprite_foot_y);
+    Entity *o2 = make_owner(1, 50, 50, 1, 1, mask_foot_y);
+    Entity *c1 = make_click_kind1(0, o1, verb_sprite, 0, &atlas);
+    Entity *c2 = make_click_kind2(1, o2, /*verb=*/0xEE, 0x8004);
+    Entity *list[2] = { c2, c1 };                  /* head = sprite */
+    install_clicks(list, 2);
+
+    uint16_t out = 0;
+    ASSERT_EQ(ClickHitTest(50, 50, &out), 1);
+    return out;
+}
+
+TEST(click_sprite_in_front_of_mask_wins)
+{
+    ASSERT_EQ(hit_sprite_then_mask(/*sprite=*/200, /*mask=*/100), 0xDD);
+}
+
+TEST(click_mask_in_front_of_sprite_wins)
+{
+    ASSERT_EQ(hit_sprite_then_mask(/*sprite=*/100, /*mask=*/200), 0xEE);
+}
+
 /* ---- cached verb mirror on kind=1 hit ------------------------------- */
 
 TEST(click_kind1_caches_verb_at_descriptor_plus_12)
@@ -473,7 +542,10 @@ TEST(click_kind1_caches_verb_at_descriptor_plus_12)
      * the lookup. */
     static uint8_t pixels[1] = { 1 };
     static uint8_t *pixel_ptrs[1] = { pixels };
-    static AnimAsset atlas = { .frame_count = 1, .pixel_ptrs = pixel_ptrs };
+    static AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = pixel_ptrs,
+        ATLAS_BODY(s_size_1, pixels),
+    };
     static uint16_t verb_tab[2] = { 1, 0x77 };
 
     reset_clicks();
@@ -512,6 +584,247 @@ TEST(click_kind1_outside_bbox_skips_pixel_test)
     ASSERT_EQ(out, 0x26);
 }
 
+/* ---- RLE atlases: the test sees unpacked pixels ----------------------- */
+
+#define ATLAS_KIND_RAW 2
+#define ATLAS_KIND_RLE 3
+
+/* Two 8x4 RLE frames. Stream header: fill 0, marker_A 0xFE (run of fill),
+ * marker_B 0xFF (run of a value); run length is stored minus one.
+ *   frame 0: rows 0-1 empty, rows 2-3 colour 7
+ *   frame 1: rows 0-1 colour 9, rows 2-3 empty (ends the buffer) */
+static uint8_t s_rle_raw[] = {
+    0x00, 0xFE, 0xFF,   0xFE, 15,   0xFF, 15, 7,
+    0x00, 0xFE, 0xFF,   0xFF, 15, 9,   0xFE, 15,
+};
+static uint8_t  *s_rle_ptrs[2] = { s_rle_raw, s_rle_raw + 8 };
+static uint16_t  s_rle_w[2]    = { 8, 8 };
+static uint16_t  s_rle_h[2]    = { 4, 4 };
+static uint16_t  s_verb_c3[2]  = { 1, 0xC3 };
+
+static AnimAsset make_rle_atlas(const char *name)
+{
+    AnimAsset a;
+    memset(&a, 0, sizeof a);
+    a.frame_count = 2;
+    a.pixel_ptrs  = s_rle_ptrs;
+    a.off_widths  = s_rle_w;
+    a.off_heights = s_rle_h;
+    a.raw_buffer  = s_rle_raw;
+    a.raw_size    = sizeof s_rle_raw;
+    a.kind        = ATLAS_KIND_RLE;
+    strcpy(a.name, name);
+    return a;
+}
+
+static int hits_at(int16_t x, int16_t y)
+{
+    uint16_t out = 0;
+    return ClickHitTest(x, y, &out);
+}
+
+/* Put a single sprite at (100,100) showing `frame` of `atlas`. */
+static Entity *install_sprite(AnimAsset *atlas, uint16_t frame)
+{
+    reset_clicks();
+    Entity *o = make_owner(0, 100, 100, atlas->off_widths[frame],
+                           atlas->off_heights[frame], 104);
+    Entity *c = make_click_kind1(0, o, s_verb_c3, frame, atlas);
+    Entity *list[1] = { c };
+    install_clicks(list, 1);
+    return o;
+}
+
+TEST(click_rle_tests_unpacked_pixels)
+{
+    AnimAsset atlas = make_rle_atlas("rle.wyc");
+
+    /* Frame 0: every packed byte is non-zero around here, yet the top half
+     * is empty and the bottom half visible. */
+    install_sprite(&atlas, 0);
+    ASSERT_EQ(hits_at(101, 100), 0);
+    ASSERT_EQ(hits_at(107, 101), 0);
+    ASSERT_EQ(hits_at(100, 102), 1);
+    ASSERT_EQ(hits_at(107, 103), 1);               /* index 31: past the
+                                                    * end of the packed
+                                                    * buffer (16 bytes) */
+}
+
+TEST(click_bbox_flag_makes_whole_rectangle_clickable)
+{
+    AnimAsset atlas = make_rle_atlas("rle.wyc");
+    Entity *o = install_sprite(&atlas, 0);
+    ASSERT_EQ(hits_at(101, 100), 0);               /* transparent */
+    *(uint16_t *)((uint8_t *)o + 0x08) |= 0x1000;
+    ASSERT_EQ(hits_at(101, 100), 1);
+    ASSERT_EQ(hits_at(107, 103), 1);
+    ASSERT_EQ(hits_at(108, 103), 0);               /* outside */
+    ASSERT_EQ(hits_at(101,  99), 0);
+}
+
+TEST(click_rle_follows_the_frame)
+{
+    AnimAsset atlas = make_rle_atlas("rle.wyc");
+    Entity *o = install_sprite(&atlas, 0);
+    ASSERT_EQ(hits_at(103, 100), 0);
+    *(uint16_t *)((uint8_t *)o + 0x30) = 1;
+    ASSERT_EQ(hits_at(103, 100), 1);
+    ASSERT_EQ(hits_at(103, 103), 0);
+}
+
+TEST(click_rle_atlas_replaced_at_same_address)
+{
+    /* A room change frees an atlas and the next one may come back at the
+     * same address, with its pixels at the same address too. */
+    static uint8_t raw[8];
+    static uint8_t *ptrs[1] = { raw };
+    AnimAsset atlas = make_rle_atlas("first.wyc");
+    atlas.frame_count = 1;
+    atlas.pixel_ptrs  = ptrs;
+    atlas.raw_buffer  = raw;
+    atlas.raw_size    = sizeof raw;
+
+    memcpy(raw, s_rle_raw, 8);                     /* bottom half visible */
+    install_sprite(&atlas, 0);
+    ASSERT_EQ(hits_at(103, 100), 0);
+
+    memcpy(raw, s_rle_raw + 8, 8);                 /* top half visible */
+    strcpy(atlas.name, "second.wyc");
+    ASSERT_EQ(hits_at(103, 100), 1);
+}
+
+TEST(click_raw_frame_never_reads_past_the_file)
+{
+    /* Frame claims 4x4 but the file ends after 6 pixels. */
+    uint8_t   raw[6]  = { 1, 1, 1, 1, 1, 1 };
+    uint8_t  *ptrs[1] = { raw };
+    AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = ptrs, .kind = ATLAS_KIND_RAW,
+        ATLAS_BODY(s_size_4, raw),
+    };
+    install_sprite(&atlas, 0);
+    ASSERT_EQ(hits_at(101, 101), 1);
+    ASSERT_EQ(hits_at(102, 101), 0);
+    ASSERT_EQ(hits_at(103, 103), 0);
+}
+
+/* ---- the clickable area is the drawn area ---------------------------- *
+ *
+ * Draw one sprite with the real renderer onto an empty back buffer, then
+ * ask the hit test about every pixel around it. */
+
+#define SHAPE_W 13
+#define SHAPE_H 9
+#define SHAPE_X 100
+#define SHAPE_Y 100
+#define SHAPE_AREA_MARGIN 40     /* covers a 2x sprite and its hot-spot */
+#define SPRITE_DEPTH 120
+
+/* Scenery that covers the left part of the shape in every placement used
+ * here: vertical stripes, one byte wide, from left of the sprite to its
+ * middle. */
+static int16_t s_scenery_depth;      /* 0 = no scenery */
+
+static void install_scenery(int16_t depth)
+{
+    enum { STRIPES_W = 40, STRIPES_H = 60 };
+    static Entity  mask;
+    static uint8_t bits[STRIPES_H * STRIPES_W / 8];
+    for (int i = 0; i < (int)sizeof bits; ++i) bits[i] = (i & 1) ? 0xFF : 0x81;
+
+    memset(&mask, 0, sizeof mask);
+    EOFF(&mask, CLICK_OFF_KIND,         uint16_t) = CLICK_KIND_MASK;
+    EOFF(&mask, ENT_OFF_DRAWN_X,        int16_t)  = SHAPE_X - STRIPES_W + 4;
+    EOFF(&mask, ENT_OFF_DRAWN_Y,        int16_t)  = SHAPE_Y - STRIPES_H / 2;
+    EOFF(&mask, ENT_OFF_WIDTH,          uint16_t) = STRIPES_W;
+    EOFF(&mask, ENT_OFF_HEIGHT,         uint16_t) = STRIPES_H;
+    EOFF(&mask, ENT_OFF_CLICK_FOOT_Y,   int16_t)  = depth;
+    EOFF(&mask, ENT_OFF_PIXELS_SLOT,    uint16_t) = MASK_FLAG_ACTIVE | MASK_SHAPE_1BPP;
+    EOFF(&mask, ENT_OFF_PIXEL_SLOT_ALT, uint32_t) = ent_ptr_intern(bits);
+    LinkEntityToList(&g_render_list_head, &mask, 0);
+}
+
+/* Returns the number of pixels drawn. */
+static int assert_clickable_equals_drawn(uint16_t flags, uint16_t scale,
+                                         int foot_anchored)
+{
+    /* An asymmetric pattern, so a mirrored or shifted map can't pass. */
+    static uint8_t   raw[SHAPE_W * SHAPE_H];
+    static uint8_t  *ptrs[1] = { raw };
+    static uint16_t  w[1] = { SHAPE_W }, h[1] = { SHAPE_H };
+    static uint16_t  hot_x[1] = { (uint16_t)-6 }, hot_y[1] = { (uint16_t)-SHAPE_H };
+    static AnimAsset atlas = {
+        .frame_count = 1, .pixel_ptrs = ptrs, .kind = ATLAS_KIND_RAW,
+        .off_widths = w, .off_heights = h, .off_drawX = hot_x, .off_drawY = hot_y,
+        .raw_buffer = raw, .raw_size = sizeof raw,
+    };
+    for (int i = 0; i < (int)sizeof raw; ++i) {
+        raw[i] = (uint8_t)((i % SHAPE_W) * 3 < (i / SHAPE_W) * 4 || i % 7 == 0);
+    }
+
+    Entity  *o  = install_sprite(&atlas, 0);
+    uint8_t *ob = (uint8_t *)o;
+    *(uint16_t *)(ob + 0x08) = flags;
+    *(int16_t  *)(ob + 0x0A) = SHAPE_X;
+    *(int16_t  *)(ob + 0x0C) = SHAPE_Y;
+    *(int16_t  *)(ob + 0x22) = SHAPE_X;
+    *(int16_t  *)(ob + 0x24) = SHAPE_Y;
+    *(uint16_t *)(ob + 0x3A) = foot_anchored ? 2 : 0;
+    *(uint16_t *)(ob + 0x58) = scale;
+    *(int16_t  *)(ob + 0x26) = SPRITE_DEPTH;
+
+    LinkEntityToList(&g_render_list_head, o, 0);
+    if (s_scenery_depth) install_scenery(s_scenery_depth);
+    EntityRenderAll(g_render_list_head);           /* allocates the buffer */
+    memset(g_back_shadow, 0, (size_t)g_screen_w * g_screen_h);
+    EntityRenderAll(g_render_list_head);
+
+    int drawn = 0;
+    for (int y = SHAPE_Y - SHAPE_AREA_MARGIN; y < SHAPE_Y + SHAPE_AREA_MARGIN; ++y) {
+        for (int x = SHAPE_X - SHAPE_AREA_MARGIN; x < SHAPE_X + SHAPE_AREA_MARGIN; ++x) {
+            int visible = g_back_shadow[y * g_screen_w + x] != 0;
+            drawn += visible;
+            if (hits_at((int16_t)x, (int16_t)y) != visible) {
+                TEST_FAIL_("flags=%04X scale=%d: pixel (%d,%d) drawn=%d, hit differs",
+                           flags, scale, x, y, visible);
+            }
+        }
+    }
+    if (!drawn) TEST_FAIL_("flags=%04X scale=%d: nothing drawn", flags, scale);
+    EntityListClearAll();
+    return drawn;
+}
+
+TEST(click_area_equals_drawn_area)
+{
+    assert_clickable_equals_drawn(0x0001,   0, 0);     /* native */
+    assert_clickable_equals_drawn(0x0005,   0, 0);     /* 2x doubled */
+    assert_clickable_equals_drawn(0x0001,  45, 0);     /* shrunk */
+    assert_clickable_equals_drawn(0x0001,  75, 1);     /* shrunk hero */
+    assert_clickable_equals_drawn(0x0001, 117, 1);     /* grown hero */
+    assert_clickable_equals_drawn(0x0001, 160, 1);     /* engine maximum */
+    assert_clickable_equals_drawn(0x0005,  75, 1);     /* mirrored */
+}
+
+TEST(click_misses_the_part_hidden_by_scenery)
+{
+    static const uint16_t scales[] = { 0, 75, 117 };
+    for (int i = 0; i < 3; ++i) {
+        s_scenery_depth = 0;
+        int whole = assert_clickable_equals_drawn(0x2001, scales[i], i > 0);
+        s_scenery_depth = SPRITE_DEPTH + 1;
+        int cut   = assert_clickable_equals_drawn(0x2001, scales[i], i > 0);
+        ASSERT_TRUE(cut < whole);
+
+        /* Scenery at the same depth, or a sprite without the flag: whole. */
+        s_scenery_depth = SPRITE_DEPTH;
+        ASSERT_EQ(assert_clickable_equals_drawn(0x2001, scales[i], i > 0), whole);
+        s_scenery_depth = SPRITE_DEPTH + 1;
+        ASSERT_EQ(assert_clickable_equals_drawn(0x0001, scales[i], i > 0), whole);
+    }
+    s_scenery_depth = 0;
+}
+
 SUITE(click_hit_test)
 {
     RUN_TEST(click_empty_list_returns_sentinel);
@@ -530,6 +843,15 @@ SUITE(click_hit_test)
     RUN_TEST(click_kind1_deeper_foot_y_wins);
     RUN_TEST(click_kind1_list_order_does_not_change_winner);
     RUN_TEST(click_kind2_short_circuits_even_with_deeper_kind1);
+    RUN_TEST(click_sprite_in_front_of_mask_wins);
+    RUN_TEST(click_mask_in_front_of_sprite_wins);
     RUN_TEST(click_kind1_caches_verb_at_descriptor_plus_12);
     RUN_TEST(click_kind1_outside_bbox_skips_pixel_test);
+    RUN_TEST(click_rle_tests_unpacked_pixels);
+    RUN_TEST(click_bbox_flag_makes_whole_rectangle_clickable);
+    RUN_TEST(click_rle_follows_the_frame);
+    RUN_TEST(click_rle_atlas_replaced_at_same_address);
+    RUN_TEST(click_raw_frame_never_reads_past_the_file);
+    RUN_TEST(click_area_equals_drawn_area);
+    RUN_TEST(click_misses_the_part_hidden_by_scenery);
 }

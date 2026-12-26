@@ -3,23 +3,19 @@
  *
  * src/audio/sfx.c — frame-trigger SFX dispatch + Wacky.scr [sampl] parser.
  *
- * Drives the per-frame sound-trigger system. Every per-entity script
- * call to op 0x12 ADVANCE_FRAME hits the asset's [sampl] table (parsed
- * from Wacky.scr by ParseSamplTagsForKomnata at LoadKomnata time);
- * if a match is found, TriggerFrameSfx fires the WAV through the
- * shared mixer (channels MIX_CHAN_SFX_START..MIX_CHANNEL_COUNT).
+ * Drives the per-frame sound-trigger system. Every per-entity opcode that
+ * sets a frame (SET_FRAME, RANDOM_FRAME, ADVANCE_FRAME) ticks the asset's
+ * [sampl] tables, parsed from Wacky.scr by ParseSamplTagsForKomnata at
+ * LoadKomnata time; a table whose trigger matches starts or stops its sound
+ * on the shared mixer (channels MIX_CHAN_SFX_START..MIX_CHANNEL_COUNT).
  *
- * Per-(asset, frame, wav) state lives in g_sfx_state[], mirroring the
- * original engine's SampleTable layout (playing_flag + currently-
- * playing-channel). The replay guard at the bottom of TriggerFrameSfx
- * skips re-firing a WAV that's both sticky-playing AND still active
- * on its mixer channel — matching the original's
- * `byte+2 == 0 || byte+3 == 0` semantics (see the invariant note above
- * TriggerFrameSfx).
+ * Whether a sound loops is a property of its WAV file, not of the script:
+ * a file with a loop in its `smpl` chunk repeats until something stops it
+ * (its stop frame, another pick of the same line, the asset or the room
+ * going away), any other file plays once.
  *
- * PlaySfx / PlaySfxPanned / PlaySfxAndGetChannel /
- * PlaySfxLoopAndGetChannel are the fire-and-forget public API used by
- * the SoundQueue (sound_queue.c) and other audio callers.
+ * PlaySfx / PlaySfxPanned / PlaySfxAndGetChannel are the fire-and-forget
+ * public API used by other audio callers; those always play once.
  */
 
 #include "wacki.h"
@@ -31,76 +27,108 @@
 #include <stdio.h>
 #include <string.h>
 
-extern int      g_audio_sfx_enabled;
-extern int      g_audio_sound_enabled;
 extern uint32_t g_tick_counter;
 
 void            PlaySfx(const char *wav_name);   /* fwd */
-extern int      PlaySfxLoopAndGetChannel(const char *wav_name, int loop);
 extern void     PlaySfxPanned(const char *wav_name,
                               uint8_t gain_l, uint8_t gain_r);
 int             PlaySfxPannedAndGetChannel(const char *wav_name,
                                            uint8_t gain_l, uint8_t gain_r);
 
 /* ======================================================================== *
- * Per-asset frame-trigger sound table — Wacky.scr `[sampl]` tags.
+ * Frame-trigger sound tables — Wacky.scr `[sampl]` tags.
  *
- * The original engine stores these per asset by parsing Wacky.scr at
- * LoadAssetFromDtaBase time and then, per ADVANCE_FRAME, the walker
- * looks up the current frame and plays the matching WAV via
- * DirectSound. Our port doesn't store [sampl] tables per-asset; we
- * instead parse the current [komnata] section into a flat
- * g_dynamic_sfx[] table at LoadKomnata time and key TriggerFrameSfx
- * lookups by `(asset_name, frame)`.
+ * One table per [sampl] line, as in the original: the line's WAVs are a
+ * random pool, its tuples are the frames that start and stop them, and the
+ * line plays at most one WAV at a time. An asset can have several lines,
+ * and those are independent: two lines that share a start frame both play
+ * (engine + propeller), and a stop frame silences only its own line.
  *
- * frame_end semantics:
- *   0xFFFF (= -1) → "(N,)" single-shot, no looping
- *   real index   → "(N,M)" loop WAV from frame_start; stop at end-frame
+ * The original hangs the tables off the loaded asset. We don't: they are
+ * parsed for the whole [komnata] section at LoadKomnata time into one flat
+ * array and found by asset name.
  * ====================================================================== */
 
-#define DYNAMIC_SFX_MAX             256
-#define DYNAMIC_SFX_STRPOOL_BYTES   8192
-#define DYNAMIC_SFX_ASSET_NAME_MAX  32
-#define DYNAMIC_SFX_WAVS_PER_SAMPL  8
+#define SFX_TABLE_MAX               96      /* shipped rooms need up to 56 */
+#define SFX_WAVS_PER_TABLE          8       /* shipped lines: up to 7 */
+#define SFX_TRIGGERS_PER_TABLE      16      /* shipped lines: up to 12 */
+#define SFX_FRAME_NONE              (-1)    /* number missing in a tuple */
+#define SFX_STRPOOL_BYTES           8192
+#define SFX_ASSET_NAME_MAX          32
+#define SFX_DEFAULT_GAIN            128     /* identity (centred) */
+#define SFX_PAN_MAX                 127     /* one side silent */
+#define SFX_PAN_STEP_GAIN           0.99105f /* -0.078 dB on the far side */
 
-struct FrameSfxEntry {
-    const char *asset;
-    int         frame_start;
-    int         frame_end;
-    const char *wav;
+/* One `(start,end)` tuple; either number may be SFX_FRAME_NONE. */
+struct SfxTrigger {
+    int start;
+    int end;
 };
 
-static struct FrameSfxEntry g_dynamic_sfx[DYNAMIC_SFX_MAX];
-static int                  g_dynamic_sfx_count = 0;
-static char                 g_dynamic_sfx_strpool[DYNAMIC_SFX_STRPOOL_BYTES];
-static int                  g_dynamic_sfx_strpool_used = 0;
+struct SfxTable {
+    /* From the script. Strings live in g_sfx_strpool, never in the asset,
+     * which can be freed while its sound still rings. */
+    const char       *asset;
+    const char       *wavs[SFX_WAVS_PER_TABLE];
+    struct SfxTrigger triggers[SFX_TRIGGERS_PER_TABLE];
+    int               wav_count;
+    int               trigger_count;
 
-/* Intern a string into the per-komnata pool. Dedups so equal strings
- * compare pointer-equal — this matters for the TriggerFrameSfx debounce
- * key, which is keyed by interned wav pointer identity. */
+    /* Playback. */
+    int               cur_wav;      /* index of the last pick, -1 = none */
+    int               channel;      /* mixer channel we were given, or -1 */
+    uint32_t          serial;       /* s_mix[channel].serial of our sound */
+    unsigned          intro_heard;  /* bit per WAV: its loop has jumped back */
+    int               off_screen;   /* see PlaceAssetSfx */
+    int               pan;          /* -127 = left edge .. 127 = right edge */
+};
+
+enum SfxPlayMode {
+    SFX_PLAY_ONCE,          /* ignore the file's loop */
+    SFX_PLAY_LOOP,          /* loop if the file says so */
+    SFX_PLAY_LOOP_ONLY,     /* same, but don't play a file without a loop */
+    SFX_PLAY_SKIP_INTRO     /* same, but begin at the loop start */
+};
+
+static struct SfxTable g_sfx_table[SFX_TABLE_MAX];
+static int             g_sfx_table_count = 0;
+static char            g_sfx_strpool[SFX_STRPOOL_BYTES];
+static int             g_sfx_strpool_used = 0;
+static int             s_speakers_swapped = 0;
+
+/* Intern a string into the per-komnata pool (equal strings share storage). */
 static const char *strpool_intern(const char *s, size_t n)
 {
     int i = 0;
-    while (i < g_dynamic_sfx_strpool_used) {
-        const char *cur = g_dynamic_sfx_strpool + i;
+    while (i < g_sfx_strpool_used) {
+        const char *cur = g_sfx_strpool + i;
         size_t cur_n = strlen(cur);
         if (cur_n == n && memcmp(cur, s, n) == 0) return cur;
         i += (int)cur_n + 1;
     }
-    if (g_dynamic_sfx_strpool_used + (int)n + 1 >
-        (int)sizeof g_dynamic_sfx_strpool)
+    if (g_sfx_strpool_used + (int)n + 1 > (int)sizeof g_sfx_strpool)
         return NULL;
-    char *dst = g_dynamic_sfx_strpool + g_dynamic_sfx_strpool_used;
+    char *dst = g_sfx_strpool + g_sfx_strpool_used;
     memcpy(dst, s, n);
     dst[n] = 0;
-    g_dynamic_sfx_strpool_used += (int)n + 1;
+    g_sfx_strpool_used += (int)n + 1;
     return dst;
 }
 
+void ResetFrameSfxState(void);   /* fwd */
+
 void ResetDynamicSfxTable(void)
 {
-    g_dynamic_sfx_count        = 0;
-    g_dynamic_sfx_strpool_used = 0;
+    ResetFrameSfxState();        /* the tables own the playing sounds */
+    g_sfx_table_count  = 0;
+    g_sfx_strpool_used = 0;
+}
+
+static int sfx_asset_has_table(const char *asset)
+{
+    for (int i = 0; i < g_sfx_table_count; ++i)
+        if (strcmp(g_sfx_table[i].asset, asset) == 0) return 1;
+    return 0;
 }
 
 /* Lenient `[keyword]` matcher — tolerates the `[ keyword]` and
@@ -130,25 +158,26 @@ static int match_bracket_tag(const uint8_t **pp, const uint8_t *end,
  *
  * Walks a buffer between `start` and `end` (current Wacky.scr
  * [komnata] section per FindScriptByStageAndRoom). Tracks the
- * current [animacja] asset name; for each [sampl] line, parses
- * `WAV1 WAV2 .. (F1,M1) (F2,M2) ...` and registers (asset, frame,
- * wav) triples in g_dynamic_sfx[].
+ * current [animacja] asset name and turns each [sampl] line
+ * `WAV1 WAV2 .. (F1,M1) (F2,M2) ...` into one table.
  *
  * Token rules:
  *   "[animacja] NAME.wyc"        — set current asset (lowercased)
- *   "[sampl] WAV1 WAV2 ... (F,)" — register each WAV at frame F
- *   "(F,M)"                      — same, with end-frame M for looping
+ *   "[sampl] WAV1 WAV2 ... (F,)" — at frame F play one of the WAVs
+ *   "(F,M)"                      — same, and stop it at frame M (M does
+ *                                  not make the sound loop, its file does)
+ *   "(,M)"                       — only stop at frame M
  *   end of section / file        — stop
  *
- * The original encodes a random pool via multiple entries with the
- * same (asset, frame). The M end-frame in (N,M) is captured (used to
- * stop looping WAVs at the right tick).
+ * An asset uses only its first [animacja] block in the section. One room
+ * (wejkop2.pic) lists ebpije1d.wyc twice; counting both would play every
+ * sound of it double.
  */
 void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
 {
     if (!start || !end || start >= end) return;
     const uint8_t *p = start;
-    char cur_asset[DYNAMIC_SFX_ASSET_NAME_MAX] = {0};
+    char cur_asset[SFX_ASSET_NAME_MAX] = {0};
     int  cur_asset_set = 0;
     int  added         = 0;
 
@@ -176,16 +205,16 @@ void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
                 if (cur_asset[i] >= 'A' && cur_asset[i] <= 'Z')
                     cur_asset[i] = (char)(cur_asset[i] + 32);
             }
-            cur_asset_set = 1;
+            cur_asset_set = !sfx_asset_has_table(cur_asset);
             continue;
         }
 
         /* [sampl] WAV1 WAV2 ... (F,M) (F,) — must follow an [animacja]. */
         if (cur_asset_set && match_bracket_tag(&p, end, "sampl")) {
             /* Collect WAV tokens until '(' (= first frame trigger). */
-            const char *wavs[DYNAMIC_SFX_WAVS_PER_SAMPL];
-            char        wav_buf[DYNAMIC_SFX_WAVS_PER_SAMPL][32];
-            int         wav_count = 0;
+            struct SfxTable t = { .cur_wav = -1, .channel = -1 };
+            char            wav_buf[SFX_WAVS_PER_TABLE][32];
+            int             wav_count = 0;
             while (p < end && *p != '(' && *p != '\r' && *p != '\n') {
                 while (p < end && (*p == ' ' || *p == '\t')) ++p;
                 if (p >= end || *p == '(' ||
@@ -195,7 +224,7 @@ void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
                        *p != '(' && *p != '\r' && *p != '\n') ++p;
                 size_t tn = (size_t)(p - tok_start);
                 if (tn == 0) break;
-                if (wav_count < DYNAMIC_SFX_WAVS_PER_SAMPL) {
+                if (wav_count < SFX_WAVS_PER_TABLE) {
                     if (tn >= sizeof wav_buf[0]) tn = sizeof wav_buf[0] - 1;
                     memcpy(wav_buf[wav_count], tok_start, tn);
                     wav_buf[wav_count][tn] = 0;
@@ -207,19 +236,18 @@ void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
                                 (char)(wav_buf[wav_count][i] + 32);
                         }
                     }
-                    wavs[wav_count] = wav_buf[wav_count];
                     ++wav_count;
                 }
             }
             /* Parse each `(N,M)` tuple — digits → N (start), comma +
-             * digits → M (end). Missing M → 0xFFFF (no end frame).
+             * digits → M (end); a missing number → SFX_FRAME_NONE.
              * The original requires the comma to add the entry at all
              * but shipped Wacky.scr never uses `(N)`, so we mirror the
              * original-equivalent path. */
             while (p < end && *p == '(') {
                 ++p;
                 while (p < end && (*p == ' ' || *p == '\t')) ++p;
-                int n_start = -1;
+                int n_start = SFX_FRAME_NONE;
                 {
                     const uint8_t *digit0 = p;
                     int n = 0;
@@ -228,7 +256,7 @@ void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
                     }
                     if (p > digit0) n_start = n;
                 }
-                int n_end = -1;
+                int n_end = SFX_FRAME_NONE;
                 while (p < end && (*p == ' ' || *p == '\t')) ++p;
                 if (p < end && *p == ',') {
                     ++p;
@@ -242,62 +270,28 @@ void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
                 }
                 while (p < end && *p != ')' && *p != '\n') ++p;
                 if (p < end && *p == ')') ++p;
-                /* Three tuple shapes from the original engine:
-                 *   (N,)   = play trigger      → n_start>=0, n_end<0
-                 *   (N,M)  = play + loop end   → n_start>=0, n_end>=0
-                 *   (,M)   = stop-only trigger → n_start<0,  n_end>=0
-                 *
-                 * Stop-only tuples don't pin to a specific wav — when
-                 * the entity's frame reaches M, the engine stops
-                 * whichever wav from this [sampl] group is currently
-                 * playing. Used by e.g. ebek.wyc idle frame 95 →
-                 * Muzik* random pick, with (,1) (,25) (,48) (,49)
-                 * (,61) as alternate stop frames. Without registering
-                 * these our parser dropped them and the muffled rock
-                 * music never had a stop trigger; the start trigger
-                 * still worked but the SFX kept playing once started.
-                 *
-                 * Stop-only entries encode as frame_start=-1 (signed
-                 * sentinel) so callers know they are not playable. */
-                const char *asset_interned =
-                    strpool_intern(cur_asset, strlen(cur_asset));
-                if (!asset_interned) {
-                    while (p < end && (*p == ' ' || *p == '\t')) ++p;
-                    continue;
-                }
-                if (n_start < 0 && n_end >= 0) {
-                    /* Stop-only — one entry per [sampl] group is
-                     * enough; the trigger looks up by asset alone
-                     * and stops every state that asset owns. wav=NULL
-                     * marks the entry as stop-only. */
-                    if (g_dynamic_sfx_count < DYNAMIC_SFX_MAX) {
-                        g_dynamic_sfx[g_dynamic_sfx_count++] =
-                            (struct FrameSfxEntry){
-                                asset_interned, -1, n_end, NULL};
-                        ++added;
-                    }
-                    while (p < end && (*p == ' ' || *p == '\t')) ++p;
-                    continue;
-                }
-                if (n_start < 0) {
-                    /* `()` with no useful contents — skip. */
-                    while (p < end && (*p == ' ' || *p == '\t')) ++p;
-                    continue;
-                }
-                int frame_end = (n_end < 0) ? 0xFFFF : n_end;
-                /* Register each WAV at frame n_start. */
-                for (int wi = 0; wi < wav_count; ++wi) {
-                    if (g_dynamic_sfx_count >= DYNAMIC_SFX_MAX) break;
-                    const char *wav_interned =
-                        strpool_intern(wavs[wi], strlen(wavs[wi]));
-                    if (!wav_interned) continue;
-                    g_dynamic_sfx[g_dynamic_sfx_count++] =
-                        (struct FrameSfxEntry){
-                            asset_interned, n_start,
-                            frame_end, wav_interned};
-                    ++added;
+                /* `()` with no useful contents is skipped. */
+                if ((n_start != SFX_FRAME_NONE || n_end != SFX_FRAME_NONE) &&
+                    t.trigger_count < SFX_TRIGGERS_PER_TABLE)
+                {
+                    t.triggers[t.trigger_count++] =
+                        (struct SfxTrigger){ n_start, n_end };
                 }
                 while (p < end && (*p == ' ' || *p == '\t')) ++p;
+            }
+
+            t.asset = strpool_intern(cur_asset, strlen(cur_asset));
+            for (int i = 0; i < wav_count; ++i) {
+                const char *w = strpool_intern(wav_buf[i], strlen(wav_buf[i]));
+                if (w) t.wavs[t.wav_count++] = w;
+            }
+            if (t.asset && t.trigger_count > 0) {
+                if (g_sfx_table_count < SFX_TABLE_MAX) {
+                    g_sfx_table[g_sfx_table_count++] = t;
+                    ++added;
+                } else {
+                    LOG_WARN("sampl", "table full — dropped a line of %s", t.asset);
+                }
             }
             continue;
         }
@@ -305,7 +299,7 @@ void ParseSamplTagsForKomnata(const uint8_t *start, const uint8_t *end)
         /* Unrecognised — skip to next newline. */
         while (p < end && *p != '\n') ++p;
     }
-    LOG_INFO("sampl", "parser: %d entries from this [komnata]", added);
+    LOG_INFO("sampl", "parser: %d tables from this [komnata]", added);
 }
 
 /* FindKomnataBgMusic — extract a komnata's room-level [sampl] background
@@ -364,298 +358,237 @@ int FindKomnataBgMusic(const uint8_t *start, const uint8_t *end,
 }
 
 /* ======================================================================== *
- * Per-(asset, frame, wav) playback state.
- *
- * The original engine's replay guard is `byte+3 == 0 || byte+2 == 0`:
- *   byte+2 (playing_flag) is sticky-on-play, cleared only by an
- *          end-frame trigger or random-pool swap.
- *   byte+3 (channel)      is set when DSound starts the buffer and
- *          cleared when the channel drains.
- *
- * Net effect: a WAV retriggers at the same frame iff its previous
- * instance has finished (drained channel) or a different pool member
- * is picked. An earlier port mis-read this as "byte+2 alone gates
- * retrigger", which silenced every single-pool (N,) entry (the
- * majority: slimak.wyc, footsteps, ambient loops) after first play.
- *
- * Our port keys per `(asset, frame, wav)` tuple in g_sfx_state[]; the
- * `channel` field mirrors byte+3 by storing the mixer channel the WAV
- * was last assigned to. "Drained" is detected via s_mix[channel].active
- * flipping to 0 in the mixer pull.
+ * Playback of the tables.
  * ====================================================================== */
 
-#define SFX_STATE_MAX           256
-#define SFX_RANDOM_POOL_MAX     8       /* matches DYNAMIC_SFX_WAVS_PER_SAMPL */
-#define SFX_FRAME_END_NONE      0xFFFF
-#define SFX_DEFAULT_GAIN        128     /* identity (centred) */
-
-struct SfxState {
-    const char *asset;          /* matched by strcmp — see sfx_state_for */
-    int         frame;
-    const char *wav;            /* interned — matched by pointer identity */
-    uint8_t     playing_flag;   /* mirror of wav_state[].playing_flag */
-    int8_t      channel;        /* current mixer channel or -1 if free */
-};
-
-static struct SfxState g_sfx_state[SFX_STATE_MAX];
-static int             g_sfx_state_count = 0;
-static int             g_sfx_cur_wav     = -1;   /* mirror of t->cur_wav */
-static const char     *g_sfx_cur_asset   = NULL;
-
-/* Stop `st`'s mixer channel iff it's still playing our WAV (the slot
- * may have been stolen for another sound). Logs the reason. */
-static void sfx_stop_channel_if_ours(struct SfxState *st, const char *reason)
+/* The mixer channel `t`'s sound is playing on, or NULL. The channel may
+ * have drained and been handed to another sound since (even one with the
+ * same WAV name, started by another asset), hence the serial. The caller
+ * holds MIX_DEV_LOCK. */
+static struct MixChannel *sfx_own_channel(const struct SfxTable *t)
 {
-    if (st->channel < MIX_CHAN_SFX_START ||
-        st->channel >= MIX_CHANNEL_COUNT || !st->wav)
-        return;
-    MIX_DEV_LOCK();
-    int ours = s_mix[st->channel].active &&
-               strcmp(s_mix[st->channel].name, st->wav) == 0;
-    MIX_DEV_UNLOCK();
-    if (!ours) return;
-    LOG_TRACE("sfx", "stop '%s' (asset=%s ch=%d) — %s", st->wav, st->asset ? st->asset : "(null)", st->channel, reason);
-    mixer_stop_channel(st->channel);
+    if (t->channel < MIX_CHAN_SFX_START || t->channel >= MIX_CHANNEL_COUNT)
+        return NULL;
+    struct MixChannel *ch = &s_mix[t->channel];
+    return ch->active && ch->serial == t->serial ? ch : NULL;
 }
 
-/* Reset all SFX state. Called on scene transition (the original frees
- * every asset on the komnata, which stops every WAV in each asset's
- * SampleTable).
- *
- * Three responsibilities:
- *  1. Stop any still-playing mixer channels that g_sfx_state[] points
- *     to. Looping (N,M) WAVs whose M was never ticked (player left
- *     the room mid-rakieta) would otherwise bleed into the next
- *     komnata's audio.
- *  2. Zero the slot array. Without this the (asset, wav) pointers in
- *     g_sfx_state[] become dangling — ResetDynamicSfxTable is called
- *     right after us in LoadKomnata and clears g_dynamic_sfx_strpool,
- *     so any retained pointer is unsafe to dereference.
- *  3. Reset the cur_wav/cur_asset mirror of the original's
- *     per-table fields. */
+/* The line's start frame came again and picked the WAV it is already
+ * playing. A loop is left alone, a one-shot starts over (footsteps closer
+ * together than the sample is long). Returns 0 if the sound has ended. */
+static int sfx_retrigger(struct SfxTable *t)
+{
+    MIX_DEV_LOCK();
+    struct MixChannel *ch = sfx_own_channel(t);
+    if (ch && !ch->loop) {
+        ch->pos        = 0;
+        ch->start_tick = g_tick_counter;
+    }
+    MIX_DEV_UNLOCK();
+    return ch != NULL;
+}
+
+/* Silence `t`'s sound but remember which WAV it was. Leaves the mixer
+ * channel alone when it no longer belongs to `t`. */
+static void sfx_silence(struct SfxTable *t, const char *reason)
+{
+    MIX_DEV_LOCK();
+    struct MixChannel *ch = sfx_own_channel(t);
+    if (ch && ch->wrapped) t->intro_heard |= 1u << t->cur_wav;
+    MIX_DEV_UNLOCK();
+    if (ch) {
+        LOG_TRACE("sfx", "stop '%s' (asset=%s ch=%d) — %s",
+                  t->wavs[t->cur_wav], t->asset, t->channel, reason);
+        mixer_stop_channel(t->channel);
+    }
+    t->channel = -1;
+    t->serial  = 0;
+}
+
+/* Silence `t`'s sound and forget it. */
+static void sfx_stop(struct SfxTable *t, const char *reason)
+{
+    sfx_silence(t, reason);
+    t->cur_wav = -1;
+}
+
+/* The asset is gone: stop its sound, and let a reload start afresh. */
+static void sfx_release(struct SfxTable *t, const char *reason)
+{
+    sfx_stop(t, reason);
+    t->intro_heard = 0;
+    t->off_screen  = 0;
+    t->pan         = 0;
+}
+
+/* Stop every [sampl] sound. Called on scene transition and on leaving the
+ * game for the menu: the original frees every asset of the komnata, which
+ * stops its sounds. A loop whose stop frame never came (the player left the
+ * room mid-animation) would otherwise bleed into the next room. */
 void ResetFrameSfxState(void)
 {
-    for (int i = 0; i < g_sfx_state_count; ++i) {
-        sfx_stop_channel_if_ours(&g_sfx_state[i], "komnata reset");
-    }
-    g_sfx_state_count = 0;
-    g_sfx_cur_wav     = -1;
-    g_sfx_cur_asset   = NULL;
+    for (int i = 0; i < g_sfx_table_count; ++i)
+        sfx_release(&g_sfx_table[i], "komnata reset");
 }
 
-/* Find-or-create the state slot for (asset_name, frame, wav).
- *
- * Asset names arrive from two paths with different pointers —
- * TriggerFrameSfx passes `atlas->name` (a buffer inside AnimAsset),
- * while sfx_handle_end_frames and StopAllSfxForAsset pass interned
- * pointers from g_dynamic_sfx_strpool. Both strings compare equal but
- * the pointers don't, so we strcmp on asset. `wav` is always interned
- * (both paths derive it from g_dynamic_sfx[].wav) so pointer-equality
- * is fine there. */
-static struct SfxState *sfx_state_for(const char *asset, int frame,
-                                      const char *wav)
-{
-    for (int i = 0; i < g_sfx_state_count; ++i) {
-        if (g_sfx_state[i].frame == frame &&
-            g_sfx_state[i].wav   == wav &&
-            g_sfx_state[i].asset && asset &&
-            strcmp(g_sfx_state[i].asset, asset) == 0)
-            return &g_sfx_state[i];
-    }
-    if (g_sfx_state_count >= SFX_STATE_MAX) return NULL;
-    g_sfx_state[g_sfx_state_count] =
-        (struct SfxState){asset, frame, wav, 0, -1};
-    return &g_sfx_state[g_sfx_state_count++];
-}
-
-/* Stop every currently-playing SfxState whose asset matches, and
- * zero its flag. Called when an asset slot is overwritten
- * (ScriptCallLoadAsset) — the per-entity VM may not tick frame_end
- * for looping (N,M) entries if the bytecode skips frames or the
- * script switches assets mid-animation. */
+/* Stop the sounds of one asset. Called when the original would free it:
+ * its slot is overwritten or its entity destroyed. Nothing ticks the
+ * asset's frames after that, so a stop frame would never come. */
 void StopAllSfxForAsset(const char *asset_name)
 {
     if (!asset_name) return;
-    for (int i = 0; i < g_sfx_state_count; ++i) {
-        struct SfxState *st = &g_sfx_state[i];
-        if (!st->asset || strcmp(st->asset, asset_name) != 0) continue;
-        sfx_stop_channel_if_ours(st, "asset reload");
-        st->channel      = -1;
-        st->playing_flag = 0;
+    for (int i = 0; i < g_sfx_table_count; ++i) {
+        if (strcmp(g_sfx_table[i].asset, asset_name) == 0)
+            sfx_release(&g_sfx_table[i], "asset gone");
     }
 }
 
-/* Pass 1 — end-frame handling. `(N,M)` entries in Wacky.scr loop the
- * WAV between frames N and M; hitting M stops the loop. Without this,
- * marsz.wav / rakiet1a.wav play once and fall silent halfway through
- * the rakieta.wyc animation (frames 1..464 needing ~30s of audio from
- * a 10s wav). */
-static void sfx_handle_end_frames(const char *asset_name, int frame)
+static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
+                               uint8_t gain_r, enum SfxPlayMode mode);
+
+/* Loudness of each side for a sound at `pan`. Only the far side gets
+ * quieter, by up to 10 dB, and it goes silent at the very edge.
+ *
+ * NOTE: with the default setting the sound comes from the side opposite to
+ * where its source is on the screen, and "swapped speakers" puts it right.
+ * That is what the original does. */
+static void sfx_pan_gains(int pan, uint8_t *gain_l, uint8_t *gain_r)
 {
-    for (int i = 0; i < g_dynamic_sfx_count; ++i) {
-        struct FrameSfxEntry *e = &g_dynamic_sfx[i];
-        if (e->frame_end == SFX_FRAME_END_NONE) continue;
-        /* Exact match — mirrors the original engine. A `frame >=
-         * frame_end` test fires stop triggers retroactively on
-         * every frame past the end, which immediately wipes the
-         * Muzik headphone-rock loop the moment Ebek's frame 95
-         * start trigger lands (95 already past all of 1/25/48/49/61).
-         * The skateboard-crash overshoot case is handled by
-         * StopAllSfxForAsset in ScriptCallDestroyEnt instead. */
-        if (frame != e->frame_end) continue;
-        if (strcmp(e->asset, asset_name) != 0) continue;
+    if (!s_speakers_swapped) pan = -pan;
 
-        if (e->frame_start < 0 || e->wav == NULL) {
-            /* Stop-only entry (from a `(,M)` tuple). The original
-             * engine stops whichever wav from this [sampl] group is
-             * currently playing; we don't know which one, so sweep
-             * every SfxState matching this asset. */
-            for (int j = 0; j < g_sfx_state_count; ++j) {
-                struct SfxState *sst = &g_sfx_state[j];
-                if (!sst->asset || strcmp(sst->asset, asset_name) != 0)
-                    continue;
-                if (!sst->playing_flag && sst->channel < 0) continue;
-                LOG_TRACE("sfx", "stop-only frame=%d asset=%s wav='%s' ch=%d",
-                          frame, asset_name, sst->wav, sst->channel);
-                if (sst->channel >= MIX_CHAN_SFX_START &&
-                    sst->channel < MIX_CHANNEL_COUNT) {
-                    mixer_stop_channel(sst->channel);
-                }
-                sst->channel      = -1;
-                sst->playing_flag = 0;
-            }
-            continue;
-        }
+    int   distance = pan < 0 ? -pan : pan;
+    float far_gain = distance == SFX_PAN_MAX ? 0.0f : (float)SFX_DEFAULT_GAIN;
+    for (int i = 0; i < distance; ++i) far_gain *= SFX_PAN_STEP_GAIN;
 
-        struct SfxState *st = sfx_state_for(e->asset, e->frame_start, e->wav);
-        if (!st) continue;
-        if (!st->playing_flag && st->channel < 0) continue;     /* already stopped */
-        LOG_TRACE("sfx", "stop '%s' at end-frame %d (asset=%s start=%d ch=%d)",
-                  e->wav, frame, asset_name, e->frame_start, st->channel);
-        if (st->channel >= MIX_CHAN_SFX_START &&
-            st->channel < MIX_CHANNEL_COUNT) {
-            mixer_stop_channel(st->channel);
-        }
-        st->channel      = -1;
-        st->playing_flag = 0;
-    }
+    *gain_l = pan > 0 ? (uint8_t)(far_gain + 0.5f) : SFX_DEFAULT_GAIN;
+    *gain_r = pan < 0 ? (uint8_t)(far_gain + 0.5f) : SFX_DEFAULT_GAIN;
 }
 
-/* Collect every dynamic SFX entry whose (asset, frame_start) matches
- * the current trigger. Returns the pool size (0..SFX_RANDOM_POOL_MAX). */
-static int collect_random_sfx_pool(const char *asset_name, int frame,
-                                   const char **pool, int *pool_end)
+/* Move `t`'s sound, if it is playing, to the current pan of the line. */
+static void sfx_update_gains(const struct SfxTable *t)
 {
-    int n = 0;
-    for (int i = 0;
-         i < g_dynamic_sfx_count && n < SFX_RANDOM_POOL_MAX;
-         ++i)
-    {
-        if (g_dynamic_sfx[i].frame_start == frame &&
-            strcmp(g_dynamic_sfx[i].asset, asset_name) == 0)
-        {
-            pool[n]     = g_dynamic_sfx[i].wav;
-            pool_end[n] = g_dynamic_sfx[i].frame_end;
-            ++n;
-        }
-    }
-    return n;
-}
+    uint8_t gain_l, gain_r;
+    sfx_pan_gains(t->pan, &gain_l, &gain_r);
 
-/* Stop the previously-picked WAV from the same asset's pool if it's
- * still active. Used when the random pick swaps mid-stream. */
-static void stop_previous_pool_pick(const char *asset_name, int frame,
-                                    const char **pool, int pool_n)
-{
-    if (g_sfx_cur_asset != asset_name) return;
-    if (g_sfx_cur_wav < 0 || g_sfx_cur_wav >= pool_n) return;
-    struct SfxState *prev = sfx_state_for(asset_name, frame,
-                                          pool[g_sfx_cur_wav]);
-    if (!prev) return;
-    prev->playing_flag = 0;
-    if (prev->channel >= 0) {
-        mixer_stop_channel(prev->channel);
-        prev->channel = -1;
-    }
-}
-
-/* True iff `st` is currently active on its mixer channel playing
- * exactly `wav`. The lock is held only for the channel snapshot. */
-static int sfx_is_currently_playing(struct SfxState *st, const char *wav)
-{
-    if (st->channel < MIX_CHAN_SFX_START ||
-        st->channel >= MIX_CHANNEL_COUNT)
-        return 0;
-    int playing = 0;
     MIX_DEV_LOCK();
-    if (s_mix[st->channel].active &&
-        strcmp(s_mix[st->channel].name, wav) == 0)
-        playing = 1;
+    struct MixChannel *ch = sfx_own_channel(t);
+    if (ch) {
+        ch->gain_l = gain_l;
+        ch->gain_r = gain_r;
+    }
     MIX_DEV_UNLOCK();
-    return playing;
 }
 
-void TriggerFrameSfx(const char *asset_name, int frame)
+void sfx_set_speakers_swapped(int swapped)
+{
+    if (s_speakers_swapped == swapped) return;
+    s_speakers_swapped = swapped;
+    for (int i = 0; i < g_sfx_table_count; ++i)
+        sfx_update_gains(&g_sfx_table[i]);
+}
+
+/* Play the line's current WAV from its beginning. */
+static void sfx_play(struct SfxTable *t, enum SfxPlayMode mode)
+{
+    uint8_t gain_l, gain_r;
+    sfx_pan_gains(t->pan, &gain_l, &gain_r);
+
+    /* Once a loop has jumped back, the original also starts the sound from
+     * the loop start the next time, for as long as the asset stays loaded:
+     * the film projector spins up only once. */
+    if ((t->intro_heard >> t->cur_wav) & 1u) mode = SFX_PLAY_SKIP_INTRO;
+    t->channel = play_on_sfx_channel(t->wavs[t->cur_wav], gain_l, gain_r, mode);
+    t->serial  = t->channel >= 0 ? s_mix[t->channel].serial : 0;
+}
+
+/* Start frame: play a random WAV of the line in place of whatever the line
+ * played before. */
+static void sfx_start(struct SfxTable *t)
+{
+    if (t->wav_count == 0) return;
+    int pick = (int)WackiRand((uint16_t)t->wav_count);
+    if (pick == t->cur_wav && sfx_retrigger(t)) return;
+
+    sfx_stop(t, "replaced");
+    t->cur_wav = pick;
+    if (!t->off_screen) sfx_play(t, SFX_PLAY_LOOP);
+}
+
+/* Pan of a sound whose source stands at column `x` of the screen. */
+static int sfx_pan_for_x(int x)
+{
+    if (x < 0)               x = 0;
+    if (x >= WACKI_SCREEN_W) x = WACKI_SCREEN_W - 1;
+    int pan = x * 256 / WACKI_SCREEN_W - 128;
+    return pan < -SFX_PAN_MAX ? -SFX_PAN_MAX : pan;
+}
+
+/* An entity showing `asset_name` was drawn at column `x`, on or off the
+ * screen. Its sounds move between the speakers with it. The original keeps
+ * an asset silent while it is off the screen: whatever it plays is cut when
+ * it leaves, start frames out there make no sound, and a loop resumes when
+ * it comes back. That is what ends the engine of a plane that has flown
+ * away; its line has no stop frame.
+ *
+ * NOTE: in the original each WAV file of a random pool remembers its own
+ * place, so a new pick starts in the middle until its source moves. Here
+ * the place belongs to the line. */
+void PlaceAssetSfx(const char *asset_name, int on_screen, int x)
 {
     if (!asset_name) return;
+    int pan = sfx_pan_for_x(x);
+    for (int i = 0; i < g_sfx_table_count; ++i) {
+        struct SfxTable *t = &g_sfx_table[i];
+        int moved = on_screen && t->pan != pan;
+        if (!moved && t->off_screen == !on_screen) continue;
+        if (strcmp(t->asset, asset_name) != 0) continue;
+        if (moved) {
+            t->pan = pan;
+            sfx_update_gains(t);
+        }
+        if (t->off_screen == !on_screen) continue;
+        t->off_screen = !on_screen;
+        if (t->cur_wav < 0) continue;
+        if (t->off_screen) {
+            sfx_silence(t, "off screen");
+        } else {
+            sfx_play(t, SFX_PLAY_LOOP_ONLY);
+            /* A one-shot is over. Forgetting it saves loading the file
+             * again every time the entity crosses the edge. */
+            if (t->channel < 0) t->cur_wav = -1;
+        }
+    }
+}
 
-    /* Pass 1: stop any (N,M) loops whose M matches this frame. */
-    sfx_handle_end_frames(asset_name, frame);
+/* One frame change of `asset_name`: tick each of its tables. The first
+ * tuple that names the frame decides, and only an exact match counts — a
+ * `frame >= end` test would silence Ebek's headphone music (start 95, stops
+ * 1/25/48/49/61) the moment it starts. */
+void TriggerFrameSfx(const char *asset_name, int frame)
+{
+    if (!asset_name || frame < 0) return;
 
-    /* Pass 2: collect the random pool for (asset, start=frame). */
-    const char *pool[SFX_RANDOM_POOL_MAX];
-    int         pool_end[SFX_RANDOM_POOL_MAX];
-    int n = collect_random_sfx_pool(asset_name, frame, pool, pool_end);
-    if (n == 0) return;
-
-    int         random_idx = (int)WackiRand((uint16_t)n);
-    const char *wav        = pool[random_idx];
-
-    /* If the previous pick was a different WAV from this asset, stop
-     * it before launching the new one. */
-    if (g_sfx_cur_asset == asset_name && g_sfx_cur_wav != random_idx)
-        stop_previous_pool_pick(asset_name, frame, pool, n);
-    g_sfx_cur_asset = asset_name;
-    g_sfx_cur_wav   = random_idx;
-
-    /* Replay guard: skip only when the same WAV is BOTH still active
-     * on its mixer channel AND has fired at least once. The sticky
-     * playing_flag alone never blocks replay — it just records that
-     * we've started this trigger before. */
-    struct SfxState *st = sfx_state_for(asset_name, frame, wav);
-    if (!st) return;
-    if (st->playing_flag && sfx_is_currently_playing(st, wav)) return;
-    st->playing_flag = 1;
-
-    /* loop=1 when this start-trigger has any explicit end frame
-     * (either inline `(N,M)` or a sibling `(,M)` stop-only tuple
-     * in the same [sampl] group). Without looping, the muffled rock
-     * music on Ebek's idle frame 95 played once and went silent
-     * before the (,1) (,25) (,48) (,49) (,61) stop frames could
-     * fire — the stop-only siblings imply "loop me until told to
-     * quit", so respect that. */
-    int has_sibling_stop = 0;
-    if (pool_end[random_idx] == SFX_FRAME_END_NONE) {
-        for (int i = 0; i < g_dynamic_sfx_count; ++i) {
-            struct FrameSfxEntry *de = &g_dynamic_sfx[i];
-            if (de->frame_start < 0 && de->wav == NULL &&
-                de->asset == asset_name)
-            {
-                has_sibling_stop = 1;
+    for (int i = 0; i < g_sfx_table_count; ++i) {
+        struct SfxTable *t = &g_sfx_table[i];
+        if (strcmp(t->asset, asset_name) != 0) continue;
+        for (int k = 0; k < t->trigger_count; ++k) {
+            if (t->triggers[k].start == frame) {
+                sfx_start(t);
+                break;
+            }
+            if (t->triggers[k].end == frame) {
+                sfx_stop(t, "stop frame");
                 break;
             }
         }
     }
-    int want_loop = (pool_end[random_idx] != SFX_FRAME_END_NONE) ||
-                    has_sibling_stop;
-    st->channel = (int8_t)PlaySfxLoopAndGetChannel(wav, want_loop);
 }
 
 /* ======================================================================== *
  * Fire-and-forget public API — backed by the shared mixer channel pool
  * [MIX_CHAN_SFX_START .. MIX_CHANNEL_COUNT). Picks a free channel or
- * steals the oldest if all busy. Auto-frees the converted buffer when
- * the callback drains the channel (TickSfx).
+ * steals the oldest one-shot if all busy. Auto-frees the converted buffer
+ * when the callback drains the channel (TickSfx).
  * ====================================================================== */
 
 void PlaySfx(const char *wav_name)
@@ -663,51 +596,68 @@ void PlaySfx(const char *wav_name)
     PlaySfxPanned(wav_name, SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN);
 }
 
-/* PlaySfxPanned — same as PlaySfx with explicit L/R gain. The caller
- * supplies the gains (frame-driven [sampl] SFX use the listener-relative
- * pan computed at trigger time). */
+/* PlaySfxPanned — same as PlaySfx with explicit L/R gain. */
 void PlaySfxPanned(const char *wav_name, uint8_t gain_l, uint8_t gain_r)
 {
     (void)PlaySfxPannedAndGetChannel(wav_name, gain_l, gain_r);
 }
 
-/* Internal — returns the mixer channel the WAV landed on, or -1 if
- * the load failed / mixer not open. Used by TriggerFrameSfx so it
- * can stop the previous WAV in flight when cur_wav swaps. */
+/* Same, returning the mixer channel the WAV landed on, or -1 if it is not
+ * playing. */
 int PlaySfxPannedAndGetChannel(const char *wav_name,
                                uint8_t gain_l, uint8_t gain_r)
 {
+    return play_on_sfx_channel(wav_name, gain_l, gain_r, SFX_PLAY_ONCE);
+}
+
+/* Put a WAV on a channel of the SFX pool. Returns the channel, or -1 if the
+ * file can't be loaded or no channel is available. */
+static int play_on_sfx_channel(const char *wav_name, uint8_t gain_l,
+                               uint8_t gain_r, enum SfxPlayMode mode)
+{
     if (!wav_name) return -1;
-    if (!g_audio_sfx_enabled || !g_audio_sound_enabled) return -1;
     if (!mixer_ensure_open()) return -1;
 
-    /* Find a free channel — or steal the oldest if all busy. */
+    /* Find a free channel — or steal the oldest one-shot if all busy. A
+     * loop is never stolen: its start frame may not come again, so it would
+     * stay silent, while a lost one-shot is over in a moment anyway. */
     int      slot        = -1;
     uint32_t oldest      = 0xFFFFFFFFu;
-    int      oldest_slot = MIX_CHAN_SFX_START;
+    int      oldest_slot = -1;
     for (int i = MIX_CHAN_SFX_START; i < MIX_CHANNEL_COUNT; ++i) {
         if (!s_mix[i].active) { slot = i; break; }
-        if (s_mix[i].start_tick < oldest) {
+        if (!s_mix[i].loop && s_mix[i].start_tick < oldest) {
             oldest      = s_mix[i].start_tick;
             oldest_slot = i;
         }
     }
     if (slot < 0) slot = oldest_slot;
+    if (slot < 0) {
+        LOG_TRACE("sfx", "no channel for '%s' — all hold loops", wav_name);
+        return -1;
+    }
 
-    Uint8  *buf = NULL;
-    Uint32  len = 0;
-    if (!mixer_load_wav(wav_name, &buf, &len)) {
+    Uint8         *buf  = NULL;
+    Uint32         len  = 0;
+    struct MixLoop loop = { 0, 0 };
+    if (!mixer_load_wav_loop(wav_name, &buf, &len, &loop)) {
         LOG_TRACE("sfx", "cannot load '%s'", wav_name);
         return -1;
     }
-    mixer_assign(slot, buf, len, 0, wav_name);
+    if (mode == SFX_PLAY_LOOP_ONLY && loop.end == 0) {
+        SDL_free(buf);
+        return -1;
+    }
+    mixer_assign_region(slot, buf, len, mode == SFX_PLAY_ONCE ? NULL : &loop,
+                        mode == SFX_PLAY_SKIP_INTRO ? loop.start : 0, wav_name);
     /* mixer_assign sets gain to 128/128 (identity); override here for
      * positional pan. Lock once for an atomic L+R update. */
     MIX_DEV_LOCK();
     s_mix[slot].gain_l = gain_l;
     s_mix[slot].gain_r = gain_r;
     MIX_DEV_UNLOCK();
-    LOG_TRACE("sfx", "play '%s' on mixer ch %d (%u bytes, gain L=%u R=%u)", wav_name, slot, len, gain_l, gain_r);
+    LOG_TRACE("sfx", "play '%s' on mixer ch %d (%u bytes, gain L=%u R=%u, %s)", wav_name, slot, len, gain_l, gain_r,
+              s_mix[slot].loop ? "loop" : "once");
     return slot;
 }
 
@@ -717,56 +667,76 @@ int PlaySfxAndGetChannel(const char *wav_name)
                                       SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN);
 }
 
-/* Looping variant — same as PlaySfxAndGetChannel but assigns the
- * mixer channel with `loop=1` so the audio callback wraps src_frame
- * back to 0 instead of marking the channel inactive. Used by
- * TriggerFrameSfx for `[sampl] WAV (N,M)` entries — caller must stop
- * the channel at frame M via sfx_handle_end_frames. */
-int PlaySfxLoopAndGetChannel(const char *wav_name, int loop)
-{
-    int ch = PlaySfxPannedAndGetChannel(wav_name,
-                                        SFX_DEFAULT_GAIN, SFX_DEFAULT_GAIN);
-    if (ch >= 0 && loop) {
-        MIX_DEV_LOCK();
-        s_mix[ch].loop = 1;
-        MIX_DEV_UNLOCK();
-    }
-    return ch;
-}
-
 /* ---- test-only accessors -----------------------------------------------
  *
  * Tests under tests/test_sampl_parser.c use these to verify
  * ParseSamplTagsForKomnata's output without depending on the (static)
- * g_dynamic_sfx layout. They peek into the same per-komnata table the
- * trigger code reads. No-cost in release builds — never called from
- * production code, just leaks four small functions to the linker. */
+ * table layout. They present the tables as a flat list: one entry per WAV
+ * for a start tuple, one entry with frame_start -1 and no WAV for a
+ * stop-only tuple. */
+
+#define SFX_TEST_FRAME_END_NONE 0xFFFF
+
+struct SfxTestEntry {
+    const char *asset;
+    int         frame_start;
+    int         frame_end;
+    const char *wav;
+};
+
+/* Entry `idx` of the flat list into *out; returns the list length. */
+static int sfx_test_entry(int idx, struct SfxTestEntry *out)
+{
+    int n = 0;
+    for (int i = 0; i < g_sfx_table_count; ++i) {
+        const struct SfxTable *t = &g_sfx_table[i];
+        for (int k = 0; k < t->trigger_count; ++k) {
+            struct SfxTrigger tr = t->triggers[k];
+            int stop_only = tr.start == SFX_FRAME_NONE;
+            int rows      = stop_only ? 1 : t->wav_count;
+            for (int w = 0; w < rows; ++w, ++n) {
+                if (n != idx) continue;
+                out->asset       = t->asset;
+                out->frame_start = tr.start;
+                out->frame_end   = tr.end == SFX_FRAME_NONE
+                                   ? SFX_TEST_FRAME_END_NONE : tr.end;
+                out->wav         = stop_only ? NULL : t->wavs[w];
+            }
+        }
+    }
+    return n;
+}
 
 int sfx_test_dynamic_count(void)
 {
-    return g_dynamic_sfx_count;
+    struct SfxTestEntry e;
+    return sfx_test_entry(-1, &e);
 }
 
 const char *sfx_test_dynamic_asset(int idx)
 {
-    if (idx < 0 || idx >= g_dynamic_sfx_count) return NULL;
-    return g_dynamic_sfx[idx].asset;
+    struct SfxTestEntry e = {0};
+    sfx_test_entry(idx, &e);
+    return e.asset;
 }
 
 int sfx_test_dynamic_frame_start(int idx)
 {
-    if (idx < 0 || idx >= g_dynamic_sfx_count) return 0;
-    return g_dynamic_sfx[idx].frame_start;
+    struct SfxTestEntry e = {0};
+    sfx_test_entry(idx, &e);
+    return e.frame_start;
 }
 
 int sfx_test_dynamic_frame_end(int idx)
 {
-    if (idx < 0 || idx >= g_dynamic_sfx_count) return 0;
-    return g_dynamic_sfx[idx].frame_end;
+    struct SfxTestEntry e = {0};
+    sfx_test_entry(idx, &e);
+    return e.frame_end;
 }
 
 const char *sfx_test_dynamic_wav(int idx)
 {
-    if (idx < 0 || idx >= g_dynamic_sfx_count) return NULL;
-    return g_dynamic_sfx[idx].wav;
+    struct SfxTestEntry e = {0};
+    sfx_test_entry(idx, &e);
+    return e.wav;
 }

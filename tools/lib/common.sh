@@ -16,8 +16,9 @@
 # host-owned checkout ("dubious ownership"), so an in-container `git describe`
 # silently degrades to "unknown" — which is what used to ship on the menu.
 # Callers capture this and pass it into the container (WACKI_VERSION=...).
+# --match: engine tags only, never the Explorer's assets-explorer-v* ones.
 wacki_version() {
-    git describe --tags --always --dirty 2>/dev/null || echo unknown
+    git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo unknown
 }
 
 # ---- preflight checks ------------------------------------------------------
@@ -59,7 +60,10 @@ wacki_data_dir() {
 # workspace mount). Usage:
 #
 #   wacki_data_mount
-#   docker run ... "${WACKI_DATA_MOUNT[@]}" ...
+#   docker run ... ${WACKI_DATA_MOUNT[@]+"${WACKI_DATA_MOUNT[@]}"} ...
+#
+# The ${x[@]+...} form is needed for the empty case: bash 3.2, the macOS
+# /bin/bash, calls a plain "${x[@]}" of an empty array unbound under `set -u`.
 #
 # Prints a one-line note to stderr when it adds a mount, mirroring the old
 # per-script "[tag] data/ is a symlink — mounting …" messages.

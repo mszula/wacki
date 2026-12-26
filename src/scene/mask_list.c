@@ -6,21 +6,24 @@
  * Implements the back-end of opcodes 0x2E and 0x2F (mask list / verb
  * list). For each frame of an asset registered as (kind=1, id), builds:
  *
- *   - a kind=3 mask entity (carries the per-frame pixel data + draw
- *     position; links into g_render_list_head for walk-behind blits
- *     when not a verb-only hotspot)
+ *   - a kind=3 mask entity (carries the per-frame shape + position; links
+ *     into g_render_list_head, where the renderer looks for the masks that
+ *     cut nearer scenery out of a sprite, unless it is a verb-only hotspot)
  *   - a kind=4 click payload (carries the verb_id from the script's
  *     click pool; links into g_click_list_head for hit-test)
  *
  * The mask hit-test flag at +0x14 selects the per-pixel test mode:
  *
- *   asset->flag_22 bit 1 set        → 0x8001 (8bpp pixel test)
- *   else, has pixel data            → 0x8002 (1bpp packed test)
- *   else (bbox-only)                → 0x8004
+ *   sprite asset, raw frames        → 0x8001 (8bpp pixel test)
+ *   sprite asset, RLE frames        → 0x8004 (bbox-only)
+ *   mask asset, has pixel data      → 0x8002 (1bpp packed test)
+ *   mask asset without pixels       → 0x8004 (bbox-only)
+ *
+ * Ops 0x50 / 0x51 address one mask by asset id + frame: 0x50 switches it on
+ * and off, 0x51 moves it in depth.
  *
  * The legacy VisibleMasks* stubs remain as no-ops for API stability;
- * walk-behind masks now live in g_render_list_head and z-sort with
- * everything else.
+ * walk-behind masks now live in g_render_list_head.
  */
 
 #include "wacki.h"
@@ -39,7 +42,7 @@ extern void   *FindUpdateRegistration(uint16_t kind, uint16_t id);
 extern const void *xlat_binary_ptr(uint32_t addr);
 
 /* Legacy compat no-ops — older code may still call these even though
- * walk-behind masks now z-sort through the unified render list. */
+ * walk-behind masks now live in the unified render list. */
 void VisibleMasksReset(void)               { /* no-op kept for API stability */ }
 int  VisibleMasksCount(void)               { return 0; }
 int  VisibleMaskGet(int i, AnimAsset **a, uint16_t *f)
@@ -65,37 +68,38 @@ int  VisibleMaskGetEx(int i, AnimAsset **a, uint16_t *f,
 #define MASK_KIND           3
 #define CLICK_PAYLOAD_KIND  4
 
-/* Click descriptor kind (at +0x08): masks register as CLICK_KIND_MASK
- * so ClickHitTest dispatches into the mask pixel-test path. */
-#define CLICK_KIND_MASK     2
+/* Flag values a new mask starts with (+0x14): switched on, shape by asset. */
+#define HIT_FLAG_8BPP       (MASK_FLAG_ACTIVE | MASK_SHAPE_8BPP)
+#define HIT_FLAG_1BPP       (MASK_FLAG_ACTIVE | MASK_SHAPE_1BPP)
+#define HIT_FLAG_BBOX       (MASK_FLAG_ACTIVE | MASK_SHAPE_BBOX)
 
-/* Hit-test flag values written to the mask entity at +0x14. */
-#define HIT_FLAG_8BPP       0x8001    /* 8bpp pixel test */
-#define HIT_FLAG_1BPP       0x8002    /* 1bpp packed shape */
-#define HIT_FLAG_BBOX       0x8004    /* bbox-only */
+/* AnimAsset.kind of a sprite asset (.wyc), by frame storage. */
+#define ATLAS_KIND_RAW      2
+#define ATLAS_KIND_RLE      3
 
-/* asset->flag_22 bit 1 = "visible asset" → switches mask to 8bpp test. */
-#define ASSET_FLAG22_VISIBLE_BIT  0x02
-
-/* Link a freshly-built mask into the render-list head (so it
- * participates in z-sort and walk-behind paint). Verb-table builds
- * (op 0x2F) call us with `verb_table = 1` — those are invisible
- * hotspots that must NOT render, so we skip the link. */
+/* Link a freshly-built mask into the render-list head (so it hides the
+ * sprites behind it). Verb-table builds (op 0x2F) call us with
+ * `verb_table = 1` — those are hotspots only and must not hide anything,
+ * so we skip the link. */
 #define VERB_TABLE_HOTSPOT  1
 
 /* ---- helpers ------------------------------------------------------- */
 
-/* Pick the hit-test flag for a mask entity based on the asset's
- * flag_22 visibility bit and whether the frame carries pixel data. */
+/* Pick the hit-test flag for a mask entity from the way the asset stores
+ * its frames. A few masks in the game are sprites, not .msk shapes.
+ *
+ * NOTE: the original runs the 8bpp test on RLE frames too, that is on the
+ * packed bytes and past their end. Hardly any of those bytes is zero, so
+ * it amounts to the whole rectangle, which is what we test instead. */
 static uint16_t pick_mask_hit_flag(const AnimAsset *a, const uint8_t *px)
 {
-    if (a->flag_22 & ASSET_FLAG22_VISIBLE_BIT) return HIT_FLAG_8BPP;
-    if (px)                                    return HIT_FLAG_1BPP;
-    return HIT_FLAG_BBOX;
+    if (a->kind == ATLAS_KIND_RAW) return HIT_FLAG_8BPP;
+    if (a->kind == ATLAS_KIND_RLE) return HIT_FLAG_BBOX;
+    return px ? HIT_FLAG_1BPP : HIT_FLAG_BBOX;
 }
 
 /* Build the kind=3 mask Entity used by ClickHitTest (for the mask
- * pixel test) and by EntityRenderAll (for walk-behind blit). The
+ * pixel test) and by EntityRenderAll (to hide the sprites behind it). The
  * caller owns the returned pointer; NULL on alloc failure. */
 static Entity *build_mask_entity(const AnimAsset *a, uint16_t frame,
                                  int16_t dx, int16_t dy,
@@ -115,11 +119,6 @@ static Entity *build_mask_entity(const AnimAsset *a, uint16_t frame,
     EOFF(mask, ENT_OFF_PIXEL_SLOT_ALT,   uint32_t) = px ? ent_ptr_intern((void *)px) : 0;
     EOFF(mask, ENT_OFF_ATLAS_SLOT,       uint32_t) = ent_ptr_intern((void *)a);
     EOFF(mask, ENT_OFF_FRAME,            uint16_t) = frame;
-
-    /* Z-sort key — same byte as foot_y used by cmp_entity_y. Without
-     * this the mask falls back to anchor-Y which is also zero on a
-     * freshly-allocated mask and ends up at the back of the stack. */
-    EOFF(mask, ENT_OFF_FOOT_Y,           int16_t) = (int16_t)(dy + h);
 
     return mask;
 }
@@ -188,9 +187,8 @@ void ScriptCallRegMaskList(uint16_t id, uint32_t click_ptr, int verb_table)
 
         RegisterEntityForUpdate(mask, MASK_KIND, id);
 
-        /* Op 0x2E mask list → link into render list so the z-sort
-         * walks the mask for walk-behind blits. Op 0x2F verb table
-         * entries are invisible hotspots — never render them. */
+        /* Op 0x2E mask list → link into render list so the renderer finds
+         * the mask. Op 0x2F verb table entries are hotspots only. */
         if (verb_table != VERB_TABLE_HOTSPOT) {
             LinkEntityToList(&g_render_list_head, mask, 0);
         }
@@ -210,4 +208,46 @@ void ScriptCallRegMaskList(uint16_t id, uint32_t click_ptr, int verb_table)
 
     LOG_TRACE("script", "reg-mask-list id=%u asset=%s frames=%u spawned=%d "
             "click=0x%08X pool[count=%u] table=%s", id, a->name, a->frame_count, spawned, click_ptr, pool_count, verb_table ? "verb(hotspot)" : "mask(render)");
+}
+
+/* ---- ops 0x50 / 0x51 ----------------------------------------------- *
+ *
+ * Both name a mask by the asset it was built from and the frame. The mask
+ * is looked up by its pixels in the render list, which holds every mask of
+ * op 0x2E. The click list would not do: a mask registered without verbs
+ * has no click payload, and all masks these ops address are of that kind. */
+static Entity *find_frame_mask(uint16_t id, uint16_t frame)
+{
+    const AnimAsset *a = (const AnimAsset *)FindUpdateRegistration(ASSET_KIND, id);
+    if (!a || !a->pixel_ptrs || frame >= a->frame_count) return NULL;
+
+    int n = EntityListCount(/*click_list=*/0);
+    for (int i = 0; i < n; ++i) {
+        Entity *e = EntityListAt(/*click_list=*/0, i);
+        if (!e || EOFF(e, CLICK_OFF_KIND, uint16_t) != CLICK_KIND_MASK) continue;
+        if (ent_ptr_resolve(EOFF(e, ENT_OFF_PIXEL_SLOT_ALT, uint32_t)) ==
+            a->pixel_ptrs[frame]) {
+            return e;
+        }
+    }
+    return NULL;
+}
+
+/* Op 0x50: switch a mask on or off. */
+void ScriptCallMaskSetActive(uint16_t id, uint16_t frame, int active)
+{
+    Entity *mask = find_frame_mask(id, frame);
+    if (mask) {
+        if (active) EOFF(mask, ENT_OFF_PIXELS_SLOT, uint16_t) |= MASK_FLAG_ACTIVE;
+        else        EOFF(mask, ENT_OFF_PIXELS_SLOT, uint16_t) &= (uint16_t)~MASK_FLAG_ACTIVE;
+    }
+    LOG_TRACE("script", "mask id=%u frame=%u %s%s", id, frame, active ? "on" : "off", mask ? "" : " (no such mask)");
+}
+
+/* Op 0x51: set the depth a mask hides sprites (and wins clicks) up to. */
+void ScriptCallMaskSetDepth(uint16_t id, uint16_t frame, int16_t depth)
+{
+    Entity *mask = find_frame_mask(id, frame);
+    if (mask) EOFF(mask, ENT_OFF_CLICK_FOOT_Y, int16_t) = depth;
+    LOG_TRACE("script", "mask id=%u frame=%u depth=%d%s", id, frame, depth, mask ? "" : " (no such mask)");
 }

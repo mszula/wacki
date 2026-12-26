@@ -21,7 +21,7 @@ params:
     - { action: "Ruch kursora", input: "krzyżak (z przyspieszeniem)" }
     - { action: "Kliknięcie lewe", input: "A" }
     - { action: "Kliknięcie prawe", input: "B" }
-    - { action: "Menu pauzy", input: "START" }
+    - { action: "Pytanie o wyjście do menu", input: "START" }
     - { action: "Quick-save", input: "R1 / R2" }
     - { action: "Quick-load", input: "L1 / L2" }
     - { action: "Wyjście z gry", input: "MENU" }
@@ -38,7 +38,8 @@ Archiwum `wacki-miyoo.zip` jest zgodne ze standardem OnionOS Ports.
    ```
    Roms/PORTS/Games/Wacki/data/
    ```
-3. Włóż kartę, włącz urządzenie i wybierz **Ports → Adventure → Wacki**.
+3. Włóż kartę, włącz urządzenie i wybierz **Ports → Adventure → Wacki
+   Kosmiczna rozgrywka**.
 
 Krzyżak przyspiesza w miarę przytrzymania — krótkie naciśnięcia służą do
 precyzyjnego celowania kursorem, dłuższe trzymanie do szybkiego przesuwania go

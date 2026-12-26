@@ -225,8 +225,7 @@ void plat_video_toggle_fullscreen(void)
     SDL_SetWindowFullscreen(s_win,
         g_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     LOG_INFO("platform", "fullscreen=%d", g_fullscreen);
-    extern void ConfigSave(void);
-    ConfigSave();
+    ConfigSave(CFG_FULLSCREEN);
 }
 
 void plat_video_message_box(const char *title, const char *body)

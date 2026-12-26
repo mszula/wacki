@@ -15,6 +15,7 @@
 
 #include "test.h"
 #include "wacki.h"
+#include "wacki/dta_filename.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -256,10 +257,29 @@ TEST(zero_entry_terminator_not_returned_as_match)
     remove(kTmpDta);
 }
 
+/* What the unpacking tools may use as a file name. */
+TEST(entry_names_that_leave_the_output_folder_are_refused)
+{
+    static const char *const good[] = {
+        "paleta.pal", "__PUSTA.WYC", "a#1_x.wav", "NOEXT", "12345678.123",
+    };
+    static const char *const bad[] = {
+        "", ".", "..", "../x.wyc", "..\\x.wyc", "/etc/x", "a/b.wyc", "a\\b.wyc",
+        "\\\\srv\\x", "C:x.wyc", "x.wyc:s", "a\nb.wyc", "\x1b[2J",
+    };
+    for (size_t i = 0; i < sizeof good / sizeof *good; ++i) {
+        ASSERT_EQ(DtaNameIsPlainFile(good[i]), 1);
+    }
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        ASSERT_EQ(DtaNameIsPlainFile(bad[i]), 0);
+    }
+}
+
 SUITE(archive_extended)
 {
     RUN_TEST(five_entry_archive_all_findable);
     RUN_TEST(repeated_lookups_no_state_leak);
     RUN_TEST(mixed_case_query_matches_uppercase_entry);
     RUN_TEST(zero_entry_terminator_not_returned_as_match);
+    RUN_TEST(entry_names_that_leave_the_output_folder_are_refused);
 }

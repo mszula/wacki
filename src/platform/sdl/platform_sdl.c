@@ -30,6 +30,7 @@
 #include "wacki/platform/input.h"
 #include "wacki/platform/system.h"
 #include "sdl_internal.h"            /* platform_pad_* (gamepad_sdl.c) */
+#include "virtual_cursor.h"
 #ifdef __ANDROID__
 #include "wacki/platform/android_touch.h"   /* on-screen touch overlay owns touch */
 #endif
@@ -56,18 +57,6 @@
  * single-byte latin-1, accepts only space + '0'..'Z'). */
 #define UTF8_MULTIBYTE_MARK         0x80
 
-/* Virtual cursor — d-pad / arrow-keys drive a fake mouse so the game
- * is playable on handhelds (Miyoo Mini Plus and friends, where the
- * d-pad arrives as SDLK_UP/DOWN/LEFT/RIGHT and the A/B face buttons
- * arrive as SDLK_SPACE/SDLK_LCTRL). Always-on additive: on a desktop
- * with a real mouse the keyboard path simply doesn't fire; on a
- * handheld it's the only input source. The acceleration curve
- * mirrors what OnionOS apps do — slow at first so single-pixel hit
- * targets stay reachable, then ramps up. */
-#define VCUR_BASE_PIXELS_PER_TICK   1
-#define VCUR_MAX_PIXELS_PER_TICK    8
-#define VCUR_ACCEL_TICKS            10    /* ticks to reach max speed */
-
 /* ---- module state ------------------------------------------------- */
 
 /* The SDL window / renderer / texture live in the video HAL backend
@@ -79,12 +68,15 @@ static int           s_quit = 0;
 static uint8_t       s_typed_q[TYPED_QUEUE_SZ];
 static int           s_typed_head = 0, s_typed_tail = 0;
 
-/* Virtual cursor state — see VCUR_* constants above. */
-static int           s_vcur_x = 320, s_vcur_y = 240;
+/* Virtual cursor — d-pad / arrow-keys drive a fake mouse so the game
+ * is playable on handhelds (Miyoo Mini Plus and friends, where the
+ * d-pad arrives as SDLK_UP/DOWN/LEFT/RIGHT and the A/B face buttons
+ * arrive as SDLK_SPACE/SDLK_LCTRL). Always-on additive: on a desktop
+ * with a real mouse the keyboard path simply doesn't fire; on a
+ * handheld it's the only input source. */
+static VirtualCursor s_vcur;
 static int           s_vcur_initialized = 0;
-static int           s_vcur_hold_ticks = 0;     /* d-pad-held duration */
-static float         s_vcur_rem_x = 0, s_vcur_rem_y = 0;  /* analog sub-px */
-
+static uint32_t      s_warp_window = 0;     /* SDL window id, 0 = no warp due */
 
 /* ---- typed-char ring buffer -------------------------------------- */
 
@@ -117,6 +109,11 @@ void PlatformSetTextInput(int on)
 
 int PlatformInit(int w, int h, const char *title)
 {
+    /* Android starts the game again in the same process, where statics keep
+     * their values: a quit latched by the previous run would end this one
+     * before its first frame. */
+    s_quit = 0;
+
     /* App identity for SDL subsystems that surface a name — audio
      * device label, screensaver-inhibit reason, and (when running as a
      * bare binary outside the .app) the macOS menu-bar title. Inside
@@ -219,6 +216,16 @@ void PlatformMenuScreenshot(void)
 static void handle_keydown(const SDL_Event *ev)
 {
     SDL_Keycode sym = ev->key.keysym.sym;
+
+    /* Auto-repeat is for text editing only. Everything else here is a
+     * one-shot command: a held F12 would reopen the quit window as soon as
+     * it closes, and a held ESC would close that window and then — on the
+     * next repeat — drop the game to the title without confirmation. */
+    if (ev->key.repeat) {
+        if (sym == SDLK_BACKSPACE) PlatformPushTypedChar(ASCII_BACKSPACE);
+        return;
+    }
+
     /* Latch only real character keys in the low byte. SDL's non-character
      * keys (arrows, F-keys, keypad, …) carry SDLK_SCANCODE_MASK (1<<30);
      * masking them to 8 bits ALIASES letters — SDLK_LEFT (0x40000050) →
@@ -311,8 +318,14 @@ static void handle_mouse_motion(const SDL_Event *ev)
      * itself there. Real game-area touches fall through. */
     if (ev->motion.which == SDL_TOUCH_MOUSEID && wacki_overlay_owns_touch()) return;
 #endif
-    g_mouse_x = (int16_t)ev->motion.x;
-    g_mouse_y = (int16_t)ev->motion.y;
+    if (ev->motion.which == SDL_TOUCH_MOUSEID) {    /* a finger is where it is */
+        g_mouse_x = (int16_t)ev->motion.x;
+        g_mouse_y = (int16_t)ev->motion.y;
+        return;
+    }
+    if (vcur_mouse(&s_vcur, ev->motion.x, ev->motion.y, s_w, s_h,
+                   &g_mouse_x, &g_mouse_y))
+        s_warp_window = ev->motion.windowID;
 }
 
 /* Env-gated diagnostic — WACKI_INPUT_DEBUG=1 dumps every keydown and
@@ -395,25 +408,16 @@ static void handle_mouse_button_down(const SDL_Event *ev)
  * Polled once per PlatformPumpEvents pass. Reads SDL's current keyboard
  * snapshot (not events — we need REPEAT-style "is the key held right
  * now" semantics so the cursor glides while the d-pad stays pressed).
- * Each tick adds dx/dy to g_mouse_x/y; speed ramps from 1 px/tick to
- * 8 px/tick over ~10 ticks of continuous hold, then plateaus. Release
- * resets the ramp so the next tap is precise again. */
+ * The arithmetic is in virtual_cursor.c. */
 static void poll_virtual_cursor(void)
 {
-
     if (!s_vcur_initialized) {
-        /* Seed from real-mouse position so we don't snap on first
-         * d-pad press if the user had moved the real cursor. */
-        s_vcur_x = g_mouse_x ? g_mouse_x : s_w / 2;
-        s_vcur_y = g_mouse_y ? g_mouse_y : s_h / 2;
+        /* On handhelds there's no real mouse-motion event to set
+         * g_mouse_x/y, so without this the drawn cursor sits at (0,0)
+         * until the first d-pad press. */
+        if (!g_mouse_x) g_mouse_x = (int16_t)(s_w / 2);
+        if (!g_mouse_y) g_mouse_y = (int16_t)(s_h / 2);
         s_vcur_initialized = 1;
-        /* Publish the seed immediately. On handhelds there's no real
-         * mouse-motion event to set g_mouse_x/y, so without this the
-         * drawn cursor sits at (0,0) until the first d-pad press — which
-         * then looks like it teleports to centre. The no-input path below
-         * returns early and never writes g_mouse_x/y, so seed them here. */
-        g_mouse_x = (int16_t)s_vcur_x;
-        g_mouse_y = (int16_t)s_vcur_y;
     }
 
     const uint8_t *ks = SDL_GetKeyboardState(NULL);
@@ -428,48 +432,29 @@ static void poll_virtual_cursor(void)
      * no pad is open. */
     platform_pad_read_motion(&dx, &dy, &ax, &ay);
 
-    if (dx == 0 && dy == 0 && ax == 0.0f && ay == 0.0f) {
-        s_vcur_hold_ticks = 0;
-        s_vcur_rem_x = s_vcur_rem_y = 0.0f;
-        return;
+    vcur_step(&s_vcur, dx, dy, ax, ay, s_w, s_h, &g_mouse_x, &g_mouse_y);
+}
+
+/* The mouse took over from the keys / pad: move the hidden OS pointer to the
+ * cursor, so that from now on both are at the same place. Once per hand-over
+ * and not on every key step, because the trip through window pixels rounds and
+ * would eat 1 px steps. Where the system refuses the warp (some Wayland
+ * compositors) the cursor jumps to the pointer, as it always did. */
+static void warp_os_pointer(void)
+{
+    if (!s_warp_window) return;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    SDL_Window   *win = SDL_GetWindowFromID(s_warp_window);
+    SDL_Renderer *ren = win ? SDL_GetRenderer(win) : NULL;
+    if (ren) {
+        int wx = 0, wy = 0;                     /* +0.5: middle of the pixel */
+        SDL_RenderLogicalToWindow(ren, (float)g_mouse_x + 0.5f,
+                                  (float)g_mouse_y + 0.5f, &wx, &wy);
+        SDL_WarpMouseInWindow(win, wx, wy);
     }
-
-    /* Discrete d-pad / arrow keys: ±1 per axis with the accel ramp. */
-    if (dx != 0 || dy != 0) {
-        if (dx >  1) dx =  1;
-        if (dx < -1) dx = -1;
-        if (dy >  1) dy =  1;
-        if (dy < -1) dy = -1;
-        int speed = VCUR_BASE_PIXELS_PER_TICK +
-            (s_vcur_hold_ticks * (VCUR_MAX_PIXELS_PER_TICK - VCUR_BASE_PIXELS_PER_TICK))
-            / VCUR_ACCEL_TICKS;
-        if (speed > VCUR_MAX_PIXELS_PER_TICK) speed = VCUR_MAX_PIXELS_PER_TICK;
-        s_vcur_x += dx * speed;
-        s_vcur_y += dy * speed;
-        ++s_vcur_hold_ticks;
-    } else {
-        s_vcur_hold_ticks = 0;
-    }
-
-    /* Analog stick: proportional, carrying the sub-pixel remainder so a
-     * gentle push still creeps the cursor for fine aiming. */
-    s_vcur_rem_x += ax;
-    s_vcur_rem_y += ay;
-    int mvx = (int)s_vcur_rem_x; s_vcur_rem_x -= (float)mvx; s_vcur_x += mvx;
-    int mvy = (int)s_vcur_rem_y; s_vcur_rem_y -= (float)mvy; s_vcur_y += mvy;
-
-    if (s_vcur_x < 0)        s_vcur_x = 0;
-    if (s_vcur_y < 0)        s_vcur_y = 0;
-    if (s_vcur_x >= s_w)     s_vcur_x = s_w - 1;
-    if (s_vcur_y >= s_h)     s_vcur_y = s_h - 1;
-
-    g_mouse_x = (int16_t)s_vcur_x;
-    g_mouse_y = (int16_t)s_vcur_y;
-    /* NOTE: s_vcur_hold_ticks is advanced ONLY in the d-pad-held branch
-     * above (and reset to 0 on release). A second unconditional ++ here
-     * double-counted while the d-pad was held, so the acceleration ramp
-     * hit VCUR_MAX in ~half of VCUR_ACCEL_TICKS — a twitchier cursor than
-     * tuned — and also crept the counter up during analog-only motion. */
+#endif
+    vcur_warped(&s_vcur, g_mouse_x, g_mouse_y);
+    s_warp_window = 0;
 }
 
 void PlatformPumpEvents(void)
@@ -509,8 +494,7 @@ void PlatformPumpEvents(void)
                 if (scale > 8) scale = 8;
                 if (scale != g_scale_factor) {
                     g_scale_factor = scale;
-                    extern void ConfigSave(void);
-                    ConfigSave();
+                    ConfigSave(CFG_SCALE);
                 }
             }
             break;
@@ -559,7 +543,10 @@ void PlatformPumpEvents(void)
     /* Drive the virtual cursor AFTER draining events so a real
      * mouse-motion this frame doesn't get clobbered by the d-pad
      * snapshot. If the d-pad isn't held, this is a cheap no-op. */
-    if (!g_headless) poll_virtual_cursor();
+    if (!g_headless) {
+        warp_os_pointer();
+        poll_virtual_cursor();
+    }
 
 #ifdef __ANDROID__
     /* Integrate the on-screen virtual stick into the cursor (no-op unless a

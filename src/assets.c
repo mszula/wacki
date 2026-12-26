@@ -19,6 +19,7 @@
  * g_persp_profile. */
 
 #include "wacki.h"
+#include "wacki/log.h"
 #include <string.h>
 
 extern void *xmalloc(uint32_t sz);
@@ -49,6 +50,16 @@ extern uint32_t g_tick_counter;
 #define ASSET_HEADER_OFF_PIX_OFF_TABLE  14
 #define ASSET_HEADER_OFF_KIND_OR_BODY   16
 #define ASSET_PIX_OFF_ENTRY_BYTES       4
+#define ASSET_HEADER_BYTES              18
+#define ASSET_TABLE_ENTRY_BYTES         2      /* width / height / drawX / drawY */
+
+/* Sanity cap on one frame. The largest shipped frame is a full 640x480
+ * screen; w * h of a damaged header would overflow the renderer's ints. */
+#define ASSET_FRAME_MAX_PIXELS          (1u << 24)
+
+/* FILD body: band count, then an X and a Y word per band. */
+#define FILD_BODY_COUNT_BYTES           2
+#define FILD_BODY_BAND_BYTES            4
 
 /* AnimAsset.kind enum:
  *   ANIM_KIND_MASK_OR_FILD = 0 = mask atlas (.wyc kind=0) or FILD
@@ -64,6 +75,87 @@ extern uint32_t g_tick_counter;
 #define PERSP_BAND_MAX_COUNT            0x22
 
 /* ---- helpers ------------------------------------------------------ */
+
+static uint16_t rd_u16(const uint8_t *p)
+{
+    uint16_t v;
+    memcpy(&v, p, sizeof v);
+    return v;
+}
+
+static uint32_t rd_u32(const uint8_t *p)
+{
+    uint32_t v;
+    memcpy(&v, p, sizeof v);
+    return v;
+}
+
+/* Does frame `i` start inside the file and, where its size is known up
+ * front, end there too? RLE frames only have a start: DepackRleFrame
+ * bounds the rest. The tables were range-checked by the caller. */
+static int asset_frame_fits(const uint8_t *raw, uint32_t size, uint16_t i)
+{
+    uint32_t w = rd_u16(raw + rd_u16(raw + ASSET_HEADER_OFF_WIDTH_TABLE)
+                            + i * ASSET_TABLE_ENTRY_BYTES);
+    uint32_t h = rd_u16(raw + rd_u16(raw + ASSET_HEADER_OFF_HEIGHT_TABLE)
+                            + i * ASSET_TABLE_ENTRY_BYTES);
+    if (w == 0 || h == 0) return 1;             /* never dereferenced */
+    if (w > ASSET_FRAME_MAX_PIXELS / h) return 0;
+
+    uint32_t off = rd_u32(raw + rd_u16(raw + ASSET_HEADER_OFF_PIX_OFF_TABLE)
+                              + i * ASSET_PIX_OFF_ENTRY_BYTES);
+    if (off >= size) return 0;
+
+    uint32_t need;
+    if (rd_u32(raw) != ASSET_MAGIC_ANIM) {
+        need = (w + 7) / 8 * h;                 /* MASK / FILD: 1bpp rows */
+    } else if (rd_u16(raw + ASSET_HEADER_OFF_KIND_OR_BODY) == 0) {
+        need = w * h;                           /* raw 8bpp */
+    } else {
+        need = 1;                               /* RLE */
+    }
+    return need <= size - off;
+}
+
+/* Check every count, offset and size in the header against the real
+ * buffer, so that nothing after the load has to. The whole asset is
+ * refused on the first bad field: to the callers that is a missing file,
+ * which all of them handle. An asset without frames is refused as well;
+ * none ships, and several callers index the last frame as count - 1. */
+static int asset_layout_is_valid(const uint8_t *raw, uint32_t size)
+{
+    static const uint8_t k_word_tables[] = {
+        ASSET_HEADER_OFF_WIDTH_TABLE, ASSET_HEADER_OFF_HEIGHT_TABLE,
+        ASSET_HEADER_OFF_DRAWX_TABLE, ASSET_HEADER_OFF_DRAWY_TABLE,
+    };
+
+    if (size < ASSET_HEADER_BYTES) return 0;
+    uint32_t frames = rd_u16(raw + ASSET_HEADER_OFF_FRAME_COUNT);
+    if (frames == 0) return 0;
+
+    for (size_t t = 0; t < sizeof k_word_tables; ++t) {
+        uint32_t off = rd_u16(raw + k_word_tables[t]);
+        /* Read through uint16_t pointers later: odd would trap on MIPS. */
+        if (off % sizeof(uint16_t) != 0) return 0;
+        if (off + frames * ASSET_TABLE_ENTRY_BYTES > size) return 0;
+    }
+    uint32_t pix_tab = rd_u16(raw + ASSET_HEADER_OFF_PIX_OFF_TABLE);
+    if (pix_tab + frames * ASSET_PIX_OFF_ENTRY_BYTES > size) return 0;
+
+    for (uint32_t i = 0; i < frames; ++i) {
+        if (!asset_frame_fits(raw, size, (uint16_t)i)) return 0;
+    }
+
+    if (rd_u32(raw) == ASSET_MAGIC_FILD) {
+        uint32_t body = rd_u16(raw + ASSET_HEADER_OFF_KIND_OR_BODY);
+        if (body % sizeof(int16_t) != 0 || body + FILD_BODY_COUNT_BYTES > size) return 0;
+        int32_t bands = (int16_t)rd_u16(raw + body);
+        if (bands < 0) return 0;
+        if (body + FILD_BODY_COUNT_BYTES +
+            (uint32_t)bands * FILD_BODY_BAND_BYTES > size) return 0;
+    }
+    return 1;
+}
 
 /* Read a u16 table offset from the header at `off`, return a pointer
  * into raw at that offset. */
@@ -169,6 +261,21 @@ static void anim_parse_fild_bands(AnimAsset *a)
     }
 }
 
+/* ---- LoadPaletteFromDta ------------------------------------------ */
+
+int LoadPaletteFromDta(const char *name, uint8_t *rgb)
+{
+    void    *pal  = NULL;
+    uint32_t size = 0;
+    if (!LoadFileFromDta(name, &pal, &size)) return 0;
+
+    int complete = size >= PALETTE_RGB_BYTES;
+    if (complete) memcpy(rgb, pal, PALETTE_RGB_BYTES);
+    else          LOG_INFO("assets", "*** %s: %u bytes is no palette", name, size);
+    xfree(pal);
+    return complete;
+}
+
 /* ---- LoadAssetFromDtaBase ---------------------------------------- *
  *
  * Load a .wyc / .fld / .pic-like asset out of the .DTA archive,
@@ -180,11 +287,16 @@ AnimAsset *LoadAssetFromDtaBase(const char *name)
     uint32_t size = 0;
     if (!LoadFileFromDta(name, &raw, &size)) return NULL;
 
-    uint32_t magic = *(uint32_t *)raw;
+    uint32_t magic = size >= sizeof magic ? rd_u32((const uint8_t *)raw) : 0;
     if (magic != ASSET_MAGIC_ANIM &&
         magic != ASSET_MAGIC_MASK &&
         magic != ASSET_MAGIC_FILD)
     {
+        xfree(raw);
+        return NULL;
+    }
+    if (!asset_layout_is_valid((const uint8_t *)raw, size)) {
+        LOG_INFO("assets", "*** %s: damaged header, asset skipped", name);
         xfree(raw);
         return NULL;
     }

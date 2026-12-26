@@ -2,7 +2,7 @@
 
 Port silnika Wacki na Androida przez SDL2. Rdzeń silnika jest niezmieniony —
 ten katalog dokłada tylko projekt Gradle + CMake, warstwę HAL Androida
-(`src/platform/android/`) i launcher importujący dane gry.
+(`src/platform/android/`) i launcher, w którym wskazuje się folder z danymi gry.
 
 To jest **projekt do zbudowania w Android Studio** (sideload APK). Możesz też
 zbudować samodzielnie z linii poleceń (niżej).
@@ -72,21 +72,28 @@ Zapisy i `wacki.cfg` lądują w pamięci wewnętrznej aplikacji.
 | Gest / klawisz      | Akcja                                            |
 |---------------------|--------------------------------------------------|
 | Dotknięcie          | klik / chodzenie / interakcja (LPM)              |
-| Dotknięcie 2 palcami| przełączenie aktywnej postaci (Franc ↔ Edek, PPM) |
-| Przycisk Wstecz     | menu pauzy (zapis / wczytanie / wyjście)         |
+| Mniejsze kółko z prawej | przełączenie aktywnej postaci (Franc ↔ Edek, PPM) |
+| Przycisk Wstecz     | pytanie o wyjście do menu (TAK / NIE)            |
 | **Tab** (klawiatura)| przełączenie postaci — wygodne na emulatorze     |
 
-Klik w obszarze gry idzie przez wbudowaną syntezę dotyk→mysz SDL-a (mapowaną
-przez realną transformatę renderera), więc trafia dokładnie pod palec na każdym
-urządzeniu.
+Zapis i wczytanie są w menu gry (przycisk opcji w panelu), a na padzie pod
+R1 / L1. Dotknięcie dwoma palcami nic specjalnego nie robi.
 
-**Nakładka dotykowa w pasach (telefon).** Na szerokim ekranie 640×480
-letterboxuje się do czarnych pasów po bokach. Wypełnia je półprzezroczysta
-gałka (lewo — rusza kursorem) + duży LPM / mniejszy PPM (prawo). Działa na
-**prawdziwym telefonie** (cały ekran to jedna powierzchnia dotyku). **Na
-BlueStacks nie zadziała** — emulator ściska dotyk z pasów do obszaru gry, więc
-kontrolki tam są nieosiągalne (ograniczenie emulatora, nie do obejścia w kodzie).
-Na emulatorze steruj bezpośrednim klikiem + **Tab** (zmiana postaci).
+Cały dotyk obsługuje `src/platform/android/touch_overlay.c`: przelicza punkt
+z okna na obraz 640×480 tym samym prostokątem, w którym gra jest rysowana, więc
+klik trafia pod palec.
+
+**Pola po bokach (telefon).** Na szerokim ekranie obraz gry stoi pośrodku,
+a po bokach zostaje miejsce na półprzezroczystą gałkę (lewo — rusza kursorem)
+i duży LPM z mniejszym PPM nad nim (prawo). Te pola należą do okna gry, a nie
+do czarnych pasów SDL-a, bo BlueStacks ściskał dotyk z pasów do obrazu
+i przycisków nie dało się tam nacisnąć. W razie kłopotów na emulatorze zostaje
+bezpośredni klik i **Tab** (zmiana postaci).
+
+**Ekran 4:3 (tablet, rozłożony telefon).** Pasów nie ma, więc oba przyciski leżą
+na prawym brzegu obrazu, nad panelem ekwipunku. Gałki nie ma — kursor przesuwa się
+palcem po obrazie. Miejsce zasłonięte przyciskiem też da się kliknąć: przeciągnij
+tam kursor, zaczynając obok, i naciśnij duży przycisk.
 
 Pad Bluetooth/USB też działa (przez `SDL_GameController`), tak jak na
 handheldach.
@@ -155,7 +162,7 @@ sekretów (forki/PR) CI robi fallback na debug APK — nic się nie wywala.
 - **Build**: `app/jni/CMakeLists.txt` buduje `libmain.so` z tej samej listy
   źródeł co Makefile (`ENGINE_SRCS` + `SDL_PLATFORM_SRCS`) oraz `libSDL2.so`
   z submodułu. To androidowy odpowiednik `mk/<target>.mk`.
-- **HAL Androida**: `src/platform/android/{hooks_android,data_root_android,saf}.c`
+- **HAL Androida**: `src/platform/android/{hooks_android,data_root_android,saf,touch_layout,touch_overlay}.c`
   + gałąź `__ANDROID__` w `src/platform/sdl/system_sdl.c` (writable cwd +
   trap przycisku Wstecz). Patrz `docs/platform-hal.md`.
 - **Czytanie danych w miejscu (SAF)**: `saf.c` woła przez JNI

@@ -22,7 +22,8 @@
 # Exit codes:
 #   0 = all assertions passed
 #   1 = build artifact missing
-#   2 = data-dependent assertion failed (stages didn't load / no progress)
+#   2 = data-dependent assertion failed (no data / stages didn't load /
+#       no progress)
 #   3 = crash / sanitizer finding
 set -u
 
@@ -55,10 +56,13 @@ LOG=$(mktemp -t wacki-smoke.XXXXXX)
 mode=""; [[ "$BOOT_ONLY" == 1 ]] && mode=" (boot-only)"
 echo "[smoke] $BIN --headless for ${DUR}s$mode → $LOG"
 
-# Disable ASAN leak detection (we don't aim for leak-free yet) and bound the
-# runtime so CI never hangs. timeout returns 124 when it had to kill the
-# process (expected for a headless run that reaches the main loop).
-ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 \
+# Disable ASAN leak detection (never checked on Linux, where SDL and the audio
+# stack may report leaks of their own) and bound the runtime so CI never
+# hangs. timeout returns 124 when it had to kill the process (expected for a
+# headless run that reaches the main loop).
+# WACKI_LOG_LEVEL=info: release builds hide INFO by default, and the stage /
+# komnata checks below read those lines.
+ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 WACKI_LOG_LEVEL=info \
   timeout "$DUR" "$BIN" --headless >"$LOG" 2>&1
 RC=$?
 
@@ -68,6 +72,12 @@ RC=$?
 # no Dane_*.dta present). Anything else (134 SIGABRT, 139 SIGSEGV, …) is a crash.
 ok_rc="0 124 137 143"
 [[ "$BOOT_ONLY" == 1 ]] && ok_rc="0 1 124 137 143"
+if [[ "$RC" == 1 && "$BOOT_ONLY" != 1 ]]; then
+  echo "[smoke] FAIL — engine gave up during startup (no game data?)" >&2
+  tail -20 "$LOG"
+  rm "$LOG"
+  exit 2
+fi
 case " $ok_rc " in
   *" $RC "*) ;;
   *)
@@ -77,9 +87,12 @@ case " $ok_rc " in
     exit 3 ;;
 esac
 
-if grep -qE "AddressSanitizer|UndefinedBehaviorSanitizer.*runtime error|heap-buffer|stack-buffer|use-after-free" "$LOG"; then
+# UBSan reports "<file>:<line>:<col>: runtime error: ..." and carries on, so the
+# exit code says nothing. The line does not name the sanitizer.
+sanitizer_re='AddressSanitizer|UndefinedBehaviorSanitizer|: runtime error: '
+if grep -qE "$sanitizer_re" "$LOG"; then
   echo "[smoke] sanitizer finding(s):"
-  grep -E "AddressSanitizer|runtime error|heap-buffer|use-after-free" "$LOG" | head -10
+  grep -E "$sanitizer_re" "$LOG" | head -10
   rm "$LOG"
   exit 3
 fi
@@ -92,8 +105,10 @@ if [[ "$BOOT_ONLY" == 1 ]]; then
   exit 0
 fi
 
-KOMNATA_COUNT=$(grep -cE "^\[real\] komnata|^\[load-komnata\]" "$LOG" || true)
-STAGE_COUNT=$(grep -cE "^\[stage\] [1-5] @" "$LOG" || true)
+# Lines look like "[info/stage] 1 @ 0x00428220: ..." (src/scene/stage.c) and
+# "[info/load-komnata] 5 'maluch' ..." (src/scene/komnata.c).
+KOMNATA_COUNT=$(grep -cE "^\[[a-z]+/load-komnata\] [0-9]+ '" "$LOG" || true)
+STAGE_COUNT=$(grep -cE "^\[[a-z]+/stage\] [1-5] @" "$LOG" || true)
 
 echo "[smoke] stages parsed:   $STAGE_COUNT (expect ≥ 5)"
 echo "[smoke] komnata events:  $KOMNATA_COUNT"

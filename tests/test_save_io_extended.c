@@ -24,7 +24,7 @@
 
 extern WackiSaveFile g_save;
 extern void LoadSaveStateOrInitialize(void);
-extern void WriteSaveFile(void);
+extern int  WriteSaveFile(void);
 
 static char s_orig_cwd[1024];
 static char s_tmp_dir[1024];
@@ -95,27 +95,27 @@ TEST(all_settings_fields_persist)
     memset(&g_save, 0, sizeof g_save);
     g_save.magic = WACKI_SAVE_MAGIC;
     /* Set each settings field to a distinguishing value. */
-    g_save.settings.video_mode   = 2;
-    g_save.settings.sound_on     = 1;
-    g_save.settings.music_on     = 0;
-    g_save.settings.pad0         = 0;       /* always 0 */
-    g_save.settings.voice_on     = 0;
-    g_save.settings.subtitles_on = 1;
-    g_save.settings.dialogues_on = 0;
-    g_save.settings.pad1         = 0;
+    g_save.settings.video_mode       = 2;
+    g_save.settings.fades_on         = 1;
+    g_save.settings.all_sound_on     = 0;
+    g_save.settings.speakers_swapped = 1;
+    g_save.settings.stereo_on        = 0;
+    g_save.settings.full_rate_on     = 1;
+    g_save.settings.dialogues_on     = 0;
+    g_save.settings.format           = WACKI_SETTINGS_FORMAT;
 
     WriteSaveFile();
     memset(&g_save, 0xFF, sizeof g_save);   /* trash before reload */
     LoadSaveStateOrInitialize();
 
-    ASSERT_EQ(g_save.settings.video_mode,   2);
-    ASSERT_EQ(g_save.settings.sound_on,     1);
-    ASSERT_EQ(g_save.settings.music_on,     0);
-    ASSERT_EQ(g_save.settings.pad0,         0);
-    ASSERT_EQ(g_save.settings.voice_on,     0);
-    ASSERT_EQ(g_save.settings.subtitles_on, 1);
-    ASSERT_EQ(g_save.settings.dialogues_on, 0);
-    ASSERT_EQ(g_save.settings.pad1,         0);
+    ASSERT_EQ(g_save.settings.video_mode,       2);
+    ASSERT_EQ(g_save.settings.fades_on,         1);
+    ASSERT_EQ(g_save.settings.all_sound_on,     0);
+    ASSERT_EQ(g_save.settings.speakers_swapped, 1);
+    ASSERT_EQ(g_save.settings.stereo_on,        0);
+    ASSERT_EQ(g_save.settings.full_rate_on,     1);
+    ASSERT_EQ(g_save.settings.dialogues_on,     0);
+    ASSERT_EQ(g_save.settings.format, WACKI_SETTINGS_FORMAT);
 
     restore_test_cwd();
 }
@@ -129,8 +129,9 @@ TEST(settings_and_slots_persist_together)
     memset(&g_save, 0, sizeof g_save);
     g_save.magic = WACKI_SAVE_MAGIC;
     /* Non-default settings. */
-    g_save.settings.sound_on = 1;
-    g_save.settings.music_on = 0;
+    g_save.settings.fades_on     = 1;
+    g_save.settings.all_sound_on = 0;
+    g_save.settings.format       = WACKI_SETTINGS_FORMAT;
     /* Populate slot 3 + slot 7. */
     g_save.slots[3].stage_indicator = 42;
     g_save.slots[3].etap_id = 2;
@@ -144,8 +145,8 @@ TEST(settings_and_slots_persist_together)
     LoadSaveStateOrInitialize();
 
     /* Settings preserved. */
-    ASSERT_EQ(g_save.settings.sound_on, 1);
-    ASSERT_EQ(g_save.settings.music_on, 0);
+    ASSERT_EQ(g_save.settings.fades_on, 1);
+    ASSERT_EQ(g_save.settings.all_sound_on, 0);
 
     /* Slot 3 + 7 preserved; others empty. */
     ASSERT_EQ(g_save.slots[3].stage_indicator, 42);

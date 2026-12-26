@@ -22,7 +22,7 @@ params:
     - { action: "Ruch kursora", input: "gałka / krzyżak" }
     - { action: "Kliknięcie lewe", input: "A (dolny)" }
     - { action: "Kliknięcie prawe", input: "B (prawy)" }
-    - { action: "Menu pauzy", input: "START" }
+    - { action: "Pytanie o wyjście do menu", input: "START" }
     - { action: "Quick-save", input: "R1" }
     - { action: "Quick-load", input: "L1" }
     - { action: "Wyjście z gry", input: "START + SELECT" }
