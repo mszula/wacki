@@ -33,7 +33,7 @@ flowchart TB
     H -- tak --> I[flic_decode_frame<br/>FlushFrameToPrimary<br/>PlatformPumpEvents]
     I --> K{klik / klawisz / quit?}
     K -- tak --> L[plat_avi_audio_flush]
-    K -- nie --> O[poczekaj do końca frame_us]
+    K -- nie --> O[poczekaj do terminu klatki<br/>liczonego od pierwszej]
     O --> G
     L --> P[avi_close<br/>plat_avi_audio_end]
 ```
@@ -194,21 +194,30 @@ na dokładaniu kolejnych chunk'ów (`src/platform/ps2/audio_ps2.c`).
 ## Pacing
 
 ```c
-uint32_t t0 = SDL_GetTicks();
-flic_decode_frame(...);  FlushFrameToPrimary();  PlatformPumpEvents();
+if (frame_count == 0) clock_ms = SDL_GetTicks();
+flic_decode_frame(...);  ++frame_count;
+FlushFrameToPrimary();  PlatformPumpEvents();
 // skip / quit
 if (!g_no_pacing) {
-    uint32_t elapsed_ms = SDL_GetTicks() - t0;
-    if (elapsed_ms < target_ms) SDL_Delay(target_ms - elapsed_ms);
+    uint32_t due_ms  = clock_ms + frame_count * frame_us / 1000;
+    int32_t  late_ms = SDL_GetTicks() - due_ms;
+    if (late_ms > MAX_CATCH_UP_MS) clock_ms += late_ms;
+    else if (late_ms < 0)          SDL_Delay(-late_ms);
 }
 ```
 
-To deadline-aware sleep podobny do `EnginePaceFrame` w głównej pętli
-(zob. [architecture.md § 3](architecture.md#3-per-frame-tick-w-trakcie-gry)):
-czas pracy odejmuje się od przerwy. `target_ms` bierze się z `avih`
-(100000 albo 100110 µs, czyli ~10 fps). Wartość 0 albo powyżej 1 s jest
-traktowana jak uszkodzona i zastępowana 10 fps, bo w trakcie czekania gra
-nie czyta wejścia.
+Termin każdej klatki liczy się od pierwszej, a nie od poprzedniej.
+`SDL_Delay` budzi się kilka ms za późno i przy odliczaniu od poprzedniej
+klatki te spóźnienia się sumowały: obraz zostawał o całe sekundy za
+dźwiękiem, który device gra własnym, dokładnym tempem.
+
+Spóźniona klatka nie czeka, więc krótkie zacięcie nadrabia się samo. Przy
+spóźnieniu większym niż zapas audio (`MAX_CATCH_UP_MS` = 750 ms) dźwięk też
+już stanął, więc zamiast gonić przesuwa się zegar filmu.
+
+`frame_us` bierze się z `avih` (100000 albo 100110 µs, czyli ~10 fps).
+Wartość 0 albo powyżej 1 s jest traktowana jak uszkodzona i zastępowana
+10 fps, bo w trakcie czekania gra nie czyta wejścia.
 
 `--no-pacing` wyłącza czekanie całkowicie. `--test-cutscenes` włącza je samo.
 
@@ -245,7 +254,8 @@ drugim, bez mapy.
 - `tests/test_flic_decoder.c` — dekoder: COPY i BLACK rysują to, co trzeba,
   uszkodzone chunk'i nie wychodzą poza bufory
 - `tests/test_flic_stream.c` — przejście po AVI: zdrowy klip gra,
-  uszkodzone rozmiary kończą film, absurdalny czas klatki → 10 fps
+  uszkodzone rozmiary kończą film, absurdalny czas klatki → 10 fps,
+  spóźnione pobudki `SDL_Delay` się nie sumują
 - `tests/test_viewer_vflic.c` — osobny demuxer eksploratora assetów
 
 BRUN i DELTA_FLC nie mają testu porównującego obraz z wzorcem.

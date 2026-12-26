@@ -84,6 +84,11 @@ static inline uint16_t rd_u16(const uint8_t *p) {
 #define DEFAULT_FRAME_US            100000u
 #define MAX_FRAME_US                1000000u
 
+/* A frame later than this no longer hurries to catch up. The audio cushion
+ * has run dry by then, so the sound stopped too, and chasing the whole delay
+ * would put the picture ahead of it. */
+#define MAX_CATCH_UP_MS             AUDIO_CUSHION_MS
+
 /* ---- file reader (storage HAL) ----------------------------------------- *
  *
  * The streaming loop issues one read per movi sub-chunk (an 8-byte header
@@ -436,6 +441,7 @@ int PlayFlicAviFile(const char *path)
                          ? s.fps_us : DEFAULT_FRAME_US;
     int      frame_count = 0;          /* T29 — batch-test coverage report */
     int      skipped     = 0;          /* user aborted via click/key */
+    uint32_t clock_ms    = 0;          /* start of frame 0; long stalls move it */
 
     /* Consume input latched BEFORE playback began so it can't abort the
      * cutscene on frame 0. The per-stage "transition" AVI (Dane_22 / 32 /
@@ -465,7 +471,7 @@ int PlayFlicAviFile(const char *path)
         VidFrame vf;
         if (!ring_pop(&s, &vf)) break;     /* EOF — nothing left to show */
 
-        uint32_t t0 = SDL_GetTicks();
+        if (frame_count == 0) clock_ms = SDL_GetTicks();
         flic_decode_frame(vf.data, vf.size, s.width, s.height);
         free(vf.data);
         ++frame_count;
@@ -486,7 +492,14 @@ int PlayFlicAviFile(const char *path)
         }
 
         if (!g_no_pacing) {
-            uint32_t target_ms = frame_us / 1000;
+            /* Every deadline is counted from the first frame, not from the
+             * previous one. SDL_Delay wakes up a few ms late, and counted
+             * frame by frame that adds up: the picture fell seconds behind
+             * the sound, which the device plays at its own exact rate. */
+            uint32_t due_ms = clock_ms +
+                              (uint32_t)((uint64_t)frame_count * frame_us / 1000);
+            int32_t  late_ms = (int32_t)(SDL_GetTicks() - due_ms);
+            if (late_ms > MAX_CATCH_UP_MS) clock_ms += (uint32_t)late_ms;
             /* Where the audio device can't buffer a whole frame interval
              * (PS2 audsrv's ring is ~53 ms), spend the inter-frame wait
              * PUMPING — each chunk is fed to the device (which self-paces by
@@ -494,14 +507,12 @@ int PlayFlicAviFile(const char *path)
              * ahead (cap keeps audio from outrunning the picture). Otherwise
              * the device FIFO already holds the cushion, so just sleep. */
             if (plat_avi_audio_needs_pump()) {
-                while (SDL_GetTicks() - t0 < target_ms) {
+                while ((int32_t)(due_ms - SDL_GetTicks()) > 0) {
                     if (!s.eof && s.r_count < 3) stream_pump_one(&s);
                     else SDL_Delay(1);
                 }
-            } else {
-                uint32_t elapsed_ms = SDL_GetTicks() - t0;
-                if (elapsed_ms < target_ms)
-                    SDL_Delay(target_ms - elapsed_ms);
+            } else if (late_ms < 0) {
+                SDL_Delay((uint32_t)-late_ms);
             }
         }
     }

@@ -8,7 +8,8 @@
  * brings no symbols into the test binary that another suite may stub too.
  *
  * Every damaged clip here made the player loop forever, wait for over an
- * hour or carry on from a wrong offset.
+ * hour or carry on from a wrong offset. The pacing tests run on a fake clock
+ * that only SDL_Delay and a simulated stall move.
  */
 
 #define PlayFlicAviFile              stream_test_play
@@ -44,6 +45,11 @@ static uint32_t s_clip_len;
 static uint32_t s_clip_pos;
 static int      s_frames_shown;
 static uint32_t s_waited_ms;
+static uint32_t s_now_ms;
+static uint32_t s_oversleep_ms;   /* how late SDL_Delay wakes up */
+static int      s_stall_frame;    /* 1-based frame that takes s_stall_ms */
+static uint32_t s_stall_ms;
+static int      s_needs_pump;
 static int      s_audio_rate;
 static int      s_audio_bytes;
 
@@ -52,11 +58,14 @@ uint8_t  g_lmb_clicked;
 uint8_t  g_rmb_clicked;
 uint16_t g_key_state;
 
-void FlushFrameToPrimary(void) { ++s_frames_shown; }
+void FlushFrameToPrimary(void)
+{
+    if (++s_frames_shown == s_stall_frame) s_now_ms += s_stall_ms;
+}
 void PlatformPumpEvents(void)  {}
 int  PlatformShouldQuit(void)  { return 0; }
-void SDL_Delay(uint32_t ms)    { s_waited_ms += ms; }
-uint32_t SDL_GetTicks(void)    { return 0; }
+void SDL_Delay(uint32_t ms)    { s_waited_ms += ms; s_now_ms += ms + s_oversleep_ms; }
+uint32_t SDL_GetTicks(void)    { return s_now_ms; }
 
 int plat_flic_open(const char *path) { (void)path; s_clip_pos = 0; return 1; }
 uint32_t plat_flic_read(void *dst, uint32_t n)
@@ -81,7 +90,7 @@ void plat_avi_audio_end(void) {}
 int  plat_avi_audio_is_open(void) { return s_audio_rate != 0; }
 int  plat_avi_audio_below_cushion(unsigned ms) { (void)ms; return 0; }
 void plat_avi_audio_flush(void) {}
-int  plat_avi_audio_needs_pump(void) { return 0; }
+int  plat_avi_audio_needs_pump(void) { return s_needs_pump; }
 
 /* ---- clip builder -------------------------------------------------------- *
  *
@@ -157,6 +166,16 @@ static void build_clip(void)
     close_list(s_at_movi);
 }
 
+/* Put more frames at the end of the movi list. */
+static void add_frames(int count)
+{
+    for (int i = 0; i < count; ++i) {
+        add_chunk("00dc", VIDEO_BYTES);
+        s_clip_len += VIDEO_BYTES;
+    }
+    close_list(s_at_movi);
+}
+
 static int play_clip(void)
 {
     uint8_t *saved = g_back_shadow;
@@ -164,6 +183,7 @@ static int play_clip(void)
     g_back_shadow  = frame;
     s_frames_shown = 0;
     s_waited_ms    = 0;
+    s_now_ms       = 0;
     s_audio_rate   = 0;
     s_audio_bytes  = 0;
     int played = PlayFlicAviFile("clip");
@@ -239,6 +259,57 @@ TEST(absurd_frame_time_falls_back_to_the_default)
     ASSERT_EQ(s_waited_ms, 2 * DEFAULT_FRAME_US / 1000);
 }
 
+/* ---- pacing -------------------------------------------------------------- */
+
+#define PACED_FRAMES     20
+#define FRAME_MS         (FRAME_US / 1000)
+#define PACED_CLIP_MS    (PACED_FRAMES * FRAME_MS)
+#define OVERSLEEP_MS     3u
+#define STALL_AT_FRAME   5
+
+/* Play PACED_FRAMES frames and return how long that took on the fake clock. */
+static uint32_t paced_clip_ms(int needs_pump, uint32_t oversleep_ms, uint32_t stall_ms)
+{
+    build_clip();
+    add_frames(PACED_FRAMES - 2);
+    s_needs_pump   = needs_pump;
+    s_oversleep_ms = oversleep_ms;
+    s_stall_frame  = STALL_AT_FRAME;
+    s_stall_ms     = stall_ms;
+    play_clip();
+    s_needs_pump   = 0;
+    s_oversleep_ms = 0;
+    s_stall_frame  = 0;
+    return s_now_ms;
+}
+
+TEST(late_wakeups_do_not_add_up)
+{
+    /* Only the last wakeup may be late, not the sum of all of them. */
+    for (int needs_pump = 0; needs_pump <= 1; ++needs_pump) {
+        uint32_t ms = paced_clip_ms(needs_pump, OVERSLEEP_MS, 0);
+        ASSERT_EQ(s_frames_shown, PACED_FRAMES);
+        ASSERT_TRUE(ms >= PACED_CLIP_MS);
+        ASSERT_TRUE(ms <= PACED_CLIP_MS + OVERSLEEP_MS);
+    }
+}
+
+TEST(short_stall_is_made_up_for)
+{
+    /* The sound played on from its cushion, so the picture has to catch up. */
+    for (int needs_pump = 0; needs_pump <= 1; ++needs_pump)
+        ASSERT_EQ(paced_clip_ms(needs_pump, 0, AUDIO_CUSHION_MS / 2), PACED_CLIP_MS);
+}
+
+TEST(stall_longer_than_the_cushion_moves_the_clock)
+{
+    /* The stalled frame uses up its own interval, the rest keep theirs. */
+    const uint32_t stall_ms = AUDIO_CUSHION_MS * 4;
+    for (int needs_pump = 0; needs_pump <= 1; ++needs_pump)
+        ASSERT_EQ(paced_clip_ms(needs_pump, 0, stall_ms),
+                  PACED_CLIP_MS - FRAME_MS + stall_ms);
+}
+
 SUITE(flic_stream)
 {
     RUN_TEST(intact_clip_plays);
@@ -247,4 +318,7 @@ SUITE(flic_stream)
     RUN_TEST(wrapping_chunk_size_in_movi_ends_the_clip);
     RUN_TEST(oversized_movi_list_is_cut_to_the_file);
     RUN_TEST(absurd_frame_time_falls_back_to_the_default);
+    RUN_TEST(late_wakeups_do_not_add_up);
+    RUN_TEST(short_stall_is_made_up_for);
+    RUN_TEST(stall_longer_than_the_cushion_moves_the_clock);
 }
