@@ -6,6 +6,10 @@ on:
     paths:
       - 'website/**'
       - '.github/workflows/pages.yml'
+  # Once a day, to pick up new itch.io devlogs and the itch.io download count:
+  # both are read at build time.
+  schedule:
+    - cron: '17 5 * * *'
   # Tagged releases redeploy via `gh workflow run pages.yml --ref master`
   # from the build workflow's release job — NOT a `release: published`
   # trigger. That event never fires here (it's raised by the release
@@ -74,6 +78,28 @@ jobs:
           # rendered into the hero. Empty when there is no release yet.
           echo "HUGO_PARAMS_RELVER=$TAG" >> "$GITHUB_ENV"
           echo "HUGO_PARAMS_RELDATE=$DATE" >> "$GITHUB_ENV"
+
+      # Total downloads on itch.io, for the stats page. The key is the one that
+      # butler uploads with. Without it (forks), or when itch.io doesn't answer,
+      # the page counts GitHub alone — never a reason to fail the deploy. curl
+      # gets the key on stdin, not on the command line.
+      - name: Resolve itch.io downloads (stats page)
+        env:
+          ITCH_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          set -uo pipefail
+          N=""
+          if [ -n "$ITCH_API_KEY" ]; then
+            export ITCH_URL="$(sed -nE 's/^itchUrl *= *"([^"]+)".*/\1/p' website/hugo.toml)"
+            N="$(printf 'header = "Authorization: Bearer %s"\n' "$ITCH_API_KEY" |
+              curl -fsS --retry 3 --max-time 20 -K - https://api.itch.io/profile/games |
+              jq -r '.games[]? | select(.url == env.ITCH_URL) | .downloads_count')" || N=""
+            case "$N" in
+              ''|*[!0-9]*) echo "::warning::no download count from itch.io"; N="" ;;
+            esac
+          fi
+          echo "itch.io downloads: ${N:-(unknown)}"
+          echo "HUGO_PARAMS_ITCHDOWNLOADS=$N" >> "$GITHUB_ENV"
 
       - name: Build with Hugo
         run: hugo --source website --minify --gc

@@ -46,6 +46,11 @@
     ? window.WACKI_FAMILIES
     : FALLBACK_FAMILIES;
 
+  // itch.io downloads, baked in at build time as one number for the whole game.
+  // Added when rendering, not in aggregate(), so the cached GitHub data never
+  // carries an old itch.io number. 0 = unknown: the page is GitHub only.
+  var ITCH = window.WACKI_ITCH || { downloads: 0, url: "" };
+
   function platformFor(assetName) {
     var n = (assetName || "").toLowerCase();
     for (var i = 0; i < PLATFORMS.length; i++) {
@@ -149,8 +154,8 @@
     return "wydań";
   }
 
-  // `total` is the GRAND total — both the bar width and the % label are a
-  // share of all downloads, so the platform/release bars add up to 100%.
+  // `total` is the sum of the whole list — both the bar width and the % label
+  // are a share of it, so each list of bars adds up to 100%.
   function bar(label, icon, count, total, color, href) {
     var pct = total > 0 ? (count / total) * 100 : 0;
     var pctTxt = count > 0 && pct < 1 ? "<1%" : Math.round(pct) + "%";
@@ -181,11 +186,15 @@
     el("stats-state").hidden = true;
     el("stats-body").hidden = false;
 
+    // data.total is GitHub alone; the lists below that split it by platform,
+    // family and release stay a share of that.
+    var grandTotal = data.total + ITCH.downloads;
+
     // hero total
-    countUp(el("total-num"), data.total);
+    countUp(el("total-num"), grandTotal);
 
     // quick stat cards
-    el("sc-total").textContent = fmt(data.total);
+    el("sc-total").textContent = fmt(grandTotal);
     el("sc-releases-num").textContent = fmt(data.releaseCount);
     el("sc-releases-word").textContent = plReleases(data.releaseCount);
     el("sc-latest").textContent = data.latest ? data.latest.tag : "—";
@@ -195,7 +204,7 @@
       el("sc-top").textContent = top.meta.label;
     }
 
-    // platform bars — width & % are a share of the grand total
+    // platform bars — width & % are a share of the GitHub total
     var pHost = el("platform-bars");
     pHost.innerHTML = "";
     data.platforms.forEach(function (p) {
@@ -208,7 +217,7 @@
     // rolled up into the families from data/families.yaml as one 100%-stacked
     // bar. Families with zero downloads are dropped so it shows only what
     // people actually play on. Percentages are a share of this sum (which
-    // equals the grand total once every platform maps to a family).
+    // equals the GitHub total once every platform maps to a family).
     var famSum = 0;
     FAMILIES.forEach(function (f) { famSum += data.byKind[f.key] || 0; });
     var splitBar = el("split-bar");
@@ -245,13 +254,27 @@
       splitLegend.appendChild(item);
     });
 
-    // per-release bars (already latest-first from API) — share of grand total
+    // per-release bars (already latest-first from API) — share of GitHub total
     var rHost = el("release-bars");
     rHost.innerHTML = "";
     data.perRelease.forEach(function (r) {
       var label = r.tag + (r.prerelease ? "  ·  pre" : "");
       rHost.appendChild(bar(label, null, r.count, data.total, "#1d1608", r.url));
     });
+
+    // GitHub vs itch.io — share of the grand total
+    if (ITCH.downloads > 0) {
+      var sHost = el("source-bars");
+      sHost.innerHTML = "";
+      sHost.appendChild(
+        bar("GitHub", null, data.total, grandTotal, "#1d1608", "https://github.com/" + REPO + "/releases")
+      );
+      sHost.appendChild(
+        bar("itch.io", null, ITCH.downloads, grandTotal, "#e0431a", ITCH.url)
+      );
+      el("source-section").hidden = false;
+      el("itch-note").hidden = false;
+    }
 
     // footer note timestamp
     var stamp = new Date();

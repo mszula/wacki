@@ -74,8 +74,8 @@
     <div class="wrap">
       <h2 class="h2"><span class="h2__tag">01</span> Wg platformy</h2>
       <p class="section__sub">
-        Na czym ludzie grają. Procent = udział danej platformy w łącznej
-        liczbie pobrań.
+        Na czym ludzie grają. Procent = udział danej platformy w pobraniach
+        z GitHuba.
       </p>
       <div class="bars" id="platform-bars"></div>
     </div>
@@ -108,16 +108,33 @@
     </div>
   </section>
 
+  {{- /* Filled in by stats.js; stays hidden when the build had no itch.io
+         number (local preview, forks, itch.io down). */}}
+  <section class="section" id="source-section" hidden>
+    <div class="wrap">
+      <h2 class="h2"><span class="h2__tag">04</span> Skąd pobierają</h2>
+      <p class="section__sub">
+        Itch.io podaje tylko jedną liczbę dla całej gry, dlatego te pobrania
+        są w sumie łącznej, ale nie w podziale na platformy i wydania.
+      </p>
+      <div class="bars" id="source-bars"></div>
+    </div>
+  </section>
+
   <p class="stats-note">
     Dane pobrane na żywo z <code>api.github.com</code> o godz.
     <strong id="stats-stamp">—</strong>. Liczone są tylko pobrania paczek
     z <a href="https://github.com/mszula/wacki/releases" target="_blank" rel="noopener">Wydań</a>
     (bez klonów repozytorium i odwiedzin strony).
+    <span id="itch-note" hidden>Do sumy dochodzą pobrania z itch.io, odświeżane raz dziennie.</span>
   </p>
 </main>
 {{ end }}
 
 {{ define "scripts" }}
 {{ partial "families-data.html" . }}
+{{- /* Total itch.io downloads, from HUGO_PARAMS_ITCHDOWNLOADS (pages.yml). The
+       itch.io API needs a key, so the browser can't ask for it itself. */}}
+<script>window.WACKI_ITCH = {{ dict "downloads" (int (site.Params.itchdownloads | default 0)) "url" site.Params.itchUrl | jsonify | safeJS }};</script>
 <script src="{{ "stats.js" | relURL }}?v={{ site.Params.assetver }}"></script>
 {{ end }}

@@ -7,6 +7,7 @@
 [![License](https://img.shields.io/github/license/mszula/wacki?style=flat-square&label=license&color=blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/mszula/wacki?style=flat-square&label=stars&logo=github&logoColor=white)](../../stargazers)
 [![Website](https://img.shields.io/badge/website-mszula.github.io%2Fwacki-0a66c2?style=flat-square&logo=githubpages&logoColor=white)](https://mszula.github.io/wacki/)
+[![News](https://img.shields.io/badge/news-itch.io-fa5c5c?style=flat-square&logo=itchdotio&logoColor=white)](https://mszula.itch.io/wacki/devlog)
 
 A faithful, cross-platform port of **Wacki: Kosmiczna rozgrywka**
 (1998) — a Polish point-and-click adventure — reconstructed from the
@@ -21,6 +22,10 @@ reason the rest of this README is in Polish too.
 > **Najszybszy start:** wejdź na **[mszula.github.io/wacki](https://mszula.github.io/wacki/)**
 > — wybierz swój sprzęt i przejdź ilustrowaną instrukcję krok po kroku.
 > Ten README to skrócona wersja tego samego.
+>
+> **Newsy:** o nowych wersjach piszę na
+> **[mszula.itch.io/wacki](https://mszula.itch.io/wacki)**. Zaobserwuj tam grę,
+> a dostaniesz powiadomienie.
 
 ## 👽 O grze
 
@@ -61,7 +66,8 @@ itd. — znajdują się w katalogu [`docs/`](docs/). To dokumentacja
 
 ## ▶️ Wybierz platformę
 
-Gotowe paczki są w zakładce [**Releases**](../../releases). Pełne,
+Gotowe paczki są w zakładce [**Releases**](../../releases), a te same
+wersje znajdziesz też na [itch.io](https://mszula.itch.io/wacki). Pełne,
 ilustrowane przewodniki (pobieranie → dane → sterowanie →
 rozwiązywanie problemów) żyją na stronie — linki w tabeli. Skrócone
 instrukcje masz tu niżej, rozwijane per platforma.

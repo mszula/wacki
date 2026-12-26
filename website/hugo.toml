@@ -22,16 +22,24 @@ disableKinds = ["taxonomy", "term", "RSS"]
 [markup.highlight]
 codeFences = false
 
+# Remote files (the itch.io devlog feed) are cached forever by default, which
+# would freeze the news in a local preview. CI starts with an empty cache.
+[caches.getresource]
+maxAge = "1h"
+
 [params]
 author = "Mateusz Szuła"
 description = "Wierny, otwarty port polskiej gry przygodowej Wacki: Kosmiczna rozgrywka (1998). Przejdziesz ją w całości na PC, handheldach i konsolach."
 # Single place for the GitHub repo slug — used to build release/download links
 # across templates (platform grid, subpages, footer). Change once, not in 12 spots.
 repo = "mszula/wacki"
+# The game's page on itch.io: news (devlogs), comments and a mirror of the
+# downloads. No trailing slash.
+itchUrl = "https://mszula.itch.io/wacki"
 
 # Cache-buster appended to styles.css/main.js/stats.* — bump on every CSS/JS
 # change so browsers (and the local preview) don't serve a stale build.
-assetver = "20260622b"
+assetver = "20261226"
 
 # Where the (1998, out-of-print) game can be downloaded as abandonware. Used by
 # the FAQ, the platform-page disc callout and the hub notice so the framing +

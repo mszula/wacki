@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
-# Push a GitHub release's archives to the itch.io page (mszula/wacki) by hand —
-# the same thing the CI `release` job does on a v* tag, but for a release that
-# was tagged BEFORE the CI butler step existed (e.g. backfilling v1.2.3), or any
-# other one-off. Idempotent: re-running just re-pushes the same channels.
+# Push a release's archives to the itch.io page (mszula/wacki), one channel per
+# platform. The CI `release` job runs it on a v* tag; run it by hand for a
+# one-off, e.g. to backfill an older release. Idempotent: re-running just
+# re-pushes the same channels.
 #
-# Auth: butler reads the itch.io key from $BUTLER_API_KEY. The key never appears
-# in this script — pass it in the environment of the single invocation:
+# Usage:
+#   BUTLER_API_KEY='<your itch key>' itch/push-release.sh [--dry-run] [tag [dir]]
 #
-#   BUTLER_API_KEY='<your itch key>' itch/push-release.sh [tag]
+# `tag` defaults to the latest GitHub release. `dir` is a folder that already
+# holds the archives (CI); without it they are downloaded from the release.
+# --dry-run lists what each channel would get, uploads nothing, needs no key.
 #
-# `tag` defaults to the latest GitHub release. Get a key at
+# Auth: butler reads the itch.io key from $BUTLER_API_KEY. Get one at
 # itch.io -> Settings -> API keys (the same value as the BUTLER_API_KEY repo
 # secret used by CI).
 set -euo pipefail
 
-: "${BUTLER_API_KEY:?set BUTLER_API_KEY (itch.io -> Settings -> API keys)}"
+dry_run=()
+if [ "${1:-}" = "--dry-run" ]; then dry_run=(--dry-run); shift; fi
+if [ "${#dry_run[@]}" -eq 0 ]; then
+  : "${BUTLER_API_KEY:?set BUTLER_API_KEY (itch.io -> Settings -> API keys)}"
+fi
 TAG="${1:-$(gh release view --json tagName -q .tagName)}"
 echo "Pushing release $TAG -> mszula/wacki"
 
@@ -39,24 +45,38 @@ if ! command -v butler >/dev/null 2>&1; then
 fi
 "$BUTLER" -V
 
-# ---- download the release archives -----------------------------------------
+# ---- get the release archives ----------------------------------------------
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-echo "-> downloading $TAG assets"
-gh release download "$TAG" -D "$work" \
-  -p 'wacki-*.tar.gz' -p 'wacki-*.zip' -p 'wacki-*.apk'
+src="${2:-}"
+if [ -z "$src" ]; then
+  src="$work/archives"
+  echo "-> downloading $TAG assets"
+  gh release download "$TAG" -D "$src" \
+    -p 'wacki-*.tar.gz' -p 'wacki-*.zip' -p 'wacki-*.apk'
+fi
 
 # ---- push each archive to its channel --------------------------------------
 # itch reads osx/linux/windows/android as platform tags; the handheld + console
 # channels (miyoo/portmaster/ps2) are plain labels. Channels auto-create on the
 # first push. --userversion stamps the tag so the page shows the version.
+#
+# butler looks inside a .zip as if it were a folder, but takes a .tar.gz for one
+# opaque file: the itch app then finds nothing to launch and downloads every
+# update whole. So the tarballs are pushed unpacked.
 push() {
-  if [ -f "$work/$1" ]; then
-    echo "-> $1 -> mszula/wacki:$2"
-    "$BUTLER" push "$work/$1" "mszula/wacki:$2" --userversion "$TAG"
-  else
-    echo "::warning:: skip $2 — $1 not in release $TAG"
+  local from="$src/$1" channel="$2"
+  if [ ! -f "$from" ]; then
+    echo "::warning::itch upload skipped for $channel — $1 not found in $TAG"
+    return
   fi
+  echo "-> $1 -> mszula/wacki:$channel"
+  if [[ "$1" == *.tar.gz ]]; then
+    mkdir -p "$work/$channel"
+    tar xzf "$from" -C "$work/$channel"
+    from="$work/$channel"
+  fi
+  "$BUTLER" push ${dry_run[@]+"${dry_run[@]}"} "$from" "mszula/wacki:$channel" --userversion "$TAG"
 }
 push wacki-macos-arm64.tar.gz   osx
 push wacki-linux-x86_64.tar.gz  linux
@@ -66,4 +86,8 @@ push wacki-portmaster.zip       portmaster
 push wacki-ps2.zip              ps2
 push wacki-android.apk          android
 
-echo "OK — check the Uploads on https://mszula.itch.io/wacki"
+if [ "${#dry_run[@]}" -gt 0 ]; then
+  echo "Dry run — nothing was uploaded"
+else
+  echo "OK — check the Uploads on https://mszula.itch.io/wacki"
+fi
