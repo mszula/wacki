@@ -661,6 +661,15 @@ jobs:
           body_path: RELEASE_NOTES.md
           fail_on_unmatched_files: true
 
+      # Post to the Discord news channel. Skips itself when the secret is
+      # unset (forks); the release is already out, so a Discord hiccup
+      # must not fail the job or hold back the itch.io upload below.
+      - name: Announce on Discord
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: tools/discord-release.sh "${GITHUB_REF_NAME}"
+
       # ---- mirror the same archives to itch.io (butler) ------------
       # Push each per-platform archive to its own channel under
       # mszula/wacki. itch reads the channel names windows / linux / osx /

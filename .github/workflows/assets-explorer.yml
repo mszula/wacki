@@ -225,3 +225,19 @@ jobs:
             - macOS arm64 — `.zip` with `Wacki Assets Explorer.app` (SDL2 bundled)
 
             See the included `README.md` for usage.
+
+      # Post to the Discord news channel. The script lists the commits since
+      # the previous viewer tag, hence the full history. It skips itself when
+      # the secret is unset (forks). The release is out by now, so a failure
+      # in these two steps must not fail the job.
+      - uses: actions/checkout@v7
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          path: source
+
+      - name: Announce on Discord
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: source/tools/discord-release.sh "${GITHUB_REF_NAME}"
