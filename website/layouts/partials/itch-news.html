@@ -1,0 +1,59 @@
+{{- /* The latest devlogs from itch.io, read from the page's RSS feed at build
+       time (the feed has no CORS header, so the browser can't fetch it). They
+       are links only: the posts live on itch.io, where readers can follow the
+       game. pages.yml rebuilds the site daily to pick up new ones. When the
+       feed can't be read, the section is left out and the build goes on. */ -}}
+{{- $max := 3 -}}
+{{- $months := slice "stycznia" "lutego" "marca" "kwietnia" "maja" "czerwca" "lipca" "sierpnia" "września" "października" "listopada" "grudnia" -}}
+{{- $posts := slice -}}
+{{- with try (resources.GetRemote (printf "%s/devlog.rss" site.Params.itchUrl)) -}}
+  {{- with .Err -}}
+    {{- warnf "itch.io devlog feed: %s" . -}}
+  {{- else with .Value -}}
+    {{- with try (transform.Unmarshal .) -}}
+      {{- with .Err -}}
+        {{- warnf "itch.io devlog feed: %s" . -}}
+      {{- else with .Value.channel.item -}}
+        {{- /* A feed with one post gives a map instead of a list. */ -}}
+        {{- $posts = cond (reflect.IsMap .) (slice .) . -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- warnf "itch.io devlog feed: not found" -}}
+  {{- end -}}
+{{- end -}}
+{{- with first $max $posts }}
+  <section class="section section--alt" id="newsy">
+    <div class="wrap">
+      <h2 class="h2"><span class="h2__tag">08</span> Co nowego</h2>
+      <div class="news">
+        {{- range . }}
+        {{- $d := time.AsTime .pubDate }}
+        <a
+          class="news__post"
+          href="{{ .link }}"
+          target="_blank"
+          rel="noopener"
+          data-umami-event="itch-post"
+        >
+          <time class="news__date" datetime="{{ $d.Format "2006-01-02" }}"
+            >{{ $d.Day }} {{ index $months (sub (int $d.Month) 1) }} {{ $d.Year }}</time
+          >
+          <h3 class="news__title">{{ .title }}</h3>
+          <p class="news__lead">{{ .description | plainify | htmlUnescape | truncate 130 }}</p>
+        </a>
+        {{- end }}
+      </div>
+      <p class="cards__foot">
+        Wszystkie wpisy są
+        <a
+          href="{{ site.Params.itchUrl }}/devlog"
+          target="_blank"
+          rel="noopener"
+          data-umami-event="itch-devlog"
+          >na itch.io</a
+        >. Zaobserwuj tam grę, a dostaniesz powiadomienie o każdym nowym.
+      </p>
+    </div>
+  </section>
+{{ end -}}
