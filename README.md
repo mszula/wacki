@@ -8,6 +8,7 @@
 [![Stars](https://img.shields.io/github/stars/mszula/wacki?style=flat-square&label=stars&logo=github&logoColor=white)](../../stargazers)
 [![Website](https://img.shields.io/badge/website-mszula.github.io%2Fwacki-0a66c2?style=flat-square&logo=githubpages&logoColor=white)](https://mszula.github.io/wacki/)
 [![News](https://img.shields.io/badge/news-itch.io-fa5c5c?style=flat-square&logo=itchdotio&logoColor=white)](https://mszula.itch.io/wacki/devlog)
+[![Discord](https://img.shields.io/badge/chat-discord.dx9.eu-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.dx9.eu/)
 
 A faithful, cross-platform port of **Wacki: Kosmiczna rozgrywka**
 (1998) — a Polish point-and-click adventure — reconstructed from the
