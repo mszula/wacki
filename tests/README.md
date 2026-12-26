@@ -98,7 +98,7 @@ and PR — see [CI integration](#ci-integration).
 | `touch_layout` | 3 | Android picture + button geometry on many screen shapes | `src/platform/android/touch_layout.c` |
 | `config` | 4 | `WACKI_*` display variables over `wacki.cfg` | `src/config.c` |
 | `virtual_cursor` | 6 | Hand-over between mouse and keys / pad, screen edges, speed ramp | `src/platform/sdl/virtual_cursor.c` |
-| `flic_stream` | 6 | AVI walk of the cutscene player on clips in memory: damaged sizes end the clip, absurd frame time falls back | `src/flic.c` |
+| `flic_stream` | 9 | AVI walk of the cutscene player on clips in memory: damaged sizes end the clip, absurd frame time falls back; pacing on a fake clock: late wakeups do not add up, a short stall is made up for, a long one moves the clock | `src/flic.c` |
 | `viewer_vflic` | 5 | AVI demuxer of the Assets Explorer: damaged sizes, audio chunk past the end | `assets-explorer/src/vflic.c` |
 | `actor_walk` | 15 | Waypoint walks around a wall, frozen/held heroes, which walks a click cuts short, perspective scale | `src/actor/walker.c`, `src/scene/actor_walk.c` |
 | `dialog_stack` | 8 | Op 0x52/0x53: speakers get their old look back, also with nested scripts and a room load | `src/text/dialog.c`, `src/vm/main.c` |
