@@ -31,12 +31,6 @@
 {{- $repo := site.Params.repo -}}
 {{- $fam := index (where hugo.Data.families "key" .Params.familyKey) 0 -}}
 {{- $dl := printf "https://github.com/%s/releases/latest/download/%s" $repo .Params.asset -}}
-{{- /* Split the body into a friendly part and a "for the keen" technical part
-       on the <!--tech--> marker. Gamers get the welcoming half up top; the
-       nitty-gritty (file search order, CLI flags, logs) goes in a collapsible. */ -}}
-{{- $parts := split .RawContent "<!--tech-->" -}}
-{{- $intro := index $parts 0 -}}
-{{- $tech := cond (gt (len $parts) 1) (index $parts 1) "" -}}
 
 <section class="phero phero--platform">
   <div class="wrap">
@@ -77,112 +71,5 @@
   </div>
 </section>
 
-<main>
-  <section class="section">
-    <div class="wrap wrap--narrow">
-      <div class="callout callout--disc">
-        <div class="callout__icon">📀</div>
-        <div>
-          <h3>Najpierw — pliki gry</h3>
-          <p>
-            Port to sam silnik (legalnie i za darmo); dane bierzesz z gry
-            <em>Wacki</em> — pliki <code>Dane_*.dta</code>. Masz oryginalną
-            płytę? Idealnie. Jeśli nie, to klasyk z 1998 r. dawno poza
-            sprzedażą — pełną wersję ściągniesz jako abandonware z
-            <a
-              href="{{ site.Params.archiveUrl }}"
-              target="_blank"
-              rel="noopener"
-              data-umami-event="dane-archive"
-              >Internet Archive</a
-            >. Jak dorzucić pliki — mówi instrukcja niżej.
-          </p>
-        </div>
-      </div>
-
-      <div class="prose prose--guide">{{ $intro | markdownify }}</div>
-    </div>
-  </section>
-
-  <section class="section section--alt">
-    <div class="wrap wrap--narrow">
-      <h2 class="h2">🎮 Sterowanie</h2>
-      <div class="ctrl ctrl--guide">
-        <table class="ktab">
-          <tbody>
-            {{ range .Params.controls }}
-            <tr>
-              <td>{{ .action }}</td>
-              <td><kbd>{{ .input }}</kbd></td>
-            </tr>
-            {{ end }}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  {{ if $tech }}
-  <section class="section">
-    <div class="wrap wrap--narrow">
-      <details class="techbox">
-        <summary>
-          <span class="techbox__title">🔧 Dla chętnych — szczegóły techniczne</span>
-          <span class="techbox__hint">wymagania, ścieżki, opcje, logi</span>
-        </summary>
-        <div class="techbox__body">
-          {{ with .Params.requirements }}
-          <h3>Czego potrzebujesz</h3>
-          <ul class="checklist">
-            {{ range . }}<li>{{ . }}</li>{{ end }}
-          </ul>
-          {{ end }}
-          {{ with .Params.devices }}
-          <p class="pcol__devhead">Obsługiwane urządzenia:</p>
-          <ul class="checklist checklist--dev">
-            {{ range . }}<li>{{ . }}</li>{{ end }}
-          </ul>
-          {{ end }}
-          <div class="prose prose--guide">{{ $tech | markdownify }}</div>
-          {{ with .Params.logPath }}
-          <p class="techbox__log">📄 Gdzie są logi: {{ . | markdownify }}</p>
-          {{ end }}
-        </div>
-      </details>
-    </div>
-  </section>
-  {{ end }}
-
-  <section class="section section--alt">
-    <div class="wrap wrap--narrow">
-      <div class="callout callout--save">
-        <div class="callout__icon">💾</div>
-        <div>
-          <h3>Zacznij tu, dokończ gdzie indziej</h3>
-          <p>
-            Twój zapis działa wszędzie — możesz zacząć etap na {{ .Title }}, a
-            dokończyć na telefonie, handheldzie czy innym pececie. Plik
-            <code>Wacki.sav</code> jest zgodny nawet z oryginałem z 1998 r.
-            Szczegóły formatu są
-            <a
-              href="https://github.com/{{ site.Params.repo }}/blob/master/docs/save-file.md"
-              target="_blank"
-              rel="noopener"
-              >w dokumentacji</a
-            >.
-          </p>
-        </div>
-      </div>
-
-      <nav class="pnav" aria-label="Dalej">
-        <a class="btn btn--ghost" href="{{ (site.GetPage "/platformy").RelPermalink }}"
-          >← Inne platformy</a
-        >
-        <a class="btn btn--ghost" href="{{ site.Home.RelPermalink }}#faq"
-          >Najczęstsze pytania</a
-        >
-      </nav>
-    </div>
-  </section>
-</main>
+{{ partial "platform-guide.html" . }}
 {{ end }}

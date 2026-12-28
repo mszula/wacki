@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/mszula/wacki?sort=semver&style=flat-square&label=release&color=6f42c1)](../../releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mszula/wacki/total?style=flat-square&label=downloads&color=44cc11&logo=github&logoColor=white)](../../releases)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows%20%C2%B7%20Android%20%C2%B7%20Miyoo%20%C2%B7%20PortMaster%20%C2%B7%20PS2-1f6feb?style=flat-square)](../../releases)
+[![Platforms](https://img.shields.io/badge/platforms-Web%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Windows%20%C2%B7%20Android%20%C2%B7%20Miyoo%20%C2%B7%20PortMaster%20%C2%B7%20PS2-1f6feb?style=flat-square)](../../releases)
 [![Language](https://img.shields.io/badge/C99-SDL2-555555?style=flat-square&logo=c&logoColor=white)](#)
 [![License](https://img.shields.io/github/license/mszula/wacki?style=flat-square&label=license&color=blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/mszula/wacki?style=flat-square&label=stars&logo=github&logoColor=white)](../../stargazers)
@@ -73,11 +73,13 @@ ilustrowane przewodniki (pobieranie → dane → sterowanie →
 rozwiązywanie problemów) żyją na stronie — linki w tabeli. Skrócone
 instrukcje masz tu niżej, rozwijane per platforma.
 
-Do gry zawsze potrzebne są jeszcze pliki `Dane_*.dta` z **oryginalnej
-płyty** — port ich nie zawiera.
+Najszybciej zagrasz w przeglądarce, tam nie potrzeba nic więcej. Wersje do
+pobrania wymagają jeszcze plików `Dane_*.dta` z **oryginalnej płyty** — port
+ich nie zawiera.
 
 | Platforma | Paczka z Releases | Przewodnik krok po kroku |
 |---|---|---|
+| 🌐 **Przeglądarka** (komputer i telefon) | bez pobierania | [**graj**](https://mszula.github.io/wacki/graj/) |
 | 🪟 **Windows** 10/11 (64-bit) | `wacki-windows-x86_64.zip` | [strona — Windows](https://mszula.github.io/wacki/platformy/windows.html) |
 | 🍎 **macOS** (Apple Silicon) | `wacki-macos-arm64.tar.gz` | [strona — macOS](https://mszula.github.io/wacki/platformy/macos.html) |
 | 🐧 **Linux** x86_64 | `wacki-linux-x86_64.tar.gz` | [strona — Linux](https://mszula.github.io/wacki/platformy/linux.html) |
@@ -429,9 +431,11 @@ platformie najbliżej:
 - **Miyoo** — `Roms/PORTS/Games/Wacki/`; **PortMaster** — `ports/Wacki/`
 - **Android** — pamięć wewnętrzna aplikacji
 - **PS2** — karta pamięci (z własną ikoną i nazwą zapisu)
+- **Przeglądarka** — pamięć przeglądarki; na stronie z grą można pobrać
+  i wgrać `Wacki.sav`
 
-🔁 Na PC, Miyoo i w PortMasterze to dokładnie ten sam plik, więc
-kopiujesz go na drugi sprzęt i grasz dalej. Z Androida i z karty PS2
+🔁 Na PC, Miyoo, w PortMasterze i w przeglądarce to dokładnie ten sam
+plik, więc kopiujesz go na drugi sprzęt i grasz dalej. Z Androida i z karty PS2
 nie da się go tak po prostu przegrać.
 
 **Układ pliku jest taki sam jak w oryginale z 1998 r.**, więc save
@@ -449,7 +453,8 @@ zasilania lub crash w trakcie save'a nie psuje istniejących slotów.
 
 Wszystkie instrukcje — wymagania, instalacja SDL2, polecenia `make`
 i buildy w kontenerach Docker dla wszystkich platform (PC, Miyoo,
-Anbernic / PortMaster, PlayStation 2, Android) — są w osobnym pliku:
+Anbernic / PortMaster, PlayStation 2, Android, przeglądarka) — są
+w osobnym pliku:
 
 ➡️ [**BUILDING.md**](BUILDING.md)
 
@@ -545,11 +550,11 @@ Copyright © 2026 Mateusz Szuła.
 Port silnika jest dziełem niezależnym i nie zawiera materiałów
 chronionych prawem autorskim z oryginalnej gry. Pliki danych
 (`Dane_*.dta`, `WACKI.EXE`) pozostają własnością ich twórców
-(Seven Stars Multimedia, TopWare Interactive Polska) i nie są
-dystrybuowane wraz z tym repozytorium — licencja GPL v3 obejmuje
-wyłącznie kod portu, nie zawartość oryginalnej gry.
+(Seven Stars Multimedia) i nie są dystrybuowane wraz z tym
+repozytorium — licencja GPL v3 obejmuje wyłącznie kod portu, nie
+zawartość oryginalnej gry. Wersja przeglądarkowa pobiera je z osobnego
+serwera, za zgodą autora pomysłu i scenariusza gry.
 
 ## Podziękowania
 
-- **Seven Stars Multimedia** — twórcy oryginalnej gry (1998)
-- TopWare Interactive Polska — wydawca oryginalny
+- **Seven Stars Multimedia** — twórcy i wydawca oryginalnej gry (1998)

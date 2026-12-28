@@ -39,9 +39,30 @@ itchUrl = "https://mszula.itch.io/wacki"
 
 # Cache-buster appended to styles.css/main.js/stats.* — bump on every CSS/JS
 # change so browsers (and the local preview) don't serve a stale build.
-assetver = "20261226"
+assetver = "20261228"
 
-# Where the (1998, out-of-print) game can be downloaded as abandonware. Used by
-# the FAQ, the platform-page disc callout and the hub notice so the framing +
-# link stay in sync. Change once.
-archiveUrl = "https://archive.org/details/wacki_20260611"
+# Where the (1998, out-of-print) game can be downloaded as abandonware: a disc
+# image (BIN/CUE). Used by the FAQ, the platform-page disc callout and the hub
+# notice so the framing + link stay in sync. Change once.
+gameUrl = "https://www.myabandonware.com/game/wacki-kosmiczna-rozgrywka-zux"
+
+# The browser version of the game goes next to its page, content/platformy/
+# przegladarka.md. Build it with tools/pack-web.sh; without it the site works,
+# but that page says that the game did not load. Naming any mount turns the
+# default ones off, hence the full list.
+[[module.mounts]]
+source = "content"
+target = "content"
+[[module.mounts]]
+source = "data"
+target = "data"
+[[module.mounts]]
+source = "layouts"
+target = "layouts"
+[[module.mounts]]
+source = "static"
+target = "static"
+[[module.mounts]]
+source = "../dist/web"
+target = "static/graj"
+files = ["! index.html"]
