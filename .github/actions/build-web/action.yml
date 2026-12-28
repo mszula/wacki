@@ -1,0 +1,29 @@
+name: Build the browser version
+description: >-
+  Fetch WACKI.EXE, install Emscripten and run tools/pack-web.sh. The page and
+  the engine land in dist/web, where the site takes them from (website/hugo.toml).
+  Requires actions/checkout to have run first, with fetch-depth 0 for the version
+  in the title menu.
+
+inputs:
+  exe-url:
+    description: URL serving the WACKI.EXE ZIP. Pass the WACKI_EXE_URL secret.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/fetch-wacki-exe
+      with:
+        url: ${{ inputs.exe-url }}
+    # Pinned: Asyncify and the SDL2 port change between versions, and the game
+    # was played through on this one.
+    - uses: emscripten-core/setup-emsdk@v16
+      with:
+        version: 5.0.7
+        actions-cache-folder: emsdk-cache
+    # Node.js for the TypeScript compiler is on the runner already.
+    - shell: bash
+      run: |
+        ./tools/pack-web.sh
+        ls -lh dist/web

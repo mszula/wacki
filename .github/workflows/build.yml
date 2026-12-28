@@ -360,6 +360,31 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  # ---- The browser -------------------------------------------------
+  # Only a check that it builds. Nothing to attach to a release: the game
+  # goes out with the site (pages.yml).
+  web:
+    name: Browser (WebAssembly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Build the browser version
+        uses: ./.github/actions/build-web
+        with:
+          exe-url: ${{ secrets.WACKI_EXE_URL }}
+
+      # The whole page to try a pull request on: unpack and serve the folder.
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: wacki-web
+          path: dist/web
+          if-no-files-found: error
+          retention-days: 5
+
   # ---- Anbernic & other PortMaster handhelds ----------------------
   # CROSS-compiles the engine inside a native amd64 Debian bullseye
   # container (broad glibc compatibility) using the Debian cross

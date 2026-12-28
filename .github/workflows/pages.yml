@@ -5,6 +5,13 @@ on:
     branches: [master]
     paths:
       - 'website/**'
+      # The game itself is a page of the site (/graj/).
+      - 'src/**'
+      - 'include/**'
+      - 'Makefile'
+      - 'mk/web.mk'
+      - 'tools/pack-web.sh'
+      - '.github/actions/build-web/**'
       - '.github/workflows/pages.yml'
   # Once a day, to pick up new itch.io devlogs and the itch.io download count:
   # both are read at build time.
@@ -38,6 +45,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0 # full history so Hugo's enableGitInfo can set sitemap <lastmod>
+
+      # Before Hugo, which copies dist/web next to the page. When this fails,
+      # nothing is deployed and the last working site stays up.
+      - name: Build the browser version
+        uses: ./.github/actions/build-web
+        with:
+          exe-url: ${{ secrets.WACKI_EXE_URL }}
 
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@v3
@@ -102,7 +116,12 @@ jobs:
           echo "HUGO_PARAMS_ITCHDOWNLOADS=$N" >> "$GITHUB_ENV"
 
       - name: Build with Hugo
-        run: hugo --source website --minify --gc
+        run: |
+          hugo --source website --minify --gc
+          # Hugo says nothing when the game is not there.
+          for f in index.html player.js wacki.js wacki.wasm game.json; do
+            test -s "website/public/graj/$f" || { echo "::error::graj/$f is missing"; exit 1; }
+          done
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
