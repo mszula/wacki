@@ -153,6 +153,30 @@ w `data/` muszą leżeć także pliki `Dane_*.dta`.
 
 ---
 
+## Przeglądarka
+
+Potrzebny jest [Emscripten](https://emscripten.org) 5.x (`brew install
+emscripten`) i Node.js. SDL2 i kompilator TypeScriptu pobierają się same przy
+pierwszym buildzie:
+
+```bash
+mkdir -p data
+cp /sciezka/do/plyty/WACKI.EXE data/
+
+./tools/pack-web.sh                    # buduje i składa dist/web/
+python3 -m http.server -d dist/web     # http://localhost:8000
+```
+
+Wynik: `dist/web/`, czyli zwykłe pliki statyczne dla dowolnego hostingu, także
+bez nagłówków COOP/COEP. Z `file://` strona nie ruszy. **Danych gry
+(`DANE_*.DTA`) w niej nie ma**: gracz wskazuje pliki ze swojej płyty, a one
+zostają na jego komputerze.
+
+Jeśli Emscripten narzeka na wersję Pythona, wskaż nowszą przez
+`EMSDK_PYTHON=/sciezka/do/python3`.
+
+---
+
 ## Android
 
 Build w **Android Studio** (Gradle + CMake/NDK + SDL2). Inaczej niż pozostałe

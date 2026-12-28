@@ -1,0 +1,200 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Mateusz Szuła
+ *
+ * page/player.ts — the page around the canvas: the start screen, full screen,
+ * the "loading" note, sound off in a hidden tab, the screen after leaving.
+ *
+ * tools/pack-web.sh compiles it to player.js. */
+
+import { HostedData, OwnFiles } from './data.ts';
+import type { Engine } from './engine.d.ts';
+
+/* game.json next to the page says which game this is. */
+interface Game {
+  title: string;                         /* of the tab and of the start screen */
+  saveKey: string;                       /* localStorage entry of the save; two games on one address need two */
+  picture?: string;                      /* of the start screen */
+  data?: string;                         /* the list written by tools/pack-web-data.py; without it the page
+                                          * asks the player for the files from their own disc */
+}
+
+/* What index.html has under each id. */
+interface PageElements {
+  canvas: HTMLCanvasElement;
+  fullscreen: HTMLButtonElement;
+  note: HTMLElement;                     /* the game waits for data */
+  start: HTMLElement;
+  picture: HTMLImageElement;
+  title: HTMLElement;
+  loading: HTMLElement;
+  play: HTMLButtonElement;
+  own: HTMLElement;                      /* the player picks files */
+  others: HTMLButtonElement;
+  files: HTMLInputElement;
+  missing: HTMLElement;
+  end: HTMLElement;
+  endTitle: HTMLElement;
+  endText: HTMLElement;
+  again: HTMLButtonElement;
+}
+
+const WARM_UP_BYTES = 500e3;             /* packed: a second or so of the network */
+const WAIT_NOTE_MS = 300;                /* shorter waits pass unseen */
+
+const $ = <Id extends keyof PageElements>(id: Id) => document.getElementById(id) as PageElements[Id];
+const show = (id: keyof PageElements, on = true) => { $(id).hidden = !on; };
+
+/* ---- the note that the game waits for data ------------------------- */
+
+let waits = 0, noteTimer = 0;
+function onWait(started: boolean) {
+  waits += started ? 1 : -1;
+  clearTimeout(noteTimer);
+  if (waits) noteTimer = setTimeout(() => show('note'), WAIT_NOTE_MS);
+  else show('note', false);
+}
+
+/* ---- full screen --------------------------------------------------- *
+ * Of the whole page and not of the canvas: SDL then only sees a larger window.
+ * F11 is caught before SDL, which would ask for full screen its own way. ESC is
+ * a key of the game (back in a menu, the quit question in a room); where the
+ * browser agrees, it reaches the game and a longer press leaves full screen. */
+
+async function toggleFullscreen() {
+  if (document.fullscreenElement) return document.exitFullscreen();
+  await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  await navigator.keyboard?.lock?.(['Escape']).catch(() => {});
+  await screen.orientation?.lock?.('landscape').catch(() => {});
+}
+
+function setUpFullscreen() {
+  if (!document.documentElement.requestFullscreen) return;      /* iPhone */
+  show('fullscreen');
+  $('fullscreen').addEventListener('click', () => { toggleFullscreen().catch(() => {}); $('canvas').focus(); });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'F11') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) toggleFullscreen().catch(() => {});
+  }, true);
+}
+
+/* The button leaves the picture alone while the mouse does not move. */
+function hideButtonWhenIdle() {
+  let timer = 0;
+  const wake = () => {
+    document.body.classList.remove('idle');
+    clearTimeout(timer);
+    timer = setTimeout(() => document.body.classList.add('idle'), 2500);
+  };
+  addEventListener('pointermove', wake);
+  addEventListener('pointerdown', wake);
+  wake();
+}
+
+/* SDL takes the position of the mouse from its moves only. The picture can move
+ * under a mouse that rests (full screen, a turned phone), and the next click
+ * would land in the old place, so every press is a move first. */
+function moveBeforePress() {
+  const canvas = $('canvas');
+  addEventListener('mousedown', (e) => {
+    if (e.target === canvas) canvas.dispatchEvent(new MouseEvent('mousemove', e));
+  }, true);
+}
+
+/* ---- the engine ---------------------------------------------------- */
+
+/* Loaded before the start, run by the button: a browser plays no sound before
+ * the first click. */
+function loadEngine(game: Game) {
+  return new Promise<Engine>((ready, failed) => {
+    window.Module = {
+      canvas: $('canvas'),
+      wackiSaveKey: game.saveKey,
+      onRuntimeInitialized: () => ready(window.Module as Engine),
+      wackiExit: (code) => stop(code ? 'Gra nie ruszyła' : 'Koniec gry', ''),
+      onAbort: (why) => { failed(why); stop('Coś się zepsuło', String(why)); },
+      print: console.log, printErr: console.log,
+    };
+    const script = document.createElement('script');
+    script.src = 'wacki.js';
+    script.onerror = () => failed(new Error('wacki.js'));
+    /* A crash later than callMain has nobody to catch it. */
+    addEventListener('unhandledrejection', (e) => {
+      if (e.reason instanceof WebAssembly.RuntimeError) stop('Coś się zepsuło', String(e.reason));
+    });
+    document.body.append(script);
+  });
+}
+
+function stop(title: string, text: string) {
+  document.exitFullscreen?.().catch(() => {});
+  $('endTitle').textContent = title;
+  $('endText').textContent = text;
+  show('end');
+}
+
+/* A tab can be opened at a stage, for tests: ?args=--start-stage,3 */
+const gameArguments = () => (new URLSearchParams(location.search).get('args') ?? '').split(',').filter(Boolean);
+
+async function play(engine: Engine, data: HostedData | OwnFiles) {
+  engine.wackiData = data;
+  show('start', false);
+  setUpFullscreen();
+  hideButtonWhenIdle();
+  moveBeforePress();
+  $('canvas').focus();
+  document.addEventListener('visibilitychange', () => {
+    const sound = engine.SDL2?.audioContext;
+    if (document.hidden) sound?.suspend(); else sound?.resume();
+  });
+  data.followPlayer();
+  engine.callMain(gameArguments());      /* returns at the first wait; the end is wackiExit */
+}
+
+/* ---- start screen -------------------------------------------------- */
+
+async function offerOwnFiles(engine: Promise<Engine>) {
+  const kept = await OwnFiles.kept(onWait);
+  show('own', !kept);
+  show('play', !!kept);
+  show('others', !!kept);
+  if (kept) $('play').addEventListener('click', async () => play(await engine, kept));
+  $('others').addEventListener('click', () => { show('own'); show('others', false); });
+  $('files').addEventListener('change', async () => {
+    const data = OwnFiles.from($('files').files ?? [], onWait);
+    show('missing', !data);
+    if (!data) return;
+    play(await engine, data);
+    data.keepFiles();
+  });
+}
+
+async function start() {
+  const game: Game = await (await fetch('game.json', { cache: 'no-cache' })).json();
+  document.title = $('title').textContent = game.title;
+  if (game.picture) { $('picture').src = game.picture; $('picture').alt = game.title; show('picture'); show('title', false); }
+  $('again').addEventListener('click', () => location.reload());
+
+  const engine = loadEngine(game);
+  if (game.data) {
+    const data = await HostedData.open(game.data, onWait);
+    const warm = data.warmUp(WARM_UP_BYTES);
+    await engine;
+    $('play').addEventListener('click', async () => {
+      $('play').disabled = true;
+      $('play').textContent = 'Wczytuję…';
+      await warm;
+      play(await engine, data);
+    }, { once: true });
+    show('play');
+  } else {
+    await offerOwnFiles(engine);
+  }
+  show('loading', false);
+}
+
+start().catch((e) => {
+  console.error(e);
+  $('loading').textContent = 'Nie udało się wczytać gry. Odśwież stronę.';
+});

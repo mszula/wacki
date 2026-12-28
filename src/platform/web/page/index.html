@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pl">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     Copyright (C) 2026 Mateusz Szuła
+     The page the browser build runs in; player.js moves it. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Wacki</title>
+<link rel="preload" href="wacki.wasm" as="fetch" type="application/wasm" crossorigin>
+<style>
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #eee;
+               font: 18px/1.5 system-ui, sans-serif; touch-action: none; overscroll-behavior: none; }
+  /* SDL reads this size and letterboxes the 4:3 picture in it. */
+  #canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; outline: none;
+            image-rendering: pixelated; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; gap: 1rem; padding: 1rem; background: #000; text-align: center; }
+  .screen p, .screen h1 { margin: 0; max-width: 34rem; }
+  #picture { max-width: 100%; max-height: 70vh; min-height: 0; }
+  button, .button { font: inherit; font-weight: 700; padding: .6em 1.6em; border: 0; border-radius: .4em;
+                    background: #f2b81c; color: #1a1200; cursor: pointer; }
+  .button { display: inline-block; margin-top: 1rem; }
+  button:hover, .button:hover { background: #ffd04d; }
+  button:focus-visible, .button:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
+  .quiet, .quiet:hover { background: none; color: #bbb; font-weight: 400; text-decoration: underline; }
+  button:disabled { opacity: .6; cursor: default; }
+  #files { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #missing { color: #ffb0a0; }
+  #note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); padding: .2em 1em;
+          border-radius: 1em; background: #000b; pointer-events: none; }
+  #fullscreen { position: fixed; right: .75rem; top: .75rem; padding: .3em .8em; font-size: 14px;
+                opacity: .8; transition: opacity .3s; }
+  .idle #fullscreen:not(:focus-visible) { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<button id="fullscreen" type="button" hidden>Pełny ekran</button>
+<div id="note" role="status" hidden>Wczytuję…</div>
+
+<main id="start" class="screen">
+  <img id="picture" alt="" hidden>
+  <h1 id="title"></h1>
+  <p id="loading">Wczytuję…</p>
+  <button id="play" type="button" hidden>Graj</button>
+  <button id="others" type="button" class="quiet" hidden>Wybierz pliki jeszcze raz</button>
+  <div id="own" hidden>
+    <p>Zaznacz wszystkie pliki DANE_*.DTA z płyty z grą. Zostają na Twoim komputerze: strona nigdzie ich nie wysyła, a przeglądarka zapamięta je na następny raz.</p>
+    <p><label class="button">Wybierz pliki<input id="files" type="file" multiple accept=".dta,.DTA"></label></p>
+    <p id="missing" role="alert" hidden>Brakuje pliku DANE_02.DTA, bez niego gra nie ruszy.</p>
+  </div>
+</main>
+
+<div id="end" class="screen" hidden>
+  <h1 id="endTitle"></h1>
+  <p id="endText"></p>
+  <button id="again" type="button">Zagraj jeszcze raz</button>
+</div>
+<script type="module" src="player.js"></script>
+</body>
+</html>
