@@ -4,19 +4,21 @@
  * page/data.ts — where the game's bytes come from. Two classes answer the calls
  * of storage_web.c (GameData in engine.d.ts):
  *
- *   HostedData  packs with parts of the DANE files, next to the page
+ *   HostedData  packs with parts of the DANE files, on a server
  *               (tools/pack-web-data.py)
- *   OwnFiles    the DANE files the player picked from their own disc
+ *   OwnFiles    the DANE files from the player's own disc (disc.ts)
  *
  * Both keep packs in memory, the least used ones go first. */
 
+import { openPicked, type OwnFile } from './disc.ts';
 import type { GameData } from './engine.d.ts';
 
 const MEMORY_BYTES = 96 * 1024 * 1024;   /* an asset must fit whole; music may have 10 MB */
 const STREAM_AHEAD_BYTES = 256 * 1024;   /* of a film or music, read in order; more holds up the rest */
 const PLAYER_AHEAD_BYTES = 10e6;         /* packed: what the next minutes of the game need */
 const NEIGHBOURHOOD_PACKS = 12;          /* the player is where the game has read ... */
-const NEIGHBOURS = 4;                    /* ... this many packs so close to each other */
+const NEIGHBOURS = 2;                    /* ... this many packs so close to each other: all a small room
+                                          * reads when a saved game starts in it */
 const BACKGROUND_DOWNLOADS = 3;          /* one alone waits a round trip after every pack */
 const OWN_PACK_BYTES = 1024 * 1024;      /* of a file on the player's disc */
 const RETRY_MS = 2000;
@@ -45,7 +47,7 @@ abstract class PackMemory<Source extends NamedFile> implements GameData {
   protected readonly coming = new Map<number, Promise<void>>();
   protected readonly met = new Set<number>();                    /* packs the game has read from */
 
-  constructor(protected readonly files: readonly Source[], private readonly maps: readonly FileMap[],
+  constructor(readonly files: readonly Source[], private readonly maps: readonly FileMap[],
               private readonly onWait: OnWait) {
     this.byName = new Map(files.map((file, i) => [file.name.toUpperCase(), i]));
   }
@@ -140,7 +142,7 @@ abstract class PackMemory<Source extends NamedFile> implements GameData {
   }
 }
 
-/* ---- packs next to the page --------------------------------------- *
+/* ---- packs on a server -------------------------------------------- *
  * A pack is a gzip under the name of its own checksum, so it never changes: it
  * goes to Cache Storage for good, and a new version of the game downloads only
  * the packs that differ. They are numbered in the order the game needs them. */
@@ -263,7 +265,7 @@ export class HostedData extends PackMemory<NamedFile> {
  * computer), so the next visit starts without asking for them again. */
 function shelf<T>(mode: IDBTransactionMode, act: (own: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((done, failed) => {
-    const open = indexedDB.open(`dta ${location.pathname}`, 1);
+    const open = indexedDB.open(`dta ${new URL('.', location.href).pathname}`, 1);
     open.onupgradeneeded = () => open.result.createObjectStore('own');
     open.onerror = () => failed(open.error);
     open.onsuccess = () => {
@@ -274,29 +276,23 @@ function shelf<T>(mode: IDBTransactionMode, act: (own: IDBObjectStore) => IDBReq
   });
 }
 
-export class OwnFiles extends PackMemory<File> {
-  private readonly slices: [file: File, start: number][];
+const MAIN_ARCHIVE = 'DANE_02.DTA';      /* src/game.c does not start without it */
 
-  /* The files of the last visit, or null. */
-  static async kept(onWait: OnWait) {
-    const files = await shelf<File[] | undefined>('readonly', (own) => own.get('files')).catch(() => null);
-    return files ? OwnFiles.from(files, onWait) : null;
+export class OwnFiles extends PackMemory<OwnFile> {
+  private readonly slices: [file: OwnFile, start: number][];
+
+  /* What the player picked on the last visit. */
+  static async kept() {
+    return await shelf<File[] | undefined>('readonly', (own) => own.get('files')).catch(() => null) ?? [];
   }
 
-  /* No room or no permission: the page asks again next time. */
-  async keepFiles() {
-    await navigator.storage?.persist?.().catch(() => {});
-    await shelf('readwrite', (own) => own.put(this.files, 'files')).catch((e) => console.warn('data:', e));
+  static async open(picked: readonly File[], onWait: OnWait) {
+    const { files, keep } = await openPicked(picked);
+    return new OwnFiles(files, keep, onWait);
   }
 
-  /* The picked File objects, or null when the main archive is not among them. */
-  static from(picked: Iterable<File>, onWait: OnWait) {
-    const files = [...picked].filter((f) => /^dane_\d\d\.dta$/i.test(f.name));
-    return files.some((f) => /^dane_02/i.test(f.name)) ? new OwnFiles(files, onWait) : null;
-  }
-
-  private constructor(files: File[], onWait: OnWait) {
-    const slices: [File, number][] = [];         /* one for each pack */
+  private constructor(files: OwnFile[], readonly picked: readonly File[], onWait: OnWait) {
+    const slices: [OwnFile, number][] = [];      /* one for each pack */
     super(files, files.map((file) => {
       const map: FileMap = { starts: [], packs: [], at: [], stream: true };
       for (let start = 0; start < file.size; start += OWN_PACK_BYTES) {
@@ -309,9 +305,19 @@ export class OwnFiles extends PackMemory<File> {
     this.slices = slices;
   }
 
+  /* Enough for the game to start. */
+  get playable() { return this.find(MAIN_ARCHIVE) >= 0; }
+  missing(names: readonly string[]) { return names.filter((name) => this.find(name) < 0); }
+
+  /* No room or no permission: the page asks again next time. */
+  async remember() {
+    await navigator.storage?.persist?.().catch(() => {});
+    await shelf('readwrite', (own) => own.put(this.picked, 'files')).catch((e) => console.warn('data:', e));
+  }
+
   protected async fetchPack(pack: number) {
     const [file, start] = this.slices[pack];
-    return new Uint8Array(await file.slice(start, start + OWN_PACK_BYTES).arrayBuffer());
+    return file.bytes(start, Math.min(start + OWN_PACK_BYTES, file.size));
   }
 
   async warmUp() {}

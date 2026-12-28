@@ -147,13 +147,15 @@ SDL2. Cztery rzeczy są tu inne niż wszędzie:
 - **Nie ma dysku.** `storage_web.c` czyta dane przez `Module.wackiData`.
   Odczyt z pamięci jest natychmiastowy, a gdy danych jeszcze nie ma, gra
   czeka na `wait()`. Obiekt dostarcza strona (`page/data.ts`) na jeden z dwóch
-  sposobów: `OwnFiles` to pliki wskazane przez gracza na jego dysku,
-  `HostedData` to paczki leżące obok strony, przygotowane przez
-  `tools/pack-web-data.py`. Paczka ma 100–200 kB po spakowaniu: małe assety,
+  sposobów: `HostedData` to paczki z serwera, przygotowane przez
+  `tools/pack-web-data.py`, a `OwnFiles` to pliki wskazane przez gracza na jego
+  dysku, luzem albo w obrazie płyty (`page/disc.ts` czyta ISO 9660 wprost z
+  `.iso` i `.bin`), gdy serwera nie ma albo nie odpowiada. Paczka ma 100–200 kB po spakowaniu: małe assety,
   po które gra sięga jeden po drugim, jadą razem, a długie są dzielone. Numery
   paczek idą w kolejności gry (`--first`), więc strona pobiera w tle tylko
   kilka minut gry naprzód, a nie całość.
-  Zapis gry trafia do `localStorage`.
+  Zapis gry trafia do `localStorage`, a `page/save.ts` pozwala go pobrać
+  i wgrać jako `Wacki.sav`.
 - **`ESC` należy też do przeglądarki,** bo wychodzi z pełnego ekranu. W komnacie
   otwiera więc pytanie o wyjście, zamiast od razu kończyć grę bez zapisu.
 - **Wyjście z gry nie zamyka karty.** `plat_system_exit` woła
@@ -162,6 +164,11 @@ SDL2. Cztery rzeczy są tu inne niż wszędzie:
 O tym, która to gra, decyduje wyłącznie `game.json` obok strony: tytuł, klucz
 zapisu, obrazek startowy i to, czy dane leżą na serwerze. Pola opisuje nagłówek
 `page/player.ts`.
+
+Skrypty strony nie znają jej wyglądu, tylko identyfikatory elementów
+(`PageElements` w `page/player.ts`). Dlatego działają na dwóch stronach: na gołej
+`page/index.html` i na podstronie projektu, `website/layouts/platformy/graj.html`.
+Gdy gra działa, `<html>` ma klasę `playing` i strona chowa całą resztę.
 
 Strona jest napisana w TypeScripcie, a `tools/pack-web.sh` kompiluje ją
 i przerywa budowanie, gdy typy się nie zgadzają. Styk ze stroną C opisuje

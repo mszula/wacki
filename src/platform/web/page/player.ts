@@ -4,34 +4,42 @@
  * page/player.ts — the page around the canvas: the start screen, full screen,
  * the "loading" note, sound off in a hidden tab, the screen after leaving.
  *
+ * It runs any page that has the elements listed below: index.html here, or the
+ * site of the project (website/layouts/platformy/graj.html). While the game runs,
+ * <html> has the class "playing", and the page hides everything else by it.
+ *
  * tools/pack-web.sh compiles it to player.js. */
 
 import { HostedData, OwnFiles } from './data.ts';
+import { openDropped } from './disc.ts';
 import type { Engine } from './engine.d.ts';
+import { setUpSave } from './save.ts';
 
 /* game.json next to the page says which game this is. */
 interface Game {
   title: string;                         /* of the tab and of the start screen */
   saveKey: string;                       /* localStorage entry of the save; two games on one address need two */
   picture?: string;                      /* of the start screen */
-  data?: string;                         /* the list written by tools/pack-web-data.py; without it the page
-                                          * asks the player for the files from their own disc */
+  data?: string;                         /* the list written by tools/pack-web-data.py */
+  files?: string[];                      /* all there are on the game's disc: without `data`, or when it does
+                                          * not answer, the page asks the player for them */
 }
 
-/* What index.html has under each id. */
+/* What the page has under each id. */
 interface PageElements {
   canvas: HTMLCanvasElement;
   fullscreen: HTMLButtonElement;
   note: HTMLElement;                     /* the game waits for data */
   start: HTMLElement;
-  picture: HTMLImageElement;
-  title: HTMLElement;
+  picture: HTMLImageElement | null;      /* a page with a title of its own has neither */
+  title: HTMLElement | null;
   loading: HTMLElement;
   play: HTMLButtonElement;
-  own: HTMLElement;                      /* the player picks files */
-  others: HTMLButtonElement;
+  own: HTMLElement;                      /* what to pick; shown until the game can start */
+  pick: HTMLElement;                     /* the button around `files` */
+  pickText: HTMLElement;
   files: HTMLInputElement;
-  missing: HTMLElement;
+  said: HTMLElement;                     /* what is missing in the picked files */
   end: HTMLElement;
   endTitle: HTMLElement;
   endText: HTMLElement;
@@ -42,7 +50,10 @@ const WARM_UP_BYTES = 500e3;             /* packed: a second or so of the networ
 const WAIT_NOTE_MS = 300;                /* shorter waits pass unseen */
 
 const $ = <Id extends keyof PageElements>(id: Id) => document.getElementById(id) as PageElements[Id];
-const show = (id: keyof PageElements, on = true) => { $(id).hidden = !on; };
+const show = (id: keyof PageElements, on = true) => {
+  const element = $(id);
+  if (element) element.hidden = !on;
+};
 
 /* ---- the note that the game waits for data ------------------------- */
 
@@ -127,7 +138,12 @@ function loadEngine(game: Game) {
   });
 }
 
+/* Leaving the page (a slip of the mouse, "back" on a phone) loses what was not
+ * saved in the game, so the browser asks first. */
+const askBeforeLeaving = (e: BeforeUnloadEvent) => e.preventDefault();
+
 function stop(title: string, text: string) {
+  removeEventListener('beforeunload', askBeforeLeaving);
   document.exitFullscreen?.().catch(() => {});
   $('endTitle').textContent = title;
   $('endText').textContent = text;
@@ -140,6 +156,9 @@ const gameArguments = () => (new URLSearchParams(location.search).get('args') ??
 async function play(engine: Engine, data: HostedData | OwnFiles) {
   engine.wackiData = data;
   show('start', false);
+  document.documentElement.classList.add('playing');
+  dispatchEvent(new Event('wackistart'));
+  addEventListener('beforeunload', askBeforeLeaving);
   setUpFullscreen();
   hideButtonWhenIdle();
   moveBeforePress();
@@ -154,31 +173,87 @@ async function play(engine: Engine, data: HostedData | OwnFiles) {
 
 /* ---- start screen -------------------------------------------------- */
 
-async function offerOwnFiles(engine: Promise<Engine>) {
-  const kept = await OwnFiles.kept(onWait);
-  show('own', !kept);
-  show('play', !!kept);
-  show('others', !!kept);
-  if (kept) $('play').addEventListener('click', async () => play(await engine, kept));
-  $('others').addEventListener('click', () => { show('own'); show('others', false); });
+async function offerOwnFiles(engine: Promise<Engine>, names: readonly string[]) {
+  let own = await OwnFiles.open(await OwnFiles.kept(), onWait), picked = false;
+
+  const say = (text: string) => { $('said').textContent = text; show('said', !!text); };
+  const offer = () => {
+    const missing = own.missing(names);
+    show('own', !own.playable);
+    show('play', own.playable);
+    $('pick').classList.toggle('quiet', own.playable);
+    $('pickText').textContent = !own.files.length ? 'Wybierz pliki' : missing.length ? 'Dodaj brakujące' : 'Wybierz inne pliki';
+    if (!own.files.length) say('');
+    else if (!own.playable) say('Brakuje jeszcze pliku DANE_02.DTA, bez niego gra nie ruszy.');
+    else if (missing.length) say(`Możesz grać, ale brakuje: ${missing.map((name) => name.replace('.DTA', '')).join(', ')}. To filmy i muzyka, gra je pominie.`);
+    else say('');
+  };
+  const begin = async () => {
+    $('play').disabled = true;
+    play(await engine, own);
+    if (picked) own.remember();
+  };
+  /* A phone often gives one file at a time, so they add up until the set is full. */
+  const add = async (files: readonly File[], byClick: boolean) => {
+    const more = await OwnFiles.open(files, onWait);
+    if (!more.files.length) {
+      say('Nie widzę tu plików gry. Szukaj DANE_*.DTA albo obrazu płyty: .bin lub .iso.');
+      return;
+    }
+    own = own.missing(names).length ? await OwnFiles.open([...own.picked, ...more.picked], onWait) : more;
+    picked = true;
+    offer();
+    /* A drop is no click, and without one the game would have no sound. */
+    if (byClick && !own.missing(names).length) await begin();
+  };
+
+  $('play').addEventListener('click', begin);
+  /* A phone does not know these endings and would let nothing be picked. */
+  if (matchMedia('(pointer: coarse)').matches) $('files').removeAttribute('accept');
   $('files').addEventListener('change', async () => {
-    const data = OwnFiles.from($('files').files ?? [], onWait);
-    show('missing', !data);
-    if (!data) return;
-    play(await engine, data);
-    data.keepFiles();
+    const files = [...$('files').files ?? []];
+    $('files').value = '';
+    if (files.length) await add(files, true);
   });
+
+  const waiting = () => !$('start').hidden;
+  addEventListener('dragover', (e) => {
+    if (!waiting()) return;
+    e.preventDefault();
+    $('start').classList.add('dropping');
+  });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('start').classList.remove('dropping'); });
+  addEventListener('drop', async (e) => {
+    if (!waiting() || !e.dataTransfer) return;
+    e.preventDefault();
+    $('start').classList.remove('dropping');
+    await add(await openDropped(e.dataTransfer.items), false);
+  });
+
+  show('pick');
+  offer();
 }
 
 async function start() {
   const game: Game = await (await fetch('game.json', { cache: 'no-cache' })).json();
-  document.title = $('title').textContent = game.title;
-  if (game.picture) { $('picture').src = game.picture; $('picture').alt = game.title; show('picture'); show('title', false); }
+  const title = $('title'), picture = $('picture');
+  if (title) document.title = title.textContent = game.title;
+  if (picture && game.picture) {
+    picture.src = game.picture;
+    picture.alt = game.title;
+    show('picture');
+    show('title', false);
+  }
+  setUpSave(game.saveKey);
   $('again').addEventListener('click', () => location.reload());
 
   const engine = loadEngine(game);
-  if (game.data) {
-    const data = await HostedData.open(game.data, onWait);
+  const data = game.data ? await HostedData.open(game.data, onWait).catch((e) => {
+    if (!game.files) throw e;
+    console.warn('data:', e);
+    return null;
+  }) : null;
+  if (data) {
     const warm = data.warmUp(WARM_UP_BYTES);
     await engine;
     $('play').addEventListener('click', async () => {
@@ -189,7 +264,7 @@ async function start() {
     }, { once: true });
     show('play');
   } else {
-    await offerOwnFiles(engine);
+    await offerOwnFiles(engine, game.files ?? []);
   }
   show('loading', false);
 }

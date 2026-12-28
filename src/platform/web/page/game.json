@@ -1,4 +1,6 @@
 {
   "title": "Wacki: Kosmiczna rozgrywka",
-  "saveKey": "Wacki.sav"
+  "saveKey": "Wacki.sav",
+  "data": "https://wacki-data.dx9.eu/data.json",
+  "files": ["DANE_01.DTA", "DANE_02.DTA", "DANE_10.DTA", "DANE_11.DTA", "DANE_12.DTA", "DANE_13.DTA", "DANE_14.DTA", "DANE_21.DTA", "DANE_22.DTA", "DANE_30.DTA", "DANE_31.DTA", "DANE_32.DTA", "DANE_40.DTA", "DANE_41.DTA", "DANE_42.DTA", "DANE_50.DTA", "DANE_51.DTA", "DANE_52.DTA"]
 }

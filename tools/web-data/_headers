@@ -1,0 +1,11 @@
+# Only the page with the game may read the packs.
+/*
+  Access-Control-Allow-Origin: https://mszula.github.io
+  X-Robots-Tag: noindex
+
+# The name of a pack is its checksum, so a pack never changes.
+/data/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/data.json
+  Cache-Control: no-cache

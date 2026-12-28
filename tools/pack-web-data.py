@@ -17,7 +17,8 @@ drawings of the game may shrink twenty times.
 Packs are numbered in the order the game needs them; the page downloads a few ahead of the
 player. --first tells that order: lines "<file> <offset> <length>" as the game reads them;
 what it does not name is downloaded only when the game asks. Without --first: the main
-archive as it lies.
+archive as it lies. For the game of 1998 that order is tools/web-data/order.txt: the start
+and the menu, then room after room as the scripts name their assets, films between stages.
 """
 import argparse
 import bisect

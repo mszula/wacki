@@ -169,8 +169,37 @@ python3 -m http.server -d dist/web     # http://localhost:8000
 
 Wynik: `dist/web/`, czyli zwykłe pliki statyczne dla dowolnego hostingu, także
 bez nagłówków COOP/COEP. Z `file://` strona nie ruszy. **Danych gry
-(`DANE_*.DTA`) w niej nie ma**: gracz wskazuje pliki ze swojej płyty, a one
-zostają na jego komputerze.
+(`DANE_*.DTA`) w niej nie ma**: strona projektu pobiera je z osobnego serwera,
+którego adres stoi w `game.json` (pole `data`). Ten serwer odpowiada tylko jej,
+więc strona uruchomiona u Ciebie poprosi o pliki z płyty albo jej obraz (`.bin`,
+`.iso`). Zostają one na Twoim komputerze.
+
+Ta sama gra jest podstroną strony projektu, [`/graj/`](https://mszula.github.io/wacki/graj/).
+Hugo bierze ją z `dist/web`, więc najpierw buduj grę, potem stronę:
+
+```bash
+./tools/pack-web.sh
+hugo server -s website                 # http://localhost:1313/wacki/graj/
+```
+
+Bez `dist/web` strona też się zbuduje, tylko gra się na niej nie wczyta. Na
+GitHubie robi to `pages.yml`, po każdej zmianie strony albo silnika na `master`.
+
+### Dane dla wersji przeglądarkowej
+
+```bash
+./tools/pack-web-data.py data dist/web-data --first tools/web-data/order.txt
+```
+
+Z kompletu plików `DANE_*.DTA` powstaje ok. 1400 paczek (250 MB) i spis
+`data.json`, dla dowolnego hostingu plików statycznych. `order.txt` mówi, w jakiej
+kolejności gra ich potrzebuje, pokój po pokoju. Serwer musi odpowiadać nagłówkiem
+`Access-Control-Allow-Origin` z adresem strony z grą. Paczki mają nazwy z sumy
+kontrolnej, więc mogą leżeć w cache bez końca, `data.json` nie. Ustawienia dla
+Cloudflare i polecenie wdrożenia są w `tools/web-data/`.
+
+Żeby wypróbować je u siebie, połóż wynik w `dist/web/` i wpisz w
+`dist/web/game.json` `"data": "data.json"`.
 
 Jeśli Emscripten narzeka na wersję Pythona, wskaż nowszą przez
 `EMSDK_PYTHON=/sciezka/do/python3`.

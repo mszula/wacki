@@ -3,14 +3,15 @@
 #
 #   tools/pack-web.sh [output folder]          default: dist/web
 #
-# The page of this repository carries no game data: the player picks the DANE
-# files from their own disc and they stay on their computer. A game whose data
-# may be given away puts them next to the page with tools/pack-web-data.py and
-# names them in game.json (see src/platform/web/page/player.ts).
+# The folder holds no game data. game.json names the server that has them, in
+# packs made by tools/pack-web-data.py; when it does not answer, the player picks
+# the DANE files or an image of their own disc, and they stay on their computer
+# (src/platform/web/page/player.ts). The site of the project takes the same
+# folder, without index.html, for its own page with the game (website/hugo.toml).
 #
 # Needs Emscripten (emcc), Node.js (npx gets the TypeScript compiler) and, like
-# every build, data/WACKI.EXE. Try the result
-# with `python3 -m http.server -d dist/web`: the page does not work from file://.
+# every build, data/WACKI.EXE. Try the result with
+# `python3 -m http.server -d dist/web`: the page does not work from file://.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."

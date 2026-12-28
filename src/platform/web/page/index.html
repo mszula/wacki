@@ -21,13 +21,14 @@
   #picture { max-width: 100%; max-height: 70vh; min-height: 0; }
   button, .button { font: inherit; font-weight: 700; padding: .6em 1.6em; border: 0; border-radius: .4em;
                     background: #f2b81c; color: #1a1200; cursor: pointer; }
-  .button { display: inline-block; margin-top: 1rem; }
+  .button { display: inline-block; }
   button:hover, .button:hover { background: #ffd04d; }
   button:focus-visible, .button:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
-  .quiet, .quiet:hover { background: none; color: #bbb; font-weight: 400; text-decoration: underline; }
+  .button.quiet, .button.quiet:hover { background: none; color: #bbb; font-weight: 400; text-decoration: underline; }
   button:disabled { opacity: .6; cursor: default; }
   #files { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  #missing { color: #ffb0a0; }
+  #said { color: #ffb0a0; }
+  .dropping { outline: 4px dashed #f2b81c; outline-offset: -1rem; }
   #note { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); padding: .2em 1em;
           border-radius: 1em; background: #000b; pointer-events: none; }
   #fullscreen { position: fixed; right: .75rem; top: .75rem; padding: .3em .8em; font-size: 14px;
@@ -45,12 +46,11 @@
   <h1 id="title"></h1>
   <p id="loading">Wczytuję…</p>
   <button id="play" type="button" hidden>Graj</button>
-  <button id="others" type="button" class="quiet" hidden>Wybierz pliki jeszcze raz</button>
   <div id="own" hidden>
-    <p>Zaznacz wszystkie pliki DANE_*.DTA z płyty z grą. Zostają na Twoim komputerze: strona nigdzie ich nie wysyła, a przeglądarka zapamięta je na następny raz.</p>
-    <p><label class="button">Wybierz pliki<input id="files" type="file" multiple accept=".dta,.DTA"></label></p>
-    <p id="missing" role="alert" hidden>Brakuje pliku DANE_02.DTA, bez niego gra nie ruszy.</p>
+    <p>Wskaż pliki DANE_*.DTA z płyty z grą albo obraz tej płyty (.bin lub .iso). Możesz je też tu upuścić. Zostają na Twoim urządzeniu: strona nigdzie ich nie wysyła, a przeglądarka zapamięta je na następny raz.</p>
   </div>
+  <p id="said" role="status" hidden></p>
+  <label id="pick" class="button" hidden><span id="pickText">Wybierz pliki</span><input id="files" type="file" multiple accept=".dta,.bin,.iso,.img"></label>
 </main>
 
 <div id="end" class="screen" hidden>
