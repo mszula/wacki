@@ -1,15 +1,10 @@
-{{- /* One platform to pick. main.js marks the visitor's own system. Params: page;
-       picture for the hardware on top (params.device, a drawing in assets/sprzet/
-       with pieces of the game's scenes), without it the card is text only. */ -}}
-{{- $picture := .picture -}}
-{{- with .page -}}
+{{- /* One platform to pick, with its hardware on top: params.device names a drawing
+       in assets/sprzet/, with pieces of the game's scenes on the screens. main.js
+       marks the visitor's own system. */ -}}
 {{- $play := eq .Params.familyKey "web" -}}
-<a class="karta{{ if $play }} karta--graj{{ end }}{{ if $picture }} karta--sprzet{{ end }}" href="{{ .RelPermalink }}" data-platform="{{ .File.ContentBaseName }}" data-umami-event="platform" data-umami-event-platform="{{ .File.ContentBaseName }}">
-  {{- if $picture }}
+<a class="karta{{ if $play }} karta--graj{{ end }}" href="{{ .RelPermalink }}" data-platform="{{ .File.ContentBaseName }}" data-umami-event="platform" data-umami-event-platform="{{ .File.ContentBaseName }}">
   <span class="karta__obraz"><img src="{{ printf "assets/sprzet/%s.png" .Params.device | relURL }}" width="232" height="168" class="piksel" alt="" loading="lazy" /></span>
-  {{- end }}
   <h3 class="t-h3">{{ .Title }}</h3>
   <p class="t-small cichy">{{ .Params.sub }}</p>
   <span class="karta__dol">{{ cond $play "Graj" "Pobierz" }}</span>
 </a>
-{{- end -}}

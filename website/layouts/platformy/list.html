@@ -41,7 +41,7 @@
           </div>
           <div class="siatka" style="--kol: 250px">
             {{- range . }}
-            {{ partial "platform-card.html" (dict "page" . "picture" true) }}
+            {{ partial "platform-card.html" . }}
             {{- end }}
           </div>
         </section>

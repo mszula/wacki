@@ -145,7 +145,7 @@
       </div>
       <div class="siatka siatka--platformy siatka--skrot">
         {{- range (site.GetPage "/platformy").RegularPages.ByWeight }}
-        {{ partial "platform-card.html" (dict "page" .) }}
+        {{ partial "platform-card.html" . }}
         {{- end }}
       </div>
       <p class="na-malym siatka__wiecej"><a class="btn" href="{{ $platforms }}">Pozostałe platformy</a></p>

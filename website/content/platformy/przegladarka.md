@@ -8,6 +8,7 @@ params:
   familyKey: "web"
   pagetitle: "Wacki w przeglądarce: graj bez instalacji"
   sub: "Nic nie instalujesz i nie szukasz plików. Działa też na telefonie."
+  device: "browser"
   controls:
     - { action: "Ruch kursora", input: "mysz albo palec" }
     - { action: "Idź, weź, użyj", input: "`LPM` albo dotknięcie" }

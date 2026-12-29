@@ -205,6 +205,7 @@
 .karta > .naklejka { position: absolute; top: -16px; right: 16px; transform: rotate(3deg); }
 /* The hardware on top of the card, on a quiet ground: twice its size, on a phone 1:1. */
 .karta__obraz { display: grid; place-items: center; margin: calc(-1 * var(--s-5)) calc(-1 * var(--s-5)) var(--s-3); padding: 14px 0 12px; border-radius: 9px 9px 0 0; background: var(--bg-deep); }
+.sekcja--gleboka .karta__obraz { background: var(--bg); }
 .strona .karta--twoja { border-color: var(--red); box-shadow: 6px 6px 0 var(--red); } .karta--twoja > .naklejka { background: var(--red-deep); color: var(--paper); border-color: var(--red-deep); }
 .strona .karta--graj { background: var(--graj); } .strona a.karta--graj:hover { background: var(--orange-2); }
 .karta--graj .cichy { color: var(--ink); }
@@ -355,10 +356,12 @@
   .strona .na-duzym, .strona .wpisy-skrot > :nth-child(n+3), .strona .siatka--skrot > :nth-child(n+3) { display: none; } .strona .na-malym { display: block; }
   .siatka > .karta { margin-block: -4px; } .stopka { margin-top: 104px; padding-bottom: var(--s-5); } .strona .kadr .btn--maly { padding-inline: 12px; }
   .kadr { min-height: min(var(--w, 0px), var(--wm, 286px)); }
-  .strona .karta { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-4); row-gap: 2px; padding: var(--s-4); } .karta > * { grid-column: 1; } .karta > .karta__dol { grid-column: 2; grid-row: 1 / span 2; margin: 0; padding: 0; align-self: center; }
-  .strona .karta--sprzet { grid-template-columns: 116px minmax(0, 1fr); padding-block: 14px; } .karta--sprzet > * { grid-column: 2; } .karta--sprzet > .karta__dol { grid-column: 2; grid-row: auto; align-self: end; margin-top: 6px; }
+  .strona .karta { display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: var(--s-4); row-gap: 2px; padding: 14px var(--s-4); } .karta > * { grid-column: 2; } .karta > .karta__dol { align-self: end; margin-top: 6px; padding: 0; }
   .karta__obraz { grid-column: 1; grid-row: 1 / span 3; margin: -14px 0 -14px calc(-1 * var(--s-4)); padding: 0 6px; border-radius: 9px 0 0 9px; } .karta__obraz img { width: 116px; height: 84px; }
 }
+@media (max-width: 350px) { .strona .karta .t-h3 { font-size: 23px; } .karta > .naklejka { top: -22px; } }
+/* The rocket stands next to the heading, not on it. */
+@media (min-width: 721px) and (max-width: 940px) { .naglowek.z-ozdoba > div { max-width: calc(100% - 140px); } }
 .cztery { display: grid; grid-template-columns: repeat(4, 80px); gap: var(--s-2); }
 /* ---------- top of the home page ---------- */
 /* A poster: the bench at the left edge of the window, the logo in the rest. Both
