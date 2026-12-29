@@ -30,6 +30,10 @@ on:
     branches: [master, main]
   workflow_dispatch:
 
+env:
+  SDL2_VERSION: 2.30.10               # static SDL2 for macOS, same as build.yml
+  MACOSX_DEPLOYMENT_TARGET: "11.0"    # else the app needs the runner's own macOS
+
 jobs:
   build:
     name: ${{ matrix.label }}
@@ -64,12 +68,41 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsdl2-dev
 
-      - name: Install SDL2 (macOS)
+      # macOS: a static SDL2 from source. Homebrew's is sdl2-compat, which needs
+      # SDL3 at run time and is built for the runner's own macOS only.
+      - name: Install build deps (macOS)
         if: matrix.os == 'macos-latest'
-        run: brew install sdl2
+        run: command -v cmake || brew install cmake
 
-      # MSYS2 MINGW64 ships SDL2 + a working sdl2-config; curl + zip for the
-      # dep fetch and packaging. The viewer build itself runs in this shell.
+      - name: Cache static SDL2 (macOS)
+        if: matrix.os == 'macos-latest'
+        uses: actions/cache@v6
+        id: sdl2-cache
+        with:
+          path: sdl2-install
+          key: explorer-sdl2-static-${{ matrix.os }}-${{ env.SDL2_VERSION }}-min${{ env.MACOSX_DEPLOYMENT_TARGET }}
+
+      - name: Build static SDL2 from source (macOS)
+        if: matrix.os == 'macos-latest' && steps.sdl2-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o sdl2.tar.gz \
+            "https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-${SDL2_VERSION}.tar.gz"
+          tar xf sdl2.tar.gz
+          cd "SDL2-${SDL2_VERSION}"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+                -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF \
+                -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/sdl2-install"
+          cmake --build build --parallel
+          cmake --install build
+
+      - name: Expose static sdl2-config (macOS)
+        if: matrix.os == 'macos-latest'
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/sdl2-install/bin/sdl2-config"
+          echo "$GITHUB_WORKSPACE/sdl2-install/bin" >> "$GITHUB_PATH"
+
+      # MSYS2 MINGW64 ships SDL2 (static too) + a working sdl2-config; curl + zip
+      # for the dep fetch and packaging. The viewer build itself runs in this shell.
       - name: Setup MSYS2 (Windows)
         if: matrix.os == 'windows-latest'
         uses: msys2/setup-msys2@v2
@@ -85,35 +118,20 @@ jobs:
             zip
 
       # ---- build ------------------------------------------------------
-      - name: Build (Linux / macOS)
-        if: matrix.os != 'windows-latest'
+      # Linux uses the system's SDL2; the other two carry their own inside.
+      - name: Build (Linux)
+        if: matrix.os == 'ubuntu-latest'
         run: make -C assets-explorer
 
       - name: Build (Windows / MSYS2)
         if: matrix.os == 'windows-latest'
         shell: msys2 {0}
-        run: make -C assets-explorer
+        run: make -C assets-explorer STATIC_SDL2=1
 
-      # macOS: also wrap it in the double-clickable .app bundle we ship.
-      - name: Bundle .app (macOS)
+      # macOS: built and wrapped in the double-clickable .app bundle we ship.
+      - name: Build + bundle .app (macOS)
         if: matrix.os == 'macos-latest'
-        run: make -C assets-explorer app
-
-      # ---- smoke: the binary runs + exits cleanly with no data --------
-      # `--list` with no ./data must fail with rc=1 (the controlled
-      # "mount failed" path), not segfault / hang. Cheap signal that the
-      # link + static init are sound on this platform. Linux only.
-      - name: Smoke (Linux — runs + clean no-data exit)
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          set +e
-          ./assets-explorer/dist/wacki-viewer --list
-          rc=$?
-          set -e
-          if [ "$rc" -ne 1 ]; then
-            echo "::error::expected rc=1 (no data), got $rc"; exit 1
-          fi
-          echo "ok — clean no-data exit"
+        run: make -C assets-explorer app STATIC_SDL2=1
 
       # ---- package ----------------------------------------------------
       - name: Package (Linux)
@@ -124,35 +142,26 @@ jobs:
           cp -R assets-explorer/README.md LICENSE THIRD-PARTY.md licenses staging/
           tar czf "${{ matrix.artifact }}.tar.gz" -C staging .
 
-      # Windows: bundle the non-system (mingw) DLLs ldd resolves under
-      # /mingw64 — SDL2.dll, libwinpthread-1.dll, etc. — next to the .exe so
-      # the zip runs standalone. The system DLLs (kernel32, comdlg32, the
-      # UCRT api-ms-win-* set) ship with Windows.
+      # Windows: one .exe that needs nothing but the system's DLLs.
       - name: Package (Windows)
         if: matrix.os == 'windows-latest'
         shell: msys2 {0}
         run: |
           mkdir -p staging
           cp assets-explorer/dist/wacki-viewer.exe staging/
-          ldd staging/wacki-viewer.exe \
-            | grep -i '/mingw64/' \
-            | awk '{print $3}' \
-            | while read -r dll; do cp "$dll" staging/; done
+          deps=$(objdump -p staging/wacki-viewer.exe | awk '/DLL Name/{print $3}')
+          echo "$deps"
+          if echo "$deps" | grep -qiE '^(SDL|lib)'; then
+            echo "::error::wacki-viewer.exe needs a DLL that Windows does not have"; exit 1
+          fi
           cp -R assets-explorer/README.md LICENSE THIRD-PARTY.md licenses staging/
           (cd staging && zip -r "../${{ matrix.artifact }}.zip" .)
-          echo "bundled DLLs:"; ls staging/*.dll
 
-      # macOS: ship the .app with SDL2 bundled inside so it runs on any Mac
-      # (the build links Homebrew's SDL2 by absolute path). Copy the dylib into
-      # Contents/Frameworks and rewrite the load command to @executable_path.
-      #
-      # Then RE-SIGN ad-hoc. install_name_tool rewrites the Mach-O, which
-      # invalidates the linker's ad-hoc signature — and a *broken* signature
-      # makes macOS reject the downloaded app outright as "is damaged — move to
-      # Trash" (worse than the normal unverified-developer prompt, and not
-      # bypassable by right-click → Open). `codesign --deep --sign -` re-seals
-      # the bundle + the bundled dylib with a valid ad-hoc signature, so the app
-      # opens after the usual quarantine clear (xattr -cr / right-click → Open).
+      # macOS: the .app with SDL2 inside the binary. The linker signs only the
+      # binary, not the bundle around it, and without a valid seal macOS calls the
+      # downloaded app "damaged" — worse than the normal unverified-developer
+      # prompt, because right-click → Open does not get past it. An ad-hoc
+      # signature of the whole bundle is enough.
       - name: Package (macOS)
         if: matrix.os == 'macos-latest'
         run: |
@@ -160,18 +169,36 @@ jobs:
           APP="staging/Wacki Assets Explorer.app"
           cp -R "assets-explorer/dist/Wacki Assets Explorer.app" "$APP"
           bin="$APP/Contents/MacOS/wacki-viewer"
-          sdl=$(otool -L "$bin" | awk '/libSDL2/{print $1; exit}')
-          if [ -n "$sdl" ] && [ -f "$sdl" ]; then
-            mkdir -p "$APP/Contents/Frameworks"
-            base=$(basename "$sdl")
-            cp "$sdl" "$APP/Contents/Frameworks/$base"
-            install_name_tool -change "$sdl" "@executable_path/../Frameworks/$base" "$bin"
-            echo "bundled $base"
+          if otool -L "$bin" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
+            echo "::error::wacki-viewer needs a library that macOS does not have"; exit 1
           fi
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP" && echo "ad-hoc signature valid"
           cp -R assets-explorer/README.md LICENSE THIRD-PARTY.md licenses staging/
           (cd staging && zip -ry "../${{ matrix.artifact }}.zip" .)
+
+      # ---- smoke: the packaged program starts ------------------------
+      # `--list` with no ./data must end with rc=1 (the controlled "mount
+      # failed" path), not crash, hang or stop on a missing library.
+      - name: Smoke (Linux / macOS)
+        if: matrix.os != 'windows-latest'
+        timeout-minutes: 2
+        run: |
+          cd staging
+          bin="$PWD/wacki-viewer"
+          [ -x "$bin" ] || bin="$PWD/Wacki Assets Explorer.app/Contents/MacOS/wacki-viewer"
+          rc=0; "$bin" --list || rc=$?
+          [ "$rc" -eq 1 ] || { echo "::error::expected rc=1 (no data), got $rc"; exit 1; }
+
+      # PATH without /mingw64, so that a missing DLL is not found there.
+      - name: Smoke (Windows)
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 2
+        shell: msys2 {0}
+        run: |
+          cd staging
+          rc=0; PATH=/usr/bin:/c/Windows/System32 ./wacki-viewer.exe --list || rc=$?
+          [ "$rc" -eq 1 ] || { echo "::error::expected rc=1 (no data), got $rc"; exit 1; }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -221,8 +248,8 @@ jobs:
 
             **Downloads**
             - Linux x86_64 — `.tar.gz` (uses the system SDL2)
-            - Windows x86_64 — `.zip`, standalone (bundled DLLs, no console window)
-            - macOS arm64 — `.zip` with `Wacki Assets Explorer.app` (SDL2 bundled)
+            - Windows x86_64 — `.zip`, one standalone `.exe`
+            - macOS arm64 (11 or newer) — `.zip` with `Wacki Assets Explorer.app`
 
             See the included `README.md` for usage.
 

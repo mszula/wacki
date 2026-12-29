@@ -44,7 +44,8 @@ working directory is `/`, so it can't see `./data` and instead pops the
 "locate a .DTA file" dialog on first run — point it at your game's `data/` folder.
 
 (The bundle links Homebrew's SDL2 by absolute path, so it runs on this machine
-as-is. CI bundles the dylib into the released `.app` so downloads run on any Mac.)
+only. The released `.app` is built with `STATIC_SDL2=1`, which puts SDL2 inside
+the binary.)
 
 ### Cross-platform builds & CI
 
@@ -60,9 +61,10 @@ from `sdl2-config` everywhere:
 - **macOS** — `brew install sdl2`, then `make` / `make app`.
 
 CI ([`.github/workflows/assets-explorer.yml`](../.github/workflows/assets-explorer.yml))
-builds and smoke-tests all three on every push/PR and uploads the archives as
-artifacts. The Windows zip bundles the mingw DLLs (SDL2, libwinpthread) so it
-runs standalone; the macOS zip ships the dylib-bundled `.app`.
+builds all three on every push/PR, starts the packaged program and uploads the
+archives as artifacts. The Windows and macOS packages are built with
+`STATIC_SDL2=1`, so they run without SDL2 installed; the Linux one uses the
+system's SDL2.
 
 Releases are **decoupled from the engine**: the viewer has its own tag namespace,
 so it doesn't ride along on the engine's frequent `v*` tags. Cut a viewer release

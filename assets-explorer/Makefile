@@ -61,6 +61,18 @@ endif
 SDL_CFG := $(filter-out -Dmain=SDL_main,$(shell $(SDL2_CFG) --cflags 2>/dev/null))
 SDL_LIB := $(shell $(SDL2_CFG) --libs   2>/dev/null)
 
+# STATIC_SDL2=1 links SDL2 into the binary, as in the engine's release builds.
+# The released Windows and macOS packages need it: the SDL2 of MSYS2 and
+# Homebrew is a thin wrapper (sdl2-compat) that loads SDL3 when it starts, and
+# neither ldd nor otool shows that dependency.
+STATIC_SDL2 ?= 0
+ifeq ($(STATIC_SDL2),1)
+    SDL_LIB := $(shell $(SDL2_CFG) --static-libs 2>/dev/null)
+    ifeq ($(OS),Windows_NT)
+        PLATFORM_LIBS += -static -static-libgcc
+    endif
+endif
+
 # ---- sources ---------------------------------------------------------------
 # This tool's own UI + asset-preview code.
 VIEWER_SRCS = \
