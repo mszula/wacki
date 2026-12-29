@@ -32,6 +32,18 @@ extern void           xfree(void *p);    /* heap.c — pairs LoadFileFromDta's x
 static CatalogEntry *s_entries = NULL;
 static int           s_count   = 0;
 static char          s_path[512];
+static uint32_t      s_wav_size = 0;     /* > 0: s_path is one bare WAV, not an archive */
+
+const char *path_last_separator(const char *path)
+{
+    const char *sep = strrchr(path, '/');
+#ifdef _WIN32
+    /* The native file dialog returns C:\games\DANE_02.DTA. */
+    const char *back = strrchr(path, '\\');
+    if (back && (!sep || back > sep)) sep = back;
+#endif
+    return sep;
+}
 
 /* ASCII extension → type. Case-insensitive; ext is the 3 chars after '.'. */
 static AssetType type_from_ext(const char *name)
@@ -77,11 +89,64 @@ void catalog_close(void)
     s_entries = NULL;
     s_count   = 0;
     s_path[0] = 0;
+    s_wav_size = 0;
+}
+
+/* Size of `path` if it is a bare RIFF/WAVE file, else 0. */
+static uint32_t bare_wav_size(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return 0;
+    char h[12];
+    long size = 0;
+    if (fread(h, 1, sizeof h, fp) == sizeof h &&
+        memcmp(h, "RIFF", 4) == 0 && memcmp(h + 8, "WAVE", 4) == 0 &&
+        fseek(fp, 0, SEEK_END) == 0)
+        size = ftell(fp);
+    fclose(fp);
+    return size > 0 ? (uint32_t)size : 0;
+}
+
+/* DANE_01.DTA is no archive but one long WAV. Offer it as a catalog with that
+ * single sound, so the list, playback and export work as for any other. */
+static int open_bare_wav(const char *path, uint32_t size)
+{
+    s_entries = (CatalogEntry *)calloc(1, sizeof *s_entries);
+    if (!s_entries) return 0;
+
+    const char *sep  = path_last_separator(path);
+    const char *base = sep ? sep + 1 : path;
+    const char *dot  = strrchr(base, '.');
+    int stem = dot ? (int)(dot - base) : (int)strlen(base);
+    if (stem > DTA_NAME_LEN - 4) stem = DTA_NAME_LEN - 4;       /* room for ".WAV" */
+    snprintf(s_entries[0].name, sizeof s_entries[0].name, "%.*s.WAV", stem, base);
+    s_entries[0].type = AT_WAV;
+
+    s_count    = 1;
+    s_wav_size = size;
+    snprintf(s_path, sizeof s_path, "%s", path);
+    return 1;
+}
+
+static int load_bare_wav(void **buf, uint32_t *sz)
+{
+    FILE *fp = fopen(s_path, "rb");
+    if (!fp) return 0;
+    void *data = xmalloc(s_wav_size);
+    int ok = data && fread(data, 1, s_wav_size, fp) == s_wav_size;
+    fclose(fp);
+    if (!ok) { if (data) xfree(data); return 0; }
+    *buf = data;
+    *sz  = s_wav_size;
+    return 1;
 }
 
 int catalog_open(const char *dta_path)
 {
     catalog_close();
+
+    uint32_t wav = bare_wav_size(dta_path);
+    if (wav) return open_bare_wav(dta_path, wav);
 
     if (!OpenDtaArchiveFile(dta_path)) return 0;
     if (s_dir_count <= 0) return 0;
@@ -116,6 +181,7 @@ int catalog_load(int i, void **buf, uint32_t *sz)
 {
     const CatalogEntry *ce = catalog_entry(i);
     if (!ce) return 0;
+    if (s_wav_size) return load_bare_wav(buf, sz);
     return LoadFileFromDta(ce->name, buf, sz);
 }
 
@@ -125,6 +191,11 @@ int catalog_entry_sizes(int i, uint32_t *compressed, uint32_t *unpacked)
 {
     const CatalogEntry *ce = catalog_entry(i);
     if (!ce) return 0;
+    if (s_wav_size) {                    /* stored as it is */
+        if (compressed) *compressed = s_wav_size;
+        if (unpacked)   *unpacked   = s_wav_size;
+        return 1;
+    }
 
     /* Open the .dta independently of archive.c's held handle and read just
      * the 12-byte PKv2 header at the entry offset — cheaper than a depack
