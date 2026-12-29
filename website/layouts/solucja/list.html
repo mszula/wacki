@@ -1,0 +1,50 @@
+{{ define "main" }}
+<main>
+  <section class="sekcja gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <h1 class="t-h1">Solucja</h1>
+      <p class="t-lead cichy">Cała gra krok po kroku. Zaczynasz na osiedlu, a pozostałe trzy etapy wybierasz na mapie w dowolnej kolejności.</p>
+      <div class="solucja__etapy">{{ partial "stages.html" . }}</div>
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka" id="zasady">
+    <div class="wnetrze">
+      <div class="dwa dwa--luz">
+        <div class="stos" style="--odstep: 20px">
+          <h2 class="t-h2">Jak z tego korzystać</h2>
+          <ul class="lista">
+            <li>Przy każdym kroku jest napisane, kto go robi. To ważne, bo drugi zwykle nie umie albo coś zepsuje.</li>
+            <li>Edka i Franca zmieniasz spacją, prawym przyciskiem albo kliknięciem w postać.</li>
+            <li>„Kliknij” znaczy: pustą ręką. Jeśli trzeba czegoś użyć, zobaczysz to na obrazku.</li>
+            <li>„W kieszeni” znaczy: kliknij jedną rzecz, a potem drugą. Połączą się.</li>
+            <li>„Od razu” znaczy, że masz na to tylko kilka sekund.</li>
+          </ul>
+        </div>
+        <div class="stos">
+          <div class="uwaga">
+            {{ partial "item.html" (dict "item" 3 "alt" false) }}
+            <div><h3 class="t-h3">Scyzoryk masz zawsze</h3><p>Do nowego etapu przechodzą z Tobą tylko on i znalezione części ACME.</p></div>
+          </div>
+          {{ partial "injury.html" "Po każdej lokacja zaczyna się od nowa, a zużyte rzeczy zwykle wracają. Trzecia kończy grę, więc zapisuj." }}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja" id="acme">
+    <div class="wnetrze wnetrze--waskie stos" style="--odstep: 24px">
+      <h2 class="t-h2">Jak złożyć ACME</h2>
+      <p>Kiedy masz wszystkie cztery części, wraca mapa. Kliknij na niej zieloną kulę, a potem kładź części na środku w tej kolejności:</p>
+      <ol class="skladanie">
+        {{- range $i, $item := slice 20 30 82 115 }}
+        <li><span class="ruch__nr">{{ add $i 1 }}</span>{{ partial "item.html" (dict "item" $item "alt" false) }}<span>{{ index hugo.Data.items (string $item) }}</span></li>
+        {{- end }}
+      </ol>
+      <p>Na koniec kliknij zieloną kulę jeszcze raz i oglądaj finał. Zła część nic nie psuje, po prostu nie wejdzie.</p>
+      <p class="t-small">Coś nie działa? <a href="{{ site.Params.discordUrl }}" target="_blank" rel="noopener" data-umami-event="discord">Zapytaj na Discordzie</a>.</p>
+    </div>
+  </section>
+</main>
+{{ end }}

@@ -1,0 +1,7 @@
+{{- /* A picture from the game, static/assets/game/. Params: file, width, height,
+       alt; class and style if needed; eager for one above the fold. */ -}}
+<img src="{{ printf "assets/game/%s" .file | relURL }}" width="{{ .width }}" height="{{ .height }}" alt="{{ .alt }}"
+  {{- with .class }} class="{{ . }}"{{ end }}
+  {{- with .style }} style="{{ . | safeCSS }}"{{ end }}
+  {{- if not .eager }} loading="lazy"{{ end }} />
+{{- "" -}}

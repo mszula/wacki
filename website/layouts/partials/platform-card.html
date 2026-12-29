@@ -1,0 +1,7 @@
+{{- /* One platform to pick. main.js marks the visitor's own system. */ -}}
+{{- $play := eq .Params.familyKey "web" -}}
+<a class="karta{{ if $play }} karta--graj{{ end }}" href="{{ .RelPermalink }}" data-platform="{{ .File.ContentBaseName }}" data-umami-event="platform" data-umami-event-platform="{{ .File.ContentBaseName }}">
+  <h3 class="t-h3">{{ .Title }}</h3>
+  <p class="t-small cichy">{{ .Params.sub }}</p>
+  <span class="karta__dol">{{ cond $play "Graj" "Pobierz" }}</span>
+</a>

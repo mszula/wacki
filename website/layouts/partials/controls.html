@@ -1,0 +1,8 @@
+<table class="ster">
+  <caption class="ukryte">Sterowanie</caption>
+  <tbody>
+    {{- range . }}
+    <tr><th scope="row">{{ .action }}</th><td><div>{{ .input | markdownify }}</div></td></tr>
+    {{- end }}
+  </tbody>
+</table>

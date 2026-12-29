@@ -1,0 +1,8 @@
+{{- /* "1.2.4 z 5 lipca 2026". relver/reldate come from HUGO_PARAMS_* variables
+       set by the deploy workflow; empty in a local preview. */ -}}
+{{- $text := "" -}}
+{{- with site.Params.relver -}}
+  {{- $text = strings.TrimPrefix "v" . -}}
+  {{- with site.Params.reldate -}}{{- $text = printf "%s z %s" $text . -}}{{- end -}}
+{{- end -}}
+{{- return $text -}}

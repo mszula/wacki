@@ -1,85 +1,57 @@
-{{- $home := site.Home.RelPermalink -}}
-{{- $repo := site.Params.repo -}}
-<footer class="footer">
-  <div class="wrap">
-    <div class="footer__grid">
-      <div>
-        <div class="footer__brand">
-          <img src="{{ "assets/favicon-32.png" | relURL }}" alt="" width="32" height="32" />
-          <span>WACKI</span>
+{{- $repo := printf "https://github.com/%s" site.Params.repo -}}
+<footer class="stopka">
+  <div class="stopka__kot" aria-hidden="true"></div>
+  <div class="wnetrze">
+    <div class="stopka__siatka">
+      <div class="stos">
+        <h2>Wacki</h2>
+        <p>Darmowy port przygodówki z 1998 roku, robiony po godzinach.</p>
+        {{- /* A good old visitor counter (moe-counter). It goes away when its server does. */}}
+        <div class="licznik" data-counter>
+          <p class="t-small">Jesteś gościem numer</p>
+          <img
+            src="https://count.getloli.com/get/@wacki-kosmiczna-rozgrywka?theme=nixietube-1"
+            alt="Licznik odwiedzin strony"
+            decoding="async"
+            onerror="this.closest('[data-counter]').remove()"
+          />
         </div>
-        <p class="footer__tag">
-          Wierny port polskiej klasyki przygodowej z 1998 roku.
-        </p>
+        <p class="t-small">Najlepiej oglądać w 256 kolorach.</p>
       </div>
-      <nav class="footer__links" aria-label="Stopka">
-        <a href="{{ $home }}#top">Strona główna</a>
-        <a href="{{ (site.GetPage "/platformy/przegladarka").RelPermalink }}">Graj w przeglądarce</a>
-        <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>
-        <a href="https://github.com/{{ $repo }}" target="_blank" rel="noopener"
-          >Repozytorium</a
-        >
-        <a
-          href="https://github.com/{{ $repo }}/releases"
-          target="_blank"
-          rel="noopener"
-          >Wydania</a
-        >
-        <a href="{{ "stats.html" | relURL }}" data-umami-event="stats">Statystyki pobrań</a>
-        <a
-          href="https://github.com/{{ $repo }}/blob/master/README.md"
-          target="_blank"
-          rel="noopener"
-          >README</a
-        >
-        <a
-          href="https://github.com/{{ $repo }}/blob/master/BUILDING.md"
-          target="_blank"
-          rel="noopener"
-          >Budowanie</a
-        >
-        <a
-          href="https://github.com/{{ $repo }}/issues/new/choose"
-          target="_blank"
-          rel="noopener"
-          >Zgłoś błąd</a
-        >
-        <a href="https://discord.dx9.eu/" target="_blank" rel="noopener"
-          >Discord</a
-        >
-        <a href="https://dx9.eu/" target="_blank" rel="noopener"
-          >Inne projekty na dx9.eu</a
-        >
-        <a href="https://suppi.pl/mszula" target="_blank" rel="noopener"
-          >☕ Wesprzyj (Suppi)</a
-        >
+      <nav aria-label="Gra">
+        <h2>Gra</h2>
+        <ul>
+          <li><a href="{{ partial "url.html" "/platformy/przegladarka" }}">Graj w przeglądarce</a></li>
+          <li><a href="{{ partial "url.html" "/platformy" }}">Pobierz</a></li>
+          <li><a href="{{ partial "url.html" "/solucja" }}">Solucja</a></li>
+          <li><a href="{{ partial "url.html" "/swiat" }}">Świat gry</a></li>
+          <li><a href="{{ partial "url.html" "/stats" }}" data-umami-event="stats">Statystyki pobrań</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Ekipa">
+        <h2>Ekipa</h2>
+        <ul>
+          <li><a href="{{ site.Params.supportUrl }}" target="_blank" rel="noopener" data-umami-event="support-footer">Postaw kawę</a></li>
+          <li><a href="{{ site.Params.discordUrl }}" target="_blank" rel="noopener" data-umami-event="discord">Discord</a></li>
+          <li><a href="{{ site.Params.itchUrl }}" target="_blank" rel="noopener" data-umami-event="itch-news">itch.io</a></li>
+          <li><a href="{{ $repo }}/issues/new/choose" target="_blank" rel="noopener" data-umami-event="report-issue">Zgłoś błąd</a></li>
+          <li><a href="https://dx9.eu/" target="_blank" rel="noopener">Inne projekty na dx9.eu</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Port">
+        <h2>Port</h2>
+        <ul>
+          <li><a href="{{ partial "url.html" "/o-porcie" }}">O porcie</a></li>
+          <li><a href="{{ partial "url.html" "/eksplorer" }}">Assets Explorer</a></li>
+          <li><a href="{{ $repo }}" target="_blank" rel="noopener" data-umami-event="github">Kod na GitHubie</a></li>
+          <li><a href="{{ $repo }}/releases" target="_blank" rel="noopener" data-umami-event="github-releases">Wszystkie wydania</a></li>
+          <li><a href="{{ $repo }}/blob/master/BUILDING.md" target="_blank" rel="noopener">Budowanie ze źródeł</a></li>
+        </ul>
       </nav>
     </div>
-
-    <!-- Stary, dobry licznik odwiedzin (moe-counter). Bo czemu nie 😄 -->
-    <div class="site-counter">
-      <span class="site-counter__label">Jesteś gościem numer</span>
-      <img
-        class="site-counter__digits"
-        src="https://count.getloli.com/get/@wacki-kosmiczna-rozgrywka?theme=nixietube-1"
-        alt="Licznik odwiedzin strony"
-        decoding="async"
-        onerror="this.closest('.site-counter').remove()"
-      />
-      <span class="site-counter__note">Najlepiej oglądać w 256 kolorach 😉</span>
-    </div>
-
-    <div class="footer__legal">
-      <p>
-        Kod portu na licencji <strong>GNU GPL v3.0</strong>. Copyright © 2026
-        Mateusz Szuła.
-      </p>
-      <p>
-        Oryginalna gra © 1998 <strong>Seven Stars Multimedia</strong>. Niniejszy
-        port jest dziełem niezależnym i nie zawiera materiałów z oryginalnej gry.
-        Wersja w przeglądarce korzysta z nich za zgodą autora pomysłu i scenariusza.
-        Strona fanowska, niepowiązana z wydawcą.
-      </p>
+    <div class="stopka__prawa">
+      <p>Kod portu na licencji GNU GPL v3.0, © 2026 Mateusz Szuła. Oryginalna gra © 1998 Seven Stars Multimedia.</p>
+      <p>Strona fanowska, niepowiązana z wydawcą. Wersja w przeglądarce korzysta z plików gry za zgodą autora pomysłu i scenariusza.</p>
     </div>
   </div>
 </footer>

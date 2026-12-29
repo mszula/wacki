@@ -1,0 +1,45 @@
+{{ define "main" }}
+{{- $posts := partial "posts.html" . -}}
+{{- $releases := printf "https://github.com/%s/releases" site.Params.repo -}}
+<main>
+  <section class="sekcja gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <div class="naglowek">
+        <div><h1 class="t-h1">Co nowego w Wackach</h1><p class="t-lead">Nowe wersje i różne rzeczy, które znalazłem w plikach gry.</p></div>
+        <a class="btn" href="{{ site.Params.itchUrl }}" target="_blank" rel="noopener" data-umami-event="itch-devlog">Obserwuj na itch.io</a>
+      </div>
+      {{- with index $posts 0 }}
+      <article class="strip">
+        <div class="kadr" style="--k: 7; --w: 420px; --poz: 40% 80%">
+          {{ partial "picture.html" (dict "file" "scena-1.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Franc i Edek przed kioskami") }}
+          <p class="narrator"><time datetime="{{ .date }}">{{ .day }}</time></p>
+        </div>
+        <div class="kadr kadr--tekst kadr--luz stos--lewo" style="--k: 5">
+          <h2 class="t-h2">{{ .title }}</h2>
+          <p>{{ .lead }}</p>
+          <a class="btn" href="{{ .link }}" target="_blank" rel="noopener" data-umami-event="itch-post">Czytaj na itch.io</a>
+        </div>
+      </article>
+      {{- end }}
+      <div class="dwa dwa--luz nowosci__reszta" style="--lewa: 7fr; --prawa: 5fr">
+        <div>
+          {{- range after 1 $posts }}
+          {{ partial "post.html" . }}
+          {{- else }}
+          <p>Wszystkie wpisy są <a href="{{ site.Params.itchUrl }}/devlog" target="_blank" rel="noopener" data-umami-event="itch-devlog">na itch.io</a>.</p>
+          {{- end }}
+        </div>
+        <aside class="stos nowosci__wersje">
+          <h2 class="t-h3">Wersje</h2>
+          {{- with partial "release.html" . }}
+          <p>Najnowsza to <b>{{ . }}</b>.</p>
+          {{- end }}
+          <p><a href="{{ $releases }}" target="_blank" rel="noopener" data-umami-event="github-releases">Wszystkie wydania i listy zmian na GitHubie</a></p>
+          <p><a href="{{ partial "url.html" "/platformy" }}">Pobierz grę</a></p>
+        </aside>
+      </div>
+    </div>
+  </section>
+</main>
+{{ end }}

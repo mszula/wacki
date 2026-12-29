@@ -4,9 +4,11 @@
  * page/player.ts — the page around the canvas: the start screen, full screen,
  * the "loading" note, sound off in a hidden tab, the screen after leaving.
  *
- * It runs any page that has the elements listed below: index.html here, or the
- * site of the project (website/layouts/platformy/graj.html). While the game runs,
- * <html> has the class "playing", and the page hides everything else by it.
+ * It runs any page that has the elements listed below: index.html here, which is
+ * nothing but the game, or the site of the project (website/layouts/platformy/
+ * graj.html), where the game is a picture in the page. Such a page has a frame
+ * around the canvas. While the game runs, <html> has the class "playing", and
+ * "whole" when the frame should take the whole window.
  *
  * tools/pack-web.sh compiles it to player.js. */
 
@@ -28,6 +30,8 @@ interface Game {
 /* What the page has under each id. */
 interface PageElements {
   canvas: HTMLCanvasElement;
+  frame: HTMLElement | null;             /* where the game sits in a page that has more than the game */
+  wide: HTMLButtonElement | null;
   fullscreen: HTMLButtonElement;
   note: HTMLElement;                     /* the game waits for data */
   start: HTMLElement;
@@ -65,23 +69,75 @@ function onWait(started: boolean) {
   else show('note', false);
 }
 
+/* ---- the game in a page -------------------------------------------- */
+
+const root = document.documentElement;
+const fillsWindow = () => !$('frame') || root.classList.contains('whole');
+
+function resizeFrame() {
+  dispatchEvent(new Event('resize'));    /* the only time SDL measures the canvas */
+  if (!fillsWindow()) $('frame')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+}
+
+function fillWindow(on: boolean) {
+  if (!$('frame') || on === fillsWindow()) return;
+  root.classList.toggle('whole', on);
+  $('fullscreen').textContent = on ? 'Zamknij pełny ekran' : 'Pełny ekran';
+  resizeFrame();
+}
+
+/* Between the frame and the full screen: as wide as the page, under its menu. */
+function setUpWide() {
+  const button = $('wide');
+  if (!button) return;
+  show('wide');
+  button.addEventListener('click', () => {
+    button.textContent = root.classList.toggle('wide') ? 'Zwykły widok' : 'Szeroki widok';
+    resizeFrame();
+    $('canvas').focus({ preventScroll: true });
+  });
+}
+
+/* SDL listens to the whole window and keeps what it hears from the browser. In
+ * a page the game gets the keys only after a click on it, and never Tab, the
+ * shortcuts of the browser or the wheel, which belong to the page. */
+function shareWithPage() {
+  const canvas = $('canvas');
+  const isForGame = (e: KeyboardEvent) =>
+    document.activeElement === canvas && e.key !== 'Tab' && !e.ctrlKey && !e.metaKey;
+  for (const type of ['keydown', 'keypress'] as const) {
+    addEventListener(type, (e) => { if (!fillsWindow() && !isForGame(e)) e.stopImmediatePropagation(); }, true);
+  }
+  addEventListener('wheel', (e) => { if (!fillsWindow()) e.stopImmediatePropagation(); }, true);
+}
+
 /* ---- full screen --------------------------------------------------- *
  * Of the whole page and not of the canvas: SDL then only sees a larger window.
  * F11 is caught before SDL, which would ask for full screen its own way. ESC is
  * a key of the game (back in a menu, the quit question in a room); where the
  * browser agrees, it reaches the game and a longer press leaves full screen. */
 
-async function toggleFullscreen() {
-  if (document.fullscreenElement) return document.exitFullscreen();
-  await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+async function openFullscreen() {
+  fillWindow(true);
+  if (!root.requestFullscreen) return;   /* iPhone: a frame can still fill the window */
+  await root.requestFullscreen({ navigationUI: 'hide' });
   await navigator.keyboard?.lock?.(['Escape']).catch(() => {});
   await screen.orientation?.lock?.('landscape').catch(() => {});
 }
 
+async function closeFullscreen() {
+  fillWindow(false);
+  if (document.fullscreenElement) await document.exitFullscreen();
+}
+
+const toggleFullscreen = () =>
+  document.fullscreenElement || ($('frame') && fillsWindow()) ? closeFullscreen() : openFullscreen();
+
 function setUpFullscreen() {
-  if (!document.documentElement.requestFullscreen) return;      /* iPhone */
+  if (!root.requestFullscreen && !$('frame')) return;
   show('fullscreen');
-  $('fullscreen').addEventListener('click', () => { toggleFullscreen().catch(() => {}); $('canvas').focus(); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) fillWindow(false); });
+  $('fullscreen').addEventListener('click', () => { toggleFullscreen().catch(() => {}); $('canvas').focus({ preventScroll: true }); });
   addEventListener('keydown', (e) => {
     if (e.key !== 'F11') return;
     e.preventDefault();
@@ -105,11 +161,14 @@ function hideButtonWhenIdle() {
 
 /* SDL takes the position of the mouse from its moves only. The picture can move
  * under a mouse that rests (full screen, a turned phone), and the next click
- * would land in the old place, so every press is a move first. */
+ * would land in the old place, so every press is a move first. SDL also keeps
+ * the press from giving the canvas the focus, and with it the keys. */
 function moveBeforePress() {
   const canvas = $('canvas');
   addEventListener('mousedown', (e) => {
-    if (e.target === canvas) canvas.dispatchEvent(new MouseEvent('mousemove', e));
+    if (e.target !== canvas) return;
+    canvas.focus({ preventScroll: true });
+    canvas.dispatchEvent(new MouseEvent('mousemove', e));
   }, true);
 }
 
@@ -144,7 +203,9 @@ const askBeforeLeaving = (e: BeforeUnloadEvent) => e.preventDefault();
 
 function stop(title: string, text: string) {
   removeEventListener('beforeunload', askBeforeLeaving);
-  document.exitFullscreen?.().catch(() => {});
+  closeFullscreen().catch(() => {});
+  show('fullscreen', false);
+  show('wide', false);
   $('endTitle').textContent = title;
   $('endText').textContent = text;
   show('end');
@@ -156,13 +217,16 @@ const gameArguments = () => (new URLSearchParams(location.search).get('args') ??
 async function play(engine: Engine, data: HostedData | OwnFiles) {
   engine.wackiData = data;
   show('start', false);
-  document.documentElement.classList.add('playing');
+  root.classList.add('playing');
   dispatchEvent(new Event('wackistart'));
   addEventListener('beforeunload', askBeforeLeaving);
+  shareWithPage();
+  setUpWide();
   setUpFullscreen();
   hideButtonWhenIdle();
   moveBeforePress();
-  $('canvas').focus();
+  $('canvas').focus({ preventScroll: true });
+  $('frame')?.scrollIntoView({ block: 'nearest' });
   document.addEventListener('visibilitychange', () => {
     const sound = engine.SDL2?.audioContext;
     if (document.hidden) sound?.suspend(); else sound?.resume();
@@ -172,6 +236,12 @@ async function play(engine: Engine, data: HostedData | OwnFiles) {
 }
 
 /* ---- start screen -------------------------------------------------- */
+
+/* On a phone the frame is too small to play in. The click that starts the game
+ * has to ask, because later the browser would refuse. */
+function growOnPhone() {
+  if ($('frame') && matchMedia('(pointer: coarse)').matches) openFullscreen().catch(() => {});
+}
 
 async function offerOwnFiles(engine: Promise<Engine>, names: readonly string[]) {
   let own = await OwnFiles.open(await OwnFiles.kept(), onWait), picked = false;
@@ -190,6 +260,7 @@ async function offerOwnFiles(engine: Promise<Engine>, names: readonly string[]) 
   };
   const begin = async () => {
     $('play').disabled = true;
+    growOnPhone();
     play(await engine, own);
     if (picked) own.remember();
   };
@@ -259,6 +330,7 @@ async function start() {
     $('play').addEventListener('click', async () => {
       $('play').disabled = true;
       $('play').textContent = 'Wczytuję…';
+      growOnPhone();
       await warm;
       play(await engine, data);
     }, { once: true });

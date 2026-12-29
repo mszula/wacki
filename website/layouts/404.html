@@ -1,25 +1,22 @@
-{{ define "head" }}
-<meta name="robots" content="noindex, follow" />
-{{ end }}
-
 {{ define "main" }}
-<section class="section" style="text-align: center; padding-block: 76px">
-  <div class="wrap wrap--narrow">
-    <p
-      style="font-family: var(--font-display); font-size: clamp(4rem, 18vw, 9rem); line-height: 1; letter-spacing: 4px; color: #fff; -webkit-text-stroke: 2px var(--ink); text-shadow: 5px 5px 0 var(--ink); margin-bottom: 8px"
-    >
-      404
-    </p>
-    <h1 class="h2" style="justify-content: center">
-      Kosmici zabrali tę stronę 👽
-    </h1>
-    <p class="lead-center">
-      Strona, której szukasz, nie istnieje albo zmieniła adres. Wróć na stronę
-      główną i graj dalej.
-    </p>
-    <p style="text-align: center; margin-top: 26px">
-      <a class="btn btn--primary" href="{{ site.BaseURL }}">← Strona główna</a>
-    </p>
-  </div>
-</section>
+<main>
+  <section class="promienie nie-ma" style="--py: 60%">
+    <div class="wnetrze">
+      <div class="dwa dwa--srodek">
+        <div class="nie-ma__scena">
+          {{ partial "picture.html" (dict "file" "franc-nie.png" "width" 510 "height" 462 "class" "piksel" "alt" "Franc rozkłada ręce" "eager" true) }}
+          <p class="dymek dymek--franc" style="--ogon: 66%">Ech, człowieku, tego się chyba nie da zrobić.</p>
+        </div>
+        <div class="stos stos--lewo" style="--odstep: 20px">
+          <h1 class="t-h1">Tu nic nie ma</h1>
+          <p class="t-lead">Taka strona nie istnieje albo ktoś ją zabrał i schował do kieszeni.</p>
+          <div class="rzad">
+            <a class="btn btn--graj" href="{{ site.Home.RelPermalink }}">Wróć na osiedle</a>
+            <a class="btn" href="{{ partial "url.html" "/swiat" }}">Świat gry</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
 {{ end }}

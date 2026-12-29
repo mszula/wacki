@@ -1,0 +1,9 @@
+{{- /* Items with their names under one label. Params: label, items, class. */ -}}
+<div class="rzeczy{{ with .class }} {{ . }}{{ end }}">
+  <span class="rzeczy__etykieta">{{ .label }}</span>
+  <ul>
+    {{- range .items }}
+    <li>{{ partial "item.html" (dict "item" . "alt" false) }}<span>{{ index hugo.Data.items (string .) }}</span></li>
+    {{- end }}
+  </ul>
+</div>

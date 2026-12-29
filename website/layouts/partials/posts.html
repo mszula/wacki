@@ -1,0 +1,42 @@
+{{- /* The devlogs from itch.io, read from the page's RSS feed at build time (the
+       feed has no CORS header, so the browser can't fetch it). They are links
+       only: the posts live on itch.io, where readers can follow the game.
+       pages.yml rebuilds the site daily to pick up new ones. When the feed can't
+       be read, the list is empty and the build goes on.
+
+       Returns a slice of dict: date, day, title, lead, link. */ -}}
+{{- $months := slice "stycznia" "lutego" "marca" "kwietnia" "maja" "czerwca" "lipca" "sierpnia" "września" "października" "listopada" "grudnia" -}}
+{{- $items := slice -}}
+{{- with try (resources.GetRemote (printf "%s/devlog.rss" site.Params.itchUrl)) -}}
+  {{- with .Err -}}
+    {{- warnf "itch.io devlog feed: %s" . -}}
+  {{- else with .Value -}}
+    {{- with try (transform.Unmarshal .) -}}
+      {{- with .Err -}}
+        {{- warnf "itch.io devlog feed: %s" . -}}
+      {{- else with .Value.channel.item -}}
+        {{- /* A feed with one post gives a map instead of a list. */ -}}
+        {{- $items = cond (reflect.IsMap .) (slice .) . -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else -}}
+    {{- warnf "itch.io devlog feed: not found" -}}
+  {{- end -}}
+{{- end -}}
+{{- $posts := slice -}}
+{{- range $items -}}
+  {{- $d := time.AsTime .pubDate -}}
+  {{- /* The feed cuts a post off mid-sentence, often after an emoji that opens a
+         list. Keep the whole sentences before it. */ -}}
+  {{- $lead := .description | plainify | htmlUnescape -}}
+  {{- $lead = replaceRE `(?s)[\x{2600}-\x{27BF}\x{1F000}-\x{1FAFF}].*$` "" $lead -}}
+  {{- $lead = replaceRE `([.!?…])[^.!?…]*$` "$1" $lead -}}
+  {{- $lead = replace (replace $lead " ," ",") " — " ", " -}}
+  {{- $posts = $posts | append (dict
+      "date" ($d.Format "2006-01-02")
+      "day" (printf "%d %s %d" $d.Day (index $months (sub (int $d.Month) 1)) $d.Year)
+      "title" (replace .title " — " ": ")
+      "lead" $lead
+      "link" .link) -}}
+{{- end -}}
+{{- return $posts -}}

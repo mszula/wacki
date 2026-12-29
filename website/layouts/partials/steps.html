@@ -1,0 +1,5 @@
+<ol class="kroki{{ with .class }} {{ . }}{{ end }}">
+  {{- range .steps }}
+  <li class="krok"><div><h3 class="t-h3">{{ .title | markdownify }}</h3><p>{{ .text | markdownify }}</p></div></li>
+  {{- end }}
+</ol>

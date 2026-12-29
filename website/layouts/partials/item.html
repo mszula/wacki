@@ -1,0 +1,5 @@
+{{- /* An item from the pocket by its number. `alt`: false where the name stands
+       next to it anyway. */ -}}
+{{- $name := index hugo.Data.items (string .item) -}}
+{{- if not $name -}}{{- errorf "item %v has no name in data/items.yaml" .item -}}{{- end -}}
+{{- partial "picture.html" (dict "file" (printf "items/%v.png" .item) "width" 80 "height" 80 "class" "piksel" "alt" (cond (eq .alt false) "" $name)) -}}

@@ -168,7 +168,9 @@ zapisu, obrazek startowy i to, czy dane leżą na serwerze. Pola opisuje nagłó
 Skrypty strony nie znają jej wyglądu, tylko identyfikatory elementów
 (`PageElements` w `page/player.ts`). Dlatego działają na dwóch stronach: na gołej
 `page/index.html` i na podstronie projektu, `website/layouts/platformy/graj.html`.
-Gdy gra działa, `<html>` ma klasę `playing` i strona chowa całą resztę.
+Gdy gra działa, `<html>` ma klasę `playing`. Na stronie projektu gra siedzi w ramce
+(`#frame`). Klasa `wide` rozciąga ją na szerokość strony pod menu, a `whole` na
+całe okno.
 
 Strona jest napisana w TypeScripcie, a `tools/pack-web.sh` kompiluje ją
 i przerywa budowanie, gdy typy się nie zgadzają. Styk ze stroną C opisuje

@@ -1,0 +1,18 @@
+<section class="sekcja sekcja--ciasna{{ with .class }} {{ . }}{{ end }}" id="wesprzyj">
+  <div class="wnetrze">
+    <div class="kadr kadr--zolty kadr--raster kawa">
+      <div class="kawa__obraz">
+        {{ partial "picture.html" (dict "file" "edek-hura.png" "width" 240 "height" 230 "class" "piksel" "alt" "Edek skacze z radości") }}
+        <p class="dymek dymek--edek">Nie no, tak jest dobrze!</p>
+      </div>
+      <div class="stos">
+        <h2 class="t-h1">Spodobało się?</h2>
+        <p class="t-lead">Wacki portuję po godzinach i za darmo. Jeśli fajnie było do nich wrócić, możesz postawić mi kawę. Przyda się przy kolejnych wersjach.</p>
+        <div class="rzad">
+          <a class="btn btn--duzy" href="{{ site.Params.supportUrl }}" target="_blank" rel="noopener" data-umami-event="support-suppi">{{ partial "mug.html" . }}Postaw kawę na Suppi</a>
+          <span class="t-small">suppi.pl/mszula</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

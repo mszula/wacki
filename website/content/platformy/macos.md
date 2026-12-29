@@ -2,65 +2,45 @@
 title: "macOS"
 weight: 20
 params:
-  icon: "🍎"
   familyKey: "pc"
   asset: "wacki-macos-arm64.tar.gz"
-  sub: "Apple Silicon (M1 i nowsze)"
-  tagline: "Wrzuć dane obok Wacki.app i odblokuj raz w Ustawieniach."
-  color: "#e0431a"
+  sub: "Apple Silicon, M1 i nowsze"
+  onto: "na macOS"
+  on: "na macOS"
+  tagline: "Połóż pliki gry obok `Wacki.app`, odblokuj ją raz i grasz."
+  pitch: "Maki z Apple Silicon, M1 i nowsze. Rozpakowujesz, dorzucasz pliki z płyty i raz odblokowujesz aplikację."
   match: ["macos", "darwin", "osx"]
-  devices:
-    - "Apple Silicon — M1, M2, M3, M4…"
-  requirements:
-    - "Mac z procesorem Apple Silicon (M1+)"
-    - "pliki Dane_*.dta z oryginalnej płyty"
+  steps:
+    - title: "Rozpakuj paczkę"
+      text: "Kliknij dwa razy `wacki-macos-arm64.tar.gz` w Finderze."
+    - title: "Dorzuć pliki gry"
+      text: "Folder `data/` z plikami `Dane_*.dta` połóż obok `Wacki.app`. Wielkość liter nie ma znaczenia."
+    - title: "Odblokuj aplikację, tylko raz"
+      text: "Otwórz `Wacki.app`. macOS ją zablokuje, bo nie jest podpisana certyfikatem Apple (kosztuje 99 $ rocznie, a port jest darmowy). Kliknij **Gotowe**, wejdź w **Ustawienia systemowe → Prywatność i bezpieczeństwo**, przewiń na dół i wybierz **Otwórz mimo to**."
+    - title: "Graj"
+      text: "Od teraz `Wacki.app` otwiera się zwykłym dwuklikiem."
   controls:
-    - { action: "Ruch kursora", input: "mysz / gładzik" }
-    - { action: "Kliknięcie (idź / akcja)", input: "LPM" }
-    - { action: "Przełącz postać", input: "Spacja / PPM" }
-    - { action: "Quick-save / quick-load", input: "F5 / F9" }
-    - { action: "Pytanie o wyjście do menu", input: "F12" }
-    - { action: "Pełny ekran", input: "F11" }
-    - { action: "Powrót do menu, bez pytania i bez zapisu", input: "Esc" }
-  logPath: "stderr w terminalu"
+    - { action: "Idź, weź, użyj", input: "`LPM`" }
+    - { action: "Zmień bohatera", input: "`Spacja` `PPM`" }
+    - { action: "Szybki zapis i odczyt", input: "`F5` `F9`" }
+    - { action: "Pełny ekran", input: "`F11`" }
+    - { action: "Pytanie o wyjście", input: "`F12`" }
+    - { action: "Menu od razu, bez zapisu", input: "`Esc`" }
+  problems:
+    - title: "Nie widzę przycisku „Otwórz mimo to”"
+      text: |
+        Pojawia się dopiero po próbie otwarcia aplikacji. Jeśli wolisz Terminal, w folderze z grą wystarczy jedna komenda:
+
+        ```
+        xattr -dr com.apple.quarantine Wacki.app
+        ```
+
+        Na macOS 14 i starszych działa też prawy klik na `Wacki.app` i **Otwórz**.
+    - title: "Gra nie widzi plików Dane_*.dta"
+      text: "Sprawdź, czy folder `data/` leży obok `Wacki.app`. Możesz też schować go w środku: prawy klik na aplikacji, **Pokaż zawartość pakietu** i `Contents/Resources/data/`."
+    - title: "Gra się nie uruchamia"
+      text: "Uruchom z Terminala `Wacki.app/Contents/MacOS/Wacki`, wtedy zobaczysz komunikaty. Dołącz je do [zgłoszenia](https://github.com/mszula/wacki/issues/new/choose) razem z wersją portu ze stopki ekranu tytułowego."
 ---
 
-## Instalacja
-
-1. Pobierz `wacki-macos-arm64.tar.gz` i rozpakuj (dwuklik w Finderze).
-2. Wrzuć folder `data/` z plikami `Dane_*.dta` **obok** `Wacki.app`.
-   Alternatywnie: prawy klik na `Wacki.app` → **Pokaż zawartość pakietu** →
-   `Contents/Resources/data/`. Wielkość liter w nazwach nie ma znaczenia.
-3. Uruchom `Wacki.app` dwuklikiem — przy pierwszym razie zobacz sekcję niżej.
-
-## Pierwsze uruchomienie na macOS
-
-Binarki nie są podpisane certyfikatem Apple (port jest darmowy, a Apple
-Developer Program kosztuje 99 $/rok), więc Gatekeeper przy pierwszym
-uruchomieniu zablokuje `Wacki.app` komunikatem typu *„Apple nie może
-sprawdzić, czy nie zawiera złośliwego oprogramowania"*. To **jednorazowe** —
-wybierz jeden ze sposobów:
-
-- **Przez Ustawienia systemowe** *(zalecane — bez Terminala)*:
-  1. Spróbuj otworzyć `Wacki.app` dwuklikiem; pojawi się blokada — kliknij
-     **Gotowe**.
-  2. Otwórz **Ustawienia systemowe → Prywatność i bezpieczeństwo**, przewiń na
-     sam dół do sekcji *Bezpieczeństwo*.
-  3. Będzie tam wpis *„Aplikacja Wacki.app została zablokowana…"* z przyciskiem
-     **Otwórz mimo to** — kliknij i potwierdź.
-  4. Od teraz `Wacki.app` odpala się normalnie dwuklikiem.
-- **Z Terminala** *(jedna komenda, każda wersja macOS)* — w katalogu z grą:
-  ```bash
-  xattr -dr com.apple.quarantine Wacki.app
-  ```
-- **Prawy klik** *(tylko macOS ≤ 14 Sonoma)*: prawy klik / Ctrl-klik na
-  `Wacki.app` → **Otwórz** → w dialogu jeszcze raz **Otwórz**. Na macOS 15
-  Sequoia Apple usunęło tę ścieżkę — użyj Ustawień powyżej.
-
-<!--tech-->
-
-## Coś nie działa?
-
-Logi lecą na stderr — uruchom z terminala
-`Wacki.app/Contents/MacOS/Wacki`, żeby je zobaczyć. Dołącz je do zgłoszenia
-błędu wraz z wersją portu (jest w stopce ekranu tytułowego).
+Wymagania: Mac z procesorem Apple Silicon (M1 albo nowszy). Na Maku z Intelem
+zagrasz [w przeglądarce](/platformy/przegladarka).

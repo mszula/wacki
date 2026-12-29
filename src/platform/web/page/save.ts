@@ -15,9 +15,13 @@ export function setUpSave(key: string) {
   if (!get || !put || !said) return;
 
   const kept = () => { try { return localStorage.getItem(key); } catch { return null; } };
-  get.disabled = !kept();
 
   get.addEventListener('click', () => {
+    if (!kept()) {
+      said.textContent = 'Nie ma tu jeszcze żadnego zapisu.';
+      return;
+    }
+    said.textContent = '';
     const bytes = Uint8Array.from(atob(kept() ?? ''), (letter) => letter.charCodeAt(0));
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
@@ -39,7 +43,6 @@ export function setUpSave(key: string) {
     if (kept() && !confirm('W tej przeglądarce jest już zapis. Zastąpić go tym z pliku?')) return;
     try {
       localStorage.setItem(key, btoa(text.replace(/[\uf780-\uf7ff]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) & 0xff))));
-      get.disabled = false;
       said.textContent = 'Zapis wgrany. W menu gry kliknij pana z piwem.';
     } catch {
       said.textContent = 'Przeglądarka nie pozwala nic tu zapisać.';

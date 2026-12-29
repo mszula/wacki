@@ -1,0 +1,74 @@
+{{ define "main" }}
+{{- $who := .Params.who -}}
+{{- $lines := index hugo.Data.lines $who -}}
+<main>
+  <section class="postac-gora kadr--{{ $who }} kadr--raster">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <div class="dwa dwa--dol" style="--lewa: 7fr; --prawa: 5fr">
+        <div class="stos stos--lewo postac-gora__opis" style="--odstep: 24px">
+          <h1 class="logo">{{ .Title }}</h1>
+          <p class="t-lead">{{ .Params.lead }}</p>
+          <dl class="fakty">
+            {{- range .Params.facts }}
+            <dt>{{ .k }}</dt><dd>{{ .v }}</dd>
+            {{- end }}
+          </dl>
+          {{- with .Params.factsNote }}
+          <p class="t-small">{{ . }}</p>
+          {{- end }}
+        </div>
+        <div class="postac-gora__scena">
+          {{ partial "picture.html" (merge .Params.figure (dict "eager" true "class" (cond (.Params.figure.cover | default false) "kadrowany" "piksel"))) }}
+          <p class="dymek dymek--prawo" id="mowi" aria-live="polite">{{ index $lines 0 }}</p>
+          <button type="button" class="btn btn--maly" data-speaks="mowi" data-lines="{{ $lines | jsonify }}">Powiedz coś</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja">
+    <div class="wnetrze">
+      <div class="dwa dwa--luz">
+        <div class="proza">
+          <h2 class="t-h2">Do czego się przydaje</h2>
+          {{ .Content }}
+        </div>
+        {{- with .Params.tip }}
+        <div class="uwaga">
+          {{ partial "item.html" (dict "item" .item "alt" false) }}
+          <div><h3 class="t-h3">{{ .title }}</h3><p>{{ .text }}</p></div>
+        </div>
+        {{- end }}
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka">
+    <div class="wnetrze">
+      <div class="naglowek"><h2 class="t-h2">Kiedy mówi co</h2></div>
+      <div class="strip">
+        {{- range .Params.says }}
+        <div class="kadr kadr--tekst kadr--luz mowi" style="--k: 4">
+          <h3 class="t-h3">{{ .title }}</h3>
+          {{- range $i, $line := .lines }}
+          <p class="dymek dymek--{{ $who }}" style="--ogon: {{ cond (eq (mod $i 2) 1) 60 14 }}%">{{ $line }}</p>
+          {{- end }}
+        </div>
+        {{- end }}
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja">
+    <div class="wnetrze">
+      <div class="naglowek"><h2 class="t-h2">Reszta ekipy</h2></div>
+      <div class="strip postacie postacie--dwie">
+        {{- range where .Parent.RegularPages.ByWeight "Title" "ne" .Title }}
+        {{ partial "character-card.html" . }}
+        {{- end }}
+      </div>
+    </div>
+  </section>
+</main>
+{{ end }}

@@ -5,10 +5,9 @@
     {{- block "head" . }}{{ end }}
     {{ partial "schema.html" . }}
   </head>
-  <body>
-    {{- /* Real top-of-page anchor. Must NOT live on the sticky <header> — a
-           sticky element is always "in view" at top, so jumping to it barely
-           scrolls. This 0-height span sits at document top instead. */ -}}
+  <body class="strona"{{ with .Params.theme }} data-theme="{{ . }}"{{ end }}>
+    {{- /* Real top-of-page anchor. Must NOT live on the sticky <header>: a sticky
+           element is always "in view", so jumping to it barely scrolls. */ -}}
     <span id="top" aria-hidden="true"></span>
     {{ partial "nav.html" . }}
     {{- block "main" . }}{{ end }}
