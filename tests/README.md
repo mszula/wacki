@@ -1,6 +1,6 @@
 # Unit tests for wacki-src
 
-Custom minimal header-only test framework + 65 suites. They link most
+Custom minimal header-only test framework + 66 suites. They link most
 of the engine as it is: both script VMs, scene logic, actors, inventory,
 mixer, menus, saves, parsers and decoders. Designed as a **safety net for
 refactoring** — every test pins a contract that's load-bearing for the
@@ -22,10 +22,10 @@ make test
 ```
 
 Builds `dist/run-tests` (no SDL — uses `tests/sdl_stub/SDL.h`) and
-runs all 65 suites. Exit code 0 if every test passes. Output:
+runs all 66 suites. Exit code 0 if every test passes. Output:
 
 ```
-[wacki-tests] running 65 suites
+[wacki-tests] running 66 suites
 
 [suite 1/65] entity_layout
   PASS  entity_size_at_least_e0
@@ -100,6 +100,7 @@ and PR — see [CI integration](#ci-integration).
 | `virtual_cursor` | 6 | Hand-over between mouse and keys / pad, screen edges, speed ramp | `src/platform/sdl/virtual_cursor.c` |
 | `flic_stream` | 9 | AVI walk of the cutscene player on clips in memory: damaged sizes end the clip, absurd frame time falls back; pacing on a fake clock: late wakeups do not add up, a short stall is made up for, a long one moves the clock | `src/flic.c` |
 | `viewer_vflic` | 5 | AVI demuxer of the Assets Explorer: damaged sizes, audio chunk past the end | `assets-explorer/src/vflic.c` |
+| `viewer_assets` | 11 | Pictures of the Assets Explorer: background palette, light tables, frames on one canvas, sheets, masks; a bare WAV as a catalog | `assets-explorer/src/render.c`, `catalog.c` |
 | `actor_walk` | 15 | Waypoint walks around a wall, frozen/held heroes, which walks a click cuts short, perspective scale | `src/actor/walker.c`, `src/scene/actor_walk.c` |
 | `dialog_stack` | 8 | Op 0x52/0x53: speakers get their old look back, also with nested scripts and a room load | `src/text/dialog.c`, `src/vm/main.c` |
 | `scene_input` | 4 | HandleSceneInput waits for running scripts and room loads | `src/scene/scene_input.c` |
@@ -218,8 +219,9 @@ The symbols that live in unlinked sources come from two files:
 - `tests/fake_audio.c` — an audio device that plays nothing: a test pulls
   the samples itself.
 
-Two suites include their source (`flic_stream`, `viewer_vflic`) instead of
-linking it, to rename the hooks it calls.
+Three suites include their source instead of linking it: `flic_stream` to
+rename the hooks it calls, `viewer_vflic` and `viewer_assets` because the
+explorer is not part of the engine.
 
 ### Test hooks
 

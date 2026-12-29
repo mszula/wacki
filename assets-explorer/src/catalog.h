@@ -33,8 +33,12 @@ typedef struct {
     AssetType type;         /* extension-based guess */
 } CatalogEntry;
 
+/* Last directory separator in `path`, or NULL. Knows '\' on Windows. */
+const char         *path_last_separator(const char *path);
+
 /* Mount `dta_path` (replaces any previously mounted archive) and build the
- * entry table. Returns 1 on success, 0 if the archive can't be opened. */
+ * entry table. A bare WAV (DANE_01.DTA) becomes a catalog with one sound.
+ * Returns 1 on success, 0 if the archive can't be opened. */
 int                 catalog_open(const char *dta_path);
 void                catalog_close(void);
 

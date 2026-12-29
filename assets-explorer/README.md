@@ -77,23 +77,25 @@ git tag assets-explorer-vX.Y.Z && git push origin assets-explorer-vX.Y.Z
 
 | Type        | Preview                                                            |
 |-------------|-------------------------------------------------------------------|
-| ANIM (.WYC) | decoded frames, palette selector, auto-play, sprite-sheet, GIF     |
-| PIC         | full RGBA image on a transparency checkerboard                    |
-| PAL         | 16×16 swatch grid; "Palette test" renders the current sprite in every palette |
-| MASK / FILD | 1bpp/8bpp region bitmap (FILD = a room's walkability map)         |
-| WAV         | waveform + playback (play/stop), raw `.wav` export                |
+| ANIM (.WYC) | frames at the places the game draws them, palette selector, auto-play, sprite-sheet, GIF |
+| PIC         | background in its own palette, laid over the selected one as in the game |
+| PAL         | 16×16 swatch grid; "Palette test" renders the current sprite in every palette. Most `.PAL` files are light tables (RGB12 colour → palette index) and show up as such |
+| MASK / FILD | 1bpp region bitmap (FILD = a room's walkability map)              |
+| WAV         | waveform + playback (play/stop), raw `.wav` export; DANE_01 is one long WAV |
 | FLIC/AVI    | cutscene player with synced audio (DANE_10 and up are AVI files)  |
 | SCR         | section-coloured plain-text view (Wacky/Gadki/Item scripts)      |
 
 Every asset also has: type badge, sortable/filterable list, metadata cards, an
 on-demand hex popup, native "Save As" export (PNG / sprite-sheet / GIF / raw),
-and a `--dump-all <dir>` batch mode.
+and a `--dump-all <dir>` batch mode. The batch export writes `NAME.EXT.png`
+(`KIOSK21.PIC` and `KIOSK21.MSK` are different pictures) with all frames of an
+animation or mask on one sheet, and sounds, scripts and the rest as they are.
 
 ## CLI
 
 ```sh
 ./dist/wacki-viewer                      # GUI (default DANE_02.DTA)
-./dist/wacki-viewer <FILE.DTA|.AVI>      # GUI on a specific file
+./dist/wacki-viewer <FILE.DTA|.AVI>      # GUI on a specific file (goes with the options below too)
 ./dist/wacki-viewer --list               # list entries + type tally
 ./dist/wacki-viewer --dump NAME OUT.png  # render one asset to PNG
 ./dist/wacki-viewer --gif  NAME OUT.gif  # render an ANIM to animated GIF
