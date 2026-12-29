@@ -472,13 +472,13 @@ i pokazuje każdy zasób — sprite'y, animacje, palety, dźwięki, cutscenki
 i skrypty — z eksportem do PNG / GIF / WAV. Działa na Linuksie, Windowsie
 i macOS.
 
-**Pobierz** (wydanie `assets-explorer-v1.0.1`):
+**Pobierz** (wydanie `assets-explorer-v1.1.1`):
 
 | Platforma | Paczka |
 |---|---|
-| 🐧 **Linux** x86_64 | [`wacki-assets-explorer-linux-x86_64.tar.gz`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.1/wacki-assets-explorer-linux-x86_64.tar.gz) |
-| 🪟 **Windows** x86_64 | [`wacki-assets-explorer-windows-x86_64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.1/wacki-assets-explorer-windows-x86_64.zip) |
-| 🍎 **macOS** (Apple Silicon) | [`wacki-assets-explorer-macos-arm64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.0.1/wacki-assets-explorer-macos-arm64.zip) |
+| 🐧 **Linux** x86_64 | [`wacki-assets-explorer-linux-x86_64.tar.gz`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.1.1/wacki-assets-explorer-linux-x86_64.tar.gz) |
+| 🪟 **Windows** x86_64 | [`wacki-assets-explorer-windows-x86_64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.1.1/wacki-assets-explorer-windows-x86_64.zip) |
+| 🍎 **macOS** (Apple Silicon) | [`wacki-assets-explorer-macos-arm64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.1.1/wacki-assets-explorer-macos-arm64.zip) |
 
 - 🌐 Strona: **[mszula.github.io/wacki/eksplorer.html](https://mszula.github.io/wacki/eksplorer.html)**
 - 📂 Kod, instrukcja budowania i szczegóły: **[`assets-explorer/`](assets-explorer/README.md)**
