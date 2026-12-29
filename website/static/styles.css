@@ -203,6 +203,8 @@
 .strona a.karta:active { transform: translate(6px, 6px); box-shadow: 0 0 0 var(--ink); }
 .karta__dol { margin-top: auto; padding-top: var(--s-3); font: 400 23px/1 var(--font-display); letter-spacing: .03em; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
 .karta > .naklejka { position: absolute; top: -16px; right: 16px; transform: rotate(3deg); }
+/* The hardware on top of the card, on a quiet ground: twice its size, on a phone 1:1. */
+.karta__obraz { display: grid; place-items: center; margin: calc(-1 * var(--s-5)) calc(-1 * var(--s-5)) var(--s-3); padding: 14px 0 12px; border-radius: 9px 9px 0 0; background: var(--bg-deep); }
 .strona .karta--twoja { border-color: var(--red); box-shadow: 6px 6px 0 var(--red); } .karta--twoja > .naklejka { background: var(--red-deep); color: var(--paper); border-color: var(--red-deep); }
 .strona .karta--graj { background: var(--graj); } .strona a.karta--graj:hover { background: var(--orange-2); }
 .karta--graj .cichy { color: var(--ink); }
@@ -354,6 +356,8 @@
   .siatka > .karta { margin-block: -4px; } .stopka { margin-top: 104px; padding-bottom: var(--s-5); } .strona .kadr .btn--maly { padding-inline: 12px; }
   .kadr { min-height: min(var(--w, 0px), var(--wm, 286px)); }
   .strona .karta { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-4); row-gap: 2px; padding: var(--s-4); } .karta > * { grid-column: 1; } .karta > .karta__dol { grid-column: 2; grid-row: 1 / span 2; margin: 0; padding: 0; align-self: center; }
+  .strona .karta--sprzet { grid-template-columns: 116px minmax(0, 1fr); padding-block: 14px; } .karta--sprzet > * { grid-column: 2; } .karta--sprzet > .karta__dol { grid-column: 2; grid-row: auto; align-self: end; margin-top: 6px; }
+  .karta__obraz { grid-column: 1; grid-row: 1 / span 3; margin: -14px 0 -14px calc(-1 * var(--s-4)); padding: 0 6px; border-radius: 9px 0 0 9px; } .karta__obraz img { width: 116px; height: 84px; }
 }
 .cztery { display: grid; grid-template-columns: repeat(4, 80px); gap: var(--s-2); }
 /* ---------- top of the home page ---------- */
@@ -520,7 +524,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 96px; }
 .graj__franc > img { position: absolute; right: 32px; top: 18px; } .graj__franc > .dymek { left: 24px; top: 28px; max-width: 58%; }
 @media (max-width: 720px) {
   .nie-ma { padding-block: 32px 0; } .nie-ma .dwa > :last-child { order: -1; } .nie-ma__scena { min-height: 400px; } .nie-ma__scena img { width: 340px; height: 308px; margin-left: -170px; }
-  .hub__gora { margin-block: 24px 48px; } .hub__pliki { margin-top: 40px; }
+  .hub__gora { margin-block: 24px 48px; } .hub__pliki { margin-top: 40px; padding-inline: var(--s-4); } .hub__pliki img { width: 74px; height: 80px; }
   .platforma { padding-block: 24px 40px; } .platforma__maluch { height: 220px; } .platforma__maluch img { width: 224px; height: 106px; right: 0; } .platforma__maluch .dymek { right: auto; left: 0; top: 30px; }
   .port__sejw img { width: 268px; height: 300px; margin-left: -134px; top: 10px; }
   .etap__tresc { padding-block: 32px 16px; } .etap__koniec { grid-template-columns: minmax(0, 1fr); gap: var(--s-5); } .ruch { grid-template-columns: 44px minmax(0, 1fr); gap: var(--s-3); align-items: start; } .ruch__nr { font-size: 40px; } .strona .ruch__rzeczy { grid-column: 2 / -1; } .stats__liczby { margin-bottom: 48px; } .stats__skad { margin-top: 48px; }

@@ -5,6 +5,7 @@ params:
   familyKey: "pc"
   asset: "wacki-macos-arm64.tar.gz"
   sub: "Apple Silicon, M1 i nowsze"
+  device: "laptop"
   onto: "na macOS"
   on: "na macOS"
   tagline: "Połóż pliki gry obok `Wacki.app`, odblokuj ją raz i grasz."

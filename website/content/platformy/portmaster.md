@@ -5,6 +5,7 @@ params:
   familyKey: "handheld"
   asset: "wacki-portmaster.zip"
   sub: "Anbernic, Powkiddy, TrimUI, RGB30 i dziesiątki innych"
+  device: "horizontal"
   onto: "na PortMastera"
   on: "na Anbernicu i PortMasterze"
   tagline: "Jedna paczka na Anbernica, Powkiddy, TrimUI i całą resztę."

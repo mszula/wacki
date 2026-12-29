@@ -5,6 +5,7 @@ params:
   familyKey: "mobile"
   asset: "wacki-android.apk"
   sub: "Telefony i tablety, Android 7+"
+  device: "phone"
   onto: "na Androida"
   on: "na Androidzie"
   tagline: "Zainstaluj, wskaż folder z plikami gry i grasz."

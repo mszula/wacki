@@ -41,7 +41,7 @@
           </div>
           <div class="siatka" style="--kol: 250px">
             {{- range . }}
-            {{ partial "platform-card.html" . }}
+            {{ partial "platform-card.html" (dict "page" . "picture" true) }}
             {{- end }}
           </div>
         </section>
@@ -50,7 +50,7 @@
       </div>
 
       <div class="uwaga hub__pliki">
-        {{ partial "picture.html" (dict "file" "krazek.png" "width" 81 "height" 88 "class" "piksel" "alt" "") }}
+        {{ partial "picture.html" (dict "file" "krazek.png" "width" 102 "height" 110 "alt" "") }}
         <div>
           <h3 class="t-h3">Potrzebujesz jeszcze plików gry</h3>
           <p>W wersjach do pobrania ich nie ma. Skopiuj <code>Dane_*.dta</code> z własnej płyty albo weź je z <a href="{{ site.Params.gameUrl }}" target="_blank" rel="noopener" data-umami-event="dane-abandonware">wersji archiwalnej</a>.</p>

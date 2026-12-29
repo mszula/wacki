@@ -5,6 +5,7 @@ params:
   familyKey: "console"
   asset: "wacki-ps2.zip"
   sub: "FreeMcBoot, uLaunchELF albo PCSX2"
+  device: "ps2"
   onto: "na PlayStation 2"
   on: "na PlayStation 2"
   tagline: "Tak, Wacki śmigają też na PS2. Możesz grać padem albo myszą USB."

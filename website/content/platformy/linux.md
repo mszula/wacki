@@ -5,6 +5,7 @@ params:
   familyKey: "pc"
   asset: "wacki-linux-x86_64.tar.gz"
   sub: "x86_64, także Steam Deck"
+  device: "deck"
   onto: "na Linuksa"
   on: "na Linuksie"
   tagline: "Rozpakuj, odpal `./wacki` i grasz. SDL2 jest już w środku."

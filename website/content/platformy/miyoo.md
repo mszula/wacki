@@ -5,6 +5,7 @@ params:
   familyKey: "handheld"
   asset: "wacki-miyoo.zip"
   sub: "Mini i Mini Plus z OnionOS"
+  device: "vertical"
   onto: "na Miyoo"
   on: "na Miyoo"
   tagline: "Rozpakuj na kartę, dorzuć pliki gry i gotowe."

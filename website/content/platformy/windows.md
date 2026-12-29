@@ -5,6 +5,7 @@ params:
   familyKey: "pc"
   asset: "wacki-windows-x86_64.zip"
   sub: "Windows 10 i 11, 64-bit"
+  device: "monitor"
   onto: "na Windowsa"
   on: "na Windowsie"
   tagline: "Rozpakuj, kliknij dwa razy `wacki.exe` i grasz."

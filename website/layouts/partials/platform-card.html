@@ -1,7 +1,15 @@
-{{- /* One platform to pick. main.js marks the visitor's own system. */ -}}
+{{- /* One platform to pick. main.js marks the visitor's own system. Params: page;
+       picture for the hardware on top (params.device, a drawing in assets/sprzet/
+       with pieces of the game's scenes), without it the card is text only. */ -}}
+{{- $picture := .picture -}}
+{{- with .page -}}
 {{- $play := eq .Params.familyKey "web" -}}
-<a class="karta{{ if $play }} karta--graj{{ end }}" href="{{ .RelPermalink }}" data-platform="{{ .File.ContentBaseName }}" data-umami-event="platform" data-umami-event-platform="{{ .File.ContentBaseName }}">
+<a class="karta{{ if $play }} karta--graj{{ end }}{{ if $picture }} karta--sprzet{{ end }}" href="{{ .RelPermalink }}" data-platform="{{ .File.ContentBaseName }}" data-umami-event="platform" data-umami-event-platform="{{ .File.ContentBaseName }}">
+  {{- if $picture }}
+  <span class="karta__obraz"><img src="{{ printf "assets/sprzet/%s.png" .Params.device | relURL }}" width="232" height="168" class="piksel" alt="" loading="lazy" /></span>
+  {{- end }}
   <h3 class="t-h3">{{ .Title }}</h3>
   <p class="t-small cichy">{{ .Params.sub }}</p>
   <span class="karta__dol">{{ cond $play "Graj" "Pobierz" }}</span>
 </a>
+{{- end -}}
