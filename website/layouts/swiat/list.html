@@ -1,0 +1,88 @@
+{{ define "main" }}
+{{- $stages := (site.GetPage "/solucja").RegularPages.ByWeight -}}
+<main>
+  <section class="sekcja gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <h1 class="t-h1">Świat gry</h1>
+      <p class="t-lead cichy">Postacie, miejsca, przedmioty i teksty z Wacków.</p>
+      <div class="strip postacie">
+        {{- range .RegularPages.ByWeight }}
+        {{ partial "character-card.html" . }}
+        {{- end }}
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka" id="miejsca">
+    <div class="wnetrze">
+      <div class="naglowek"><div><h2 class="t-h2">Miejsca</h2><p class="t-lead">24 lokacje w czterech etapach.</p></div></div>
+      <div class="strip">
+        <div class="kadr" style="--k: 7; --w: 420px; --poz: 50% 80%">
+          {{ partial "picture.html" (dict "file" "scena-1.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Osiedle: kiosk z piwem, kiosk Bezruch, Franc i Edek") }}
+          <p class="narrator">Osiedle. Na drzewie wisi kartka „Nie sikać!”.</p>
+        </div>
+        <div class="kadr" style="--k: 5; --w: 420px; --poz: 70% 80%">
+          {{ partial "picture.html" (dict "file" "scena-2.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Stacja benzynowa hell na pustyni") }}
+          <p class="narrator">USA. Stacja benzynowa nazywa się „hell”.</p>
+        </div>
+        <div class="kadr" style="--k: 5; --w: 420px; --poz: 55% 80%">
+          {{ partial "picture.html" (dict "file" "scena-3.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Pustynia, osioł i bateria słoneczna") }}
+          <p class="narrator">Afryka. Osioł śpi i nie zamierza wstawać.</p>
+        </div>
+        <div class="kadr" style="--k: 7; --w: 420px; --poz: 50% 50%">
+          {{ partial "picture.html" (dict "file" "film-wyspy.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Żółty dwupłatowiec nad wyspami") }}
+          <p class="narrator">Australia. Samolot nie ląduje, lądują tylko oni.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja" id="przedmioty">
+    <div class="wnetrze">
+      <div class="naglowek"><div><h2 class="t-h2">Przedmioty</h2><p class="t-lead">Kliknij przedmiot, żeby zobaczyć, co to jest. Do czego służy, piszemy tylko w <a href="{{ partial "url.html" "/solucja" }}">solucji</a>.</p></div></div>
+      {{- /* main.js shows one pocket at a time; without it all four are there. */}}
+      <div class="rzad etapy-wybor" role="group" aria-label="Etap" data-stages hidden>
+        {{- range $i, $stage := $stages }}
+        <button type="button" class="naklejka" aria-pressed="{{ eq $i 0 }}" data-stage-of="kieszen-{{ .Params.theme }}">{{ .LinkTitle }}</button>
+        {{- end }}
+      </div>
+      <div class="stos">
+        {{- range $stages }}
+        <div id="kieszen-{{ .Params.theme }}">{{ partial "pocket.html" . }}</div>
+        {{- end }}
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka" id="kwestie">
+    <div class="wnetrze">
+      <div class="naglowek"><div><h2 class="t-h2">Kwestie</h2><p class="t-lead">To słyszysz, kiedy klikasz bez sensu.</p></div></div>
+      <div class="rzad kwestie">
+        {{- range $i, $line := hugo.Data.lines.mixed }}
+        {{- $right := eq (mod $i 2) 1 }}
+        <p class="dymek dymek--{{ .who }}{{ if $right }} dymek--prawo{{ end }}" style="--ogon: {{ cond $right 70 16 }}%">{{ .text }}</p>
+        {{- end }}
+      </div>
+      <p class="t-small cichy odstep-gora">Żółte dymki mówi Edek, pomarańczowe Franc.</p>
+    </div>
+  </section>
+
+  <section class="sekcja" id="zarty">
+    <div class="wnetrze wnetrze--waskie">
+      <div class="naglowek"><div><h2 class="t-h2">Kliknij to jeszcze raz</h2><p class="t-lead">Żarty, które łatwo przegapić. Jeśli wolisz znaleźć je sam, nie rozwijaj.</p></div></div>
+      <div class="stos">
+        {{- range hugo.Data.jokes }}
+        <details class="podp">
+          <summary><span>{{ .name }} <span class="podp__cicho">{{ .where }}</span></span></summary>
+          <div class="podp__tresc rzad">
+            {{- with .picture }}{{ partial "picture.html" (merge . (dict "class" "piksel" "alt" "")) }}{{ end }}
+            <p class="podp__obok">{{ .text }}</p>
+          </div>
+        </details>
+        {{- end }}
+      </div>
+    </div>
+  </section>
+</main>
+{{ end }}

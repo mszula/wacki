@@ -1,0 +1,5 @@
+{{- /* A number with the Polish form of its noun: 1 krok, 3 kroki, 5 kroków, 22 kroki. */ -}}
+{{- $n := .n -}}
+{{- $ten := mod $n 10 -}}
+{{- $few := and (ge $ten 2) (le $ten 4) (or (lt (mod $n 100) 12) (gt (mod $n 100) 14)) -}}
+{{- $n }} {{ cond (eq $n 1) .one (cond $few .few .many) -}}

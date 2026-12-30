@@ -1,8 +1,8 @@
 {{- /* Emits the platform list as a JS global so the client scripts share the
        same single source of truth as the templates (content/platformy/*.md).
-       stats.js uses `match`/`kind`/`color`/`label`/`icon` for bucketing the
-       live download counter; main.js uses `key`/`label`/`asset` for the
-       "your system" recommendation. Add a platform → it appears here for free.
+       stats.js uses `match`/`kind`/`label` for bucketing the live download
+       counter; main.js uses the rest for "your system". Add a platform and it
+       appears here for free.
 
        Only platforms with a package to download: the browser version has none.
 
@@ -15,11 +15,10 @@
   {{- $list = $list | append (dict
       "key" .File.BaseFileName
       "label" .Title
-      "icon" .Params.icon
-      "color" .Params.color
+      "onto" .Params.onto
+      "pitch" (.Params.pitch | markdownify | plainify)
       "kind" .Params.familyKey
       "match" .Params.match
-      "asset" .Params.asset
       "url" .RelPermalink
       "dl" (printf "https://github.com/%s/releases/latest/download/%s" $repo .Params.asset)
   ) -}}

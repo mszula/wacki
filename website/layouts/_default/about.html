@@ -1,0 +1,56 @@
+{{ define "main" }}
+{{- $repo := printf "https://github.com/%s" site.Params.repo -}}
+<main>
+  <section class="sekcja gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <h1 class="t-h1">O porcie</h1>
+      <p class="t-lead">Oryginalne Wacki to gra na Windowsa z lat 90. Napisałem ją od nowa, żeby dało się w nią grać na dzisiejszym sprzęcie.</p>
+      <div class="strip port__strip">
+        <div class="kadr kadr--tekst kadr--luz" style="--k: 7">
+          <h2 class="t-h2">Jak to powstało</h2>
+          <p>Rozłożyłem oryginalny <code>WACKI.EXE</code> na części i na tej podstawie napisałem cały silnik w C. Grafika, dźwięki i głosy to dalej pliki z płyty, więc gra wygląda i brzmi tak jak kiedyś.</p>
+          <p>Kod jest otwarty. Jeśli chcesz coś poprawić albo przenieść grę na inny sprzęt, śmiało.</p>
+          <div><a class="btn btn--maly" href="{{ $repo }}" target="_blank" rel="noopener" data-umami-event="github">{{ partial "github.html" . }}Kod na GitHubie</a></div>
+        </div>
+        <div class="kadr" style="--k: 5; --w: 340px; --poz: 50% 30%">
+          {{ partial "picture.html" (dict "file" "film-xymena.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Kosmos, drogowskaz do Xymeny i fioletowa planeta") }}
+          <p class="narrator narrator--dol">Xymena. Tu portu jeszcze nie ma.</p>
+        </div>
+        <div class="kadr port__sejw" style="--k: 5; --w: 400px; --wm: 320px">
+          {{ partial "picture.html" (dict "file" "sejw.png" "width" 401 "height" 448 "class" "piksel" "alt" "Tablica zapisu z gry z napisem Sejw") }}
+        </div>
+        <div class="kadr kadr--tekst kadr--luz" style="--k: 7">
+          <h2 class="t-h2">Stare zapisy działają</h2>
+          <p>Jeśli masz gdzieś <code>Wacki.sav</code> z 1998 roku, po prostu go wczytaj. Format się nie zmienił, więc nowy zapis otworzysz też w oryginale. Możesz też zacząć na komputerze i dokończyć na handheldzie.</p>
+          <p><a href="{{ $repo }}/blob/master/docs/save-file.md" target="_blank" rel="noopener">Opis formatu zapisu</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka">
+    <div class="wnetrze">
+      <div class="dwa dwa--luz">
+        <div class="stos">
+          <h2 class="t-h2">Kto zrobił Wacki</h2>
+          <dl class="fakty">
+            <dt>Główny programista</dt><dd>Henryk Cygert</dd>
+            <dt>Studio i wydawca</dt><dd>Seven Stars Multimedia</dd>
+            <dt>Premiera</dt><dd>1 lipca 1998</dd>
+            <dt>Port</dt><dd>Mateusz Szuła i społeczność</dd>
+          </dl>
+        </div>
+        <div class="stos stos--lewo" style="--odstep: 20px">
+          <h2 class="t-h2">Co siedzi w plikach gry</h2>
+          <p>W Assets Explorerze otworzysz pliki <code>Dane_*.dta</code>, obejrzysz grafiki, animacje i filmy i posłuchasz dźwięków. Jest na Windowsa, macOS i Linuksa.</p>
+          <a class="btn" href="{{ partial "url.html" "/eksplorer" }}" data-umami-event="explorer-page">Zobacz Assets Explorer</a>
+          <p>Są też <a href="{{ partial "url.html" "/stats" }}" data-umami-event="stats">statystyki pobrań</a>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {{ partial "coffee.html" (dict) }}
+</main>
+{{ end }}

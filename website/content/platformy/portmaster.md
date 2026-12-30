@@ -2,67 +2,40 @@
 title: "Anbernic i PortMaster"
 weight: 60
 params:
-  icon: "🎮"
   familyKey: "handheld"
   asset: "wacki-portmaster.zip"
   sub: "Anbernic, Powkiddy, TrimUI, RGB30 i dziesiątki innych"
-  tagline: "Jedna paczka PortMaster na cały ekosystem handheldów."
-  color: "#b8330f"
+  device: "horizontal"
+  onto: "na PortMastera"
+  on: "na Anbernicu i PortMasterze"
+  tagline: "Jedna paczka na Anbernica, Powkiddy, TrimUI i całą resztę."
+  pitch: "Anbernic, Powkiddy, TrimUI, RGB30 i dziesiątki innych. Jedna paczka dla PortMastera."
   match: ["portmaster"]
-  devices:
-    - "Anbernic RG35XX (Plus / H / SP / 2024), RG34XX, RG40XX, RG28XX, RG CubeXX"
-    - "Anbernic RG353x, RG503, RG552"
-    - "Anbernic seria RG351 oraz oryginalny RG35XX (przez Koriki/Batocera)"
-    - "Powkiddy, TrimUI, RGB30, Miyoo Flip i wiele innych"
-  requirements:
-    - "firmware z PortMasterem: muOS, ROCKNIX, Knulli, ArkOS, JELOS lub Batocera"
-    - "archiwum wacki-portmaster.zip"
-    - "pliki Dane_*.dta z oryginalnej płyty"
+  steps:
+    - title: "Wgraj paczkę przez PortMaster"
+      text: "Wybierz „Install from zip” i wskaż `wacki-portmaster.zip`. Możesz też wrzucić ją do folderu `autoinstall` PortMastera."
+    - title: "Dorzuć pliki gry"
+      text: "Skopiuj `Dane_*.dta` z oryginalnej płyty do `/roms/ports/Wacki/data/`."
+    - title: "Uruchom z menu"
+      text: "Wybierz **Ports → Wacki**."
   controls:
-    - { action: "Ruch kursora", input: "gałka / krzyżak" }
-    - { action: "Kliknięcie lewe", input: "A (dolny)" }
-    - { action: "Kliknięcie prawe", input: "B (prawy)" }
-    - { action: "Pytanie o wyjście do menu", input: "START" }
-    - { action: "Quick-save", input: "R1" }
-    - { action: "Quick-load", input: "L1" }
-    - { action: "Wyjście z gry", input: "START + SELECT" }
-  logPath: "`ports/Wacki/log.txt`"
+    - { action: "Ruch kursora", input: "gałka albo krzyżak" }
+    - { action: "Idź, weź, użyj", input: "dolny przycisk" }
+    - { action: "Zmień bohatera", input: "prawy przycisk" }
+    - { action: "Szybki zapis", input: "`R1`" }
+    - { action: "Szybki odczyt", input: "`L1`" }
+    - { action: "Pytanie o wyjście", input: "`START`" }
+    - { action: "Wyjście z gry", input: "`START` `SELECT`" }
+  problems:
+    - title: "Przyciski działają na odwrót"
+      text: "Na Anbernicu litery A i B są zamienione względem Xboxa. Kieruj się miejscem: dolny klika, prawy zmienia bohatera."
+    - title: "Nie mam PortMastera"
+      text: "Fabryczny system Anbernica zwykle go nie ma. Jest za to w muOS, ROCKNIX, Knulli, ArkOS, JELOS i Batocerze."
+    - title: "Gra się nie uruchamia"
+      text: "Na karcie powstaje plik `ports/Wacki/log.txt`. Dołącz go do [zgłoszenia](https://github.com/mszula/wacki/issues/new/choose) razem z wersją portu, modelem urządzenia i systemem."
 ---
 
-## Instalacja
+W jednej paczce są dwa programy:
 
-Potrzebujesz handhelda z **PortMasterem** (custom firmware: muOS, ROCKNIX,
-Knulli, ArkOS, JELOS lub Batocera — stock firmware Anbernica zwykle go nie ma).
-
-1. Wgraj `wacki-portmaster.zip` przez PortMaster („Install from zip"), albo
-   wrzuć archiwum do folderu `autoinstall` PortMastera.
-2. Skopiuj pliki `Dane_*.dta` z oryginalnej płyty do katalogu portu:
-   ```
-   /roms/ports/Wacki/data/
-   ```
-3. Uruchom z menu **Ports → Wacki**.
-
-## Uwaga o przyciskach
-
-Przyciski w pozycjach SDL: **A** = dolny, **B** = prawy. Na padach w układzie
-Nintendo (większość Anbernica) są one fizycznie oznaczone jako **B** i **A** —
-kieruj się pozycją, nie napisem. Gałka steruje kursorem proporcjonalnie
-(delikatny wychył = precyzyjne celowanie), krzyżak — z przyspieszeniem.
-
-<!--tech-->
-
-## Zgodny sprzęt i architektury
-
-Paczka działa na większości nowoczesnych handheldów Anbernic, a przy okazji na
-całym ekosystemie PortMastera (Powkiddy, TrimUI, RGB30, Miyoo Flip i dziesiątki
-innych urządzeń). W jednej paczce są dwie binarki:
-
-- **aarch64** — Allwinner H700 (RG35XX Plus / H / SP / 2024, RG34XX, RG40XX,
-  RG28XX, RG CubeXX), Rockchip RK3566 (RG353x, RG503) i RK3399 (RG552)
-- **armhf** — seria Anbernic RG351 (RK3326) oraz oryginalny RG35XX (Actions,
-  Cortex-A9) przez Koriki/Batocera
-
-## Coś nie działa?
-
-Wrapper `Wacki.sh` zapisuje log do `ports/Wacki/log.txt` — dołącz go do
-zgłoszenia błędu wraz z wersją portu, modelem urządzenia i firmware'em.
+- **aarch64**: Anbernic RG35XX Plus, H, SP i 2024, RG34XX, RG40XX, RG28XX, RG CubeXX, RG353x, RG503 i RG552, a także Powkiddy, TrimUI, RGB30 i Miyoo Flip
+- **armhf**: Anbernic RG351 i oryginalny RG35XX przez Koriki albo Batocerę

@@ -1,0 +1,14 @@
+{{- /* The way back up. `parent` in the front matter names a page that is not a
+       section, as for the tools under "O porcie". */ -}}
+{{- $up := slice -}}
+{{- range .Ancestors.Reverse -}}{{- if not .IsHome -}}{{- $up = $up | append . -}}{{- end -}}{{- end -}}
+{{- with .Params.parent -}}{{- $up = $up | append (site.GetPage .) -}}{{- end -}}
+<nav aria-label="Gdzie jesteś">
+  <ol class="okruszki">
+    <li><a href="{{ site.Home.RelPermalink }}">Wacki</a></li>
+    {{- range $up }}
+    <li><a href="{{ .RelPermalink }}">{{ .Title }}</a></li>
+    {{- end }}
+    <li><span aria-current="page">{{ .LinkTitle }}</span></li>
+  </ol>
+</nav>

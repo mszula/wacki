@@ -1,0 +1,36 @@
+# Questions on the home page; `download: true` also shows them on /platformy/.
+- q: Skąd wziąć pliki Dane_*.dta?
+  download: true
+  a: >-
+    Do gry w przeglądarce nie są potrzebne. Do wersji do pobrania weź je najlepiej
+    z własnej płyty, leżą w jej głównym katalogu. Gra dawno zniknęła ze sklepów,
+    więc pełną polską wersję znajdziesz też na
+    [My Abandonware](https://www.myabandonware.com/game/wacki-kosmiczna-rozgrywka-zux)
+    jako obraz płyty.
+- q: Ile danych pobiera gra w przeglądarce?
+  a: >-
+    Do pierwszej lokacji około 20 MB, cała gra ze wszystkimi filmami około 250 MB.
+    To, co już pobrane, zostaje w przeglądarce, tak samo jak zapisy.
+- q: Czy to cała gra i po polsku?
+  a: >-
+    Tak, cała. Głosy też są oryginalne.
+- q: Na jakim sprzęcie to działa?
+  a: >-
+    W przeglądarce, na Windowsie, macOS i Linuksie, na telefonach z Androidem, na
+    handheldach Miyoo, Anbernic i całym PortMasterze oraz na PlayStation 2.
+    [Tu jest pełna lista](/platformy).
+- q: Zagram na Steam Decku?
+  download: true
+  a: >-
+    Tak, w trybie pulpitu uruchom [wersję na Linuksa](/platformy/linux). Możesz ją
+    dodać do biblioteki jako grę spoza Steama.
+- q: Mam stary zapis z oryginału. Zadziała?
+  download: true
+  a: >-
+    Tak. Format `Wacki.sav` jest taki sam co do bajta, więc zapis działa w obie
+    strony.
+- q: Coś się sypie. Jak zgłosić błąd?
+  download: true
+  a: >-
+    Otwórz [zgłoszenie na GitHubie](https://github.com/mszula/wacki/issues/new/choose).
+    Dołącz wersję portu, platformę i zrzut ekranu, jeśli coś źle wygląda.

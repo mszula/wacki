@@ -1,123 +1,39 @@
-{{ define "head" }}
-<meta
-  name="description"
-  content="Wacki Assets Explorer — darmowe, otwarte narzędzie do zaglądania w pliki gry Wacki: Kosmiczna rozgrywka. Podgląd sprite'ów, palet, dźwięków, cutscenek i skryptów. Linux, Windows, macOS."
-/>
-<link rel="canonical" href="{{ .Permalink }}" />
-
-<meta property="og:type" content="website" />
-<meta property="og:locale" content="pl_PL" />
-<meta property="og:title" content="Wacki Assets Explorer — przeglądarka zasobów gry" />
-<meta
-  property="og:description"
-  content="Otwarte narzędzie do przeglądania zasobów gry Wacki — sprite'y, palety, dźwięki i cutscenki. Linux, Windows, macOS."
-/>
-<meta property="og:url" content="{{ .Permalink }}" />
-<meta property="og:image" content="{{ "assets/explorer.png" | absURL }}" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta property="twitter:image" content="{{ "assets/explorer.png" | absURL }}" />
-{{ end }}
-
 {{ define "main" }}
-{{- $repo := site.Params.repo -}}
-{{- $tag := "assets-explorer-v1.1.1" -}}
-{{- $rel := printf "https://github.com/%s/releases/download/%s" $repo $tag -}}
+{{- $repo := printf "https://github.com/%s" site.Params.repo -}}
+{{- $files := printf "%s/releases/download/assets-explorer-v1.1.1/wacki-assets-explorer" $repo -}}
 <main>
-  <section class="section">
-    <div class="wrap">
-      <nav class="crumbs" aria-label="Ścieżka nawigacji">
-        <a href="{{ site.Home.RelPermalink }}">Strona główna</a>
-        <span aria-hidden="true">›</span>
-        <span aria-current="page">Assets Explorer</span>
-      </nav>
-
-      <h1 class="h2">Wacki Assets Explorer</h1>
-      <p class="lead-center">
-        Darmowe, otwarte narzędzie, które otwiera archiwa
-        <code>Dane_*.dta</code> i pokazuje każdy zasób gry
-        <strong>Wacki: Kosmiczna rozgrywka</strong> — sprite'y, animacje,
-        palety, dźwięki, cutscenki i skrypty — dokładnie tak, jak dekoduje je
-        silnik portu.
-      </p>
-      <p class="lead-center">
-        To gratka dla <strong>dociekliwych, „grzebaczy" i największych fanów
-        gry</strong>: obejrzyj każdy obrazek, puść każdą animację, otwórz każdy
-        dźwięk i zajrzyj do każdego skryptu — cała zawartość gry jak na dłoni,
-        bez uruchamiania samej gry.
-      </p>
-
-      <figure class="shot">
-        <img
-          src="assets/explorer.png"
-          alt="Wacki Assets Explorer — po lewej lista zasobów archiwum, w centrum podgląd animowanego sprite'a postaci na szachownicy przezroczystości, nad nim selektor palety, pod spodem kontrolki klatek i panel ze szczegółami zasobu"
-          width="2360"
-          height="1440"
-          loading="lazy"
-        />
-        <figcaption>
-          Podgląd sprite'a prosto z archiwum gry — lista zasobów, selektor
-          palety, kontrolki animacji i panel ze szczegółami.
-        </figcaption>
-      </figure>
-
-      <ul class="chips">
-        <li>🖼️ Animacje i obrazy (ANIM / PIC)</li>
-        <li>🎨 Palety + test każdej palety</li>
-        <li>🔊 Dźwięki (WAV) z falą i odtwarzaniem</li>
-        <li>🎬 Cutscenki FLIC / AVI z dźwiękiem</li>
-        <li>🗺️ Mapy chodzenia i maski (FILD / MASK)</li>
-        <li>📜 Skrypty (.SCR)</li>
-        <li>🔢 Podgląd bajtów (hex)</li>
-        <li>💾 Eksport do PNG / GIF / WAV</li>
-      </ul>
+  <section class="sekcja gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <h1 class="t-h1">Assets Explorer</h1>
+      <p class="t-lead">Program do oglądania tego, co siedzi w plikach <code>Dane_*.dta</code>. Gry nie trzeba uruchamiać.</p>
+      <div class="ekran okno"><img src="{{ "assets/explorer.png" | relURL }}" width="2360" height="1440" alt="Okno Assets Explorera: po lewej lista plików, na środku podgląd animacji postaci, po prawej szczegóły" /></div>
     </div>
   </section>
 
-  <section class="section section--alt">
-    <div class="wrap wrap--narrow">
-      <h2 class="h2">Pobierz</h2>
-      <p class="lead-center">
-        Gotowa paczka dla Twojego systemu — rozpakuj i odpal. Potrzebujesz
-        własnych plików <code>Dane_*.dta</code> z gry (tak jak do samego portu —
-        zobacz <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>),
-        a na Linuksie także SDL2 z pakietów dystrybucji.
-      </p>
-      <div class="dl-row">
-        <a
-          class="btn btn--dl"
-          href="{{ $rel }}/wacki-assets-explorer-linux-x86_64.tar.gz"
-          data-umami-event="explorer-dl"
-          data-umami-event-platform="linux"
-          >🐧 Linux x86_64</a
-        >
-        <a
-          class="btn btn--dl"
-          href="{{ $rel }}/wacki-assets-explorer-windows-x86_64.zip"
-          data-umami-event="explorer-dl"
-          data-umami-event-platform="windows"
-          >🪟 Windows x86_64</a
-        >
-        <a
-          class="btn btn--dl"
-          href="{{ $rel }}/wacki-assets-explorer-macos-arm64.zip"
-          data-umami-event="explorer-dl"
-          data-umami-event-platform="macos"
-          >🍎 macOS (Apple Silicon)</a
-        >
+  <section class="sekcja sekcja--gleboka">
+    <div class="wnetrze">
+      <div class="dwa dwa--luz">
+        <div class="stos" style="--odstep: 24px">
+          <h2 class="t-h2">Co pokaże</h2>
+          <ul class="rzad" style="--odstep: 12px">
+            {{- range slice "Obrazki i animacje" "Palety kolorów" "Dźwięki z podglądem fali" "Filmy razem z dźwiękiem" "Mapy, po których chodzą bohaterowie" "Skrypty" "Surowe bajty" "Eksport do PNG, GIF i WAV" }}
+            <li class="naklejka naklejka--papier">{{ . }}</li>
+            {{- end }}
+          </ul>
+        </div>
+        <div class="stos stos--lewo">
+          <h2 class="t-h2">Pobierz</h2>
+          <p>Rozpakuj i odpal. Musisz mieć własne pliki z gry, tak samo jak przy <a href="{{ partial "url.html" "/platformy" }}">wersjach do pobrania</a>. Na Linuksie potrzebne jest też SDL2.</p>
+          <div class="rzad">
+            <a class="btn btn--pobierz" href="{{ $files }}-windows-x86_64.zip" data-umami-event="explorer-dl" data-umami-event-platform="windows">Windows</a>
+            <a class="btn btn--pobierz" href="{{ $files }}-macos-arm64.zip" data-umami-event="explorer-dl" data-umami-event-platform="macos">macOS</a>
+            <a class="btn btn--pobierz" href="{{ $files }}-linux-x86_64.tar.gz" data-umami-event="explorer-dl" data-umami-event-platform="linux">Linux</a>
+          </div>
+          <p class="t-small cichy">Windows i Linux x86_64, macOS z Apple Silicon.</p>
+          <p class="t-small"><a href="{{ $repo }}/tree/master/assets-explorer" target="_blank" rel="noopener" data-umami-event="explorer-github">Kod źródłowy</a></p>
+        </div>
       </div>
-      <p class="lead-center dl-foot">
-        <a href="https://github.com/{{ $repo }}/releases" target="_blank" rel="noopener"
-          >Wszystkie wydania</a
-        >
-        ·
-        <a
-          href="https://github.com/{{ $repo }}/tree/master/assets-explorer"
-          target="_blank"
-          rel="noopener"
-          data-umami-event="explorer-github"
-          >Kod źródłowy (zbuduj sam)</a
-        >
-      </p>
     </div>
   </section>
 </main>

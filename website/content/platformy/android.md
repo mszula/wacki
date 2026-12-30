@@ -2,52 +2,33 @@
 title: "Android"
 weight: 40
 params:
-  icon: "🤖"
   familyKey: "mobile"
   asset: "wacki-android.apk"
-  sub: "Telefony i tablety · Android 7+"
-  tagline: "Zainstaluj APK, wskaż folder z danymi i graj dotykiem."
-  color: "#3ddc84"
+  sub: "Telefony i tablety, Android 7+"
+  device: "phone"
+  onto: "na Androida"
+  on: "na Androidzie"
+  tagline: "Zainstaluj, wskaż folder z plikami gry i grasz."
+  pitch: "Telefony i tablety, Android 7 i nowsze. Instalujesz, wskazujesz folder z plikami z płyty i grasz."
   match: ["android", ".apk"]
-  devices:
-    - "Telefony i tablety z Androidem 7.0+"
-    - "Emulatory (BlueStacks i pokrewne)"
-  requirements:
-    - "Android 7.0 lub nowszy"
-    - "zgoda na instalację spoza sklepu (sideload)"
-    - "pliki Dane_*.dta z oryginalnej płyty"
+  steps:
+    - title: "Zainstaluj aplikację"
+      text: "Pobierz `wacki-android.apk` na telefon i otwórz. Android zapyta o zgodę na instalację z tego źródła, zezwól."
+    - title: "Skopiuj pliki gry"
+      text: "Wrzuć `Dane_*.dta` z oryginalnej płyty do dowolnego folderu na telefonie."
+    - title: "Wskaż folder"
+      text: "Przy pierwszym uruchomieniu gra zapyta, gdzie są pliki. Wskazujesz folder tylko raz. Pliki zostają tam, gdzie są, i nie zajmują miejsca drugi raz."
   controls:
-    - { action: "Kursor / kliknięcie (idź / akcja)", input: "dotknięcie ekranu" }
-    - { action: "Przełącz postać / prawy klik", input: "mały przycisk" }
-    - { action: "Precyzyjny kursor i klik", input: "gałka + duży przycisk" }
-    - { action: "Pytanie o wyjście do menu", input: "Wstecz" }
-  logPath: "`adb logcat -s wacki`"
+    - { action: "Idź, weź, użyj", input: "dotknięcie ekranu" }
+    - { action: "Precyzyjny kursor", input: "gałka i duży przycisk" }
+    - { action: "Zmień bohatera", input: "mały przycisk" }
+    - { action: "Pytanie o wyjście", input: "Wstecz" }
+  problems:
+    - title: "Nowa wersja nie chce się zainstalować"
+      text: "Odinstaluj starą i zainstaluj jeszcze raz. UWAGA: to zwykle kasuje zapisy."
+    - title: "Gra się nie uruchamia"
+      text: "Opisz to w [zgłoszeniu](https://github.com/mszula/wacki/issues/new/choose): model telefonu, wersja Androida i wersja portu ze stopki ekranu tytułowego. Jeśli masz komputer pod ręką, dołącz też wynik `adb logcat -s wacki`."
 ---
 
-## Instalacja
-
-1. Pobierz `wacki-android.apk` na telefon.
-2. Zainstaluj go (sideload). Przy pierwszej instalacji APK Android poprosi o
-   zgodę na **instalację z tego źródła** — zezwól w ustawieniach systemu.
-3. Przy pierwszym uruchomieniu gra poprosi o **wskazanie folderu** z plikami
-   `Dane_*.dta`. Wybierz katalog, w którym je trzymasz.
-
-Gra czyta dane **wprost z tego miejsca** — nic nie kopiuje ani nie zajmuje
-drugi raz pamięci. Zgoda na dostęp do folderu jest zapamiętana, więc wskazujesz
-go tylko raz.
-
-## Sterowanie dotykiem
-
-Dotykasz ekranu, by przesunąć kursor i kliknąć (idź / wykonaj akcję). Obraz
-jest **zawsze w poziomie**. Na telefonie po bokach obrazu są półprzezroczyste
-przyciski: gałka po lewej rusza kursorem, duży przycisk po prawej to lewy klik,
-a mniejszy nad nim przełącza postać.
-
-<!--tech-->
-
-## Coś nie działa?
-
-Logi trafiają do systemowego logcata — podejrzyj je przez
-`adb logcat -s wacki`. Jeśli gra „nie widzi" nowej wersji po reinstalacji,
-odinstaluj starą i zainstaluj ponownie (to zwykle kasuje zapisy). Do zgłoszenia błędu
-dołącz wersję portu ze stopki ekranu tytułowego i model telefonu.
+Wymagania: Android 7.0 albo nowszy. Obraz jest zawsze w poziomie, a przyciski leżą
+po bokach, więc niczego nie zasłaniają. Działa też w BlueStacks i podobnych.

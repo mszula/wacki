@@ -1,0 +1,6 @@
+<a class="postac" href="{{ .RelPermalink }}">
+  <span class="postac__scena" style="--tlo: var(--{{ .Params.who }})">
+    {{- partial "picture.html" (merge .Params.card (dict "class" (cond (.Params.card.cover | default false) "postac__kadr" "piksel"))) -}}
+  </span>
+  <span class="postac__opis"><b class="t-h2">{{ .Title }}</b><span>{{ .Params.short }}</span></span>
+</a>

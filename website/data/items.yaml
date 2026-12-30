@@ -1,0 +1,102 @@
+# Names of the game's items by their number in the game files. The pictures are
+# static/assets/game/items/<number>.png. Pages name an item by its number only.
+"2": Skórka od banana
+"3": Scyzoryk
+"4": Agrafka
+"5": Sznurek
+"6": Agrafka na sznurku
+"7": Cukierek
+"8": Lalka
+"9": Opona
+"10": Dętka
+"11": Napełniona dętka
+"12": Koło samochodowe
+"13": Gumowa rurka
+"14": Kwiat
+"15": Motek wełny
+"16": Klamerka
+"18": Drut
+"19": Gałąź
+"20": Obudowa do ACME
+"25": Pełny kufel
+"26": Guzik
+"27": Wiadro
+"28": Wiadro z benzyną
+"29": Ołowiany pojemnik
+"30": Atomowa bateria dla ACME
+"31": Zapalniczka
+"32": Zapalniczka z gazem
+"33": Papierek od gumy
+"34": Zżuta guma do żucia
+"35": Guma do żucia
+"36": Mina przeciwpiechotna
+"37": Lejek
+"38": Kamień
+"40": Plecak odrzutowy
+"41": Zdjęcie Edka
+"42": Zdjęcie Franca
+"44": Przepustka do laboratorium
+"45": Druga przepustka do laboratorium
+"47": Przepustka bez zdjęcia
+"48": Rozmagnesowana przepustka bez zdjęcia
+"50": Przepustka ze zdjęciem Edka
+"53": Rozmagnesowana przepustka Franca
+"54": Rozmagnesowana przepustka
+"56": Pusta zapalniczka
+"57": Napełniona zapalniczka
+"58": Marchewka
+"59": Sznurek
+"60": Reszta sznurka
+"61": Lonty
+"62": Okulary Franca
+"63": Kij
+"64": Kij ze sznurkiem
+"65": Marchewka na kiju
+"66": Laska dynamitu
+"67": Ładunek wybuchowy
+"68": Zwykłe diamenty
+"72": Błękitny diament
+"77": Taśma klejąca
+"79": Torebka z nasionami
+"81": Rękawice robocze
+"82": Zaokrąglone diamenty do ACME
+"83": Pęk kabli
+"84": Kolorowa roślina
+"89": Głowa Lenina
+"90": Słoik
+"91": Drugi słoik
+"92": Trzeci słoik
+"93": Słoik z diamentowym pyłem
+"103": Słoik pełen wody
+"107": Drugi słoik pełen wody
+"108": Korba
+"109": Stare jajo
+"110": Futrzany zwierzak
+"111": Robal
+"112": Kamień
+"113": Drugi robal
+"114": Kawałek lusterka
+"115": Metalowa małża do ACME
+"116": Nadpalone polano
+"117": Puste naczynie
+"118": Naczynie z wodą
+"119": Naczynie z tajemniczą miksturą
+"120": Miech
+"122": Klucz francuski
+"123": Pajęczyna
+"124": Wędka z żyłką
+"125": Wędka bez żyłki
+"126": Wędka z magnesem
+"127": Podkowa
+"128": Wielka podkowa
+"130": Wielki magnes
+"131": Szkielet ryby
+"132": Gałąź
+"133": Pęk petard
+"134": Pęk wielkich petard
+"135": Gałąź z krabem
+"136": Ryba
+"137": Pudełko z proszkiem
+"139": Zapisana kartka
+"140": Żyłka
+"141": Złota moneta

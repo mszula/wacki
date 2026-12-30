@@ -1,12 +1,11 @@
 {{- /* Structured data (schema.org JSON-LD). WebSite on every page; a rich
-       VideoGame on the home page; SoftwareApplication + BreadcrumbList on each
-       platform subpage; BreadcrumbList on the platforms hub. Built with
-       dict+jsonify so all escaping is handled by Hugo.
+       VideoGame on the home page; SoftwareApplication on each platform page;
+       BreadcrumbList on all but the home page. Built with dict+jsonify so all
+       escaping is handled by Hugo.
 
        GOTCHA: inside a <script> block, jsonify alone double-encodes — it MUST
        be `jsonify | safeJS`. */ -}}
 {{- $repo := site.Params.repo -}}
-{{- $platformsPage := site.GetPage "/platformy" -}}
 {{- $website := dict
   "@context" "https://schema.org"
   "@type" "WebSite"
@@ -26,7 +25,7 @@
   "@type" "VideoGame"
   "name" "Wacki: Kosmiczna rozgrywka"
   "alternateName" "Wacki"
-  "description" "Polska przygodowa gra point-and-click z 1998 roku — darmowy, otwarty port silnika w przeglądarce, na macOS, Linux, Windows, Androida, handheldy (Miyoo, Anbernic, PortMaster) oraz konsole."
+  "description" "Polska przygodowa gra point-and-click z 1998 roku. Darmowy, otwarty port: w przeglądarce, na Windowsie, macOS, Linuksie, Androidzie, handheldach (Miyoo, Anbernic, PortMaster) i PlayStation 2."
   "url" site.BaseURL
   "image" (absURL "assets/cover.png")
   "inLanguage" "pl"
@@ -55,7 +54,7 @@
   "operatingSystem" .Title
   "applicationCategory" "GameApplication"
   "inLanguage" "pl"
-  "url" .Permalink
+  "url" (cond .IsHome site.BaseURL .Permalink)
   "image" (absURL "assets/cover.png")
   "softwareLicense" "https://www.gnu.org/licenses/gpl-3.0.html"
   "offers" (dict
@@ -71,23 +70,21 @@
   {{- $app = merge $app (dict "@type" "WebApplication" "operatingSystem" "Web" "browserRequirements" "WebAssembly") -}}
 {{- end -}}
 <script type="application/ld+json">{{ $app | jsonify | safeJS }}</script>
-{{- $crumbs := dict
-  "@context" "https://schema.org"
-  "@type" "BreadcrumbList"
-  "itemListElement" (slice
-    (dict "@type" "ListItem" "position" 1 "name" "Strona główna" "item" site.BaseURL)
-    (dict "@type" "ListItem" "position" 2 "name" "Platformy" "item" $platformsPage.Permalink)
-    (dict "@type" "ListItem" "position" 3 "name" .Title "item" .Permalink))
--}}
-<script type="application/ld+json">{{ $crumbs | jsonify | safeJS }}</script>
 {{- end }}
-{{- if and (eq .Kind "section") (eq .Section "platformy") }}
+{{- if not (or .IsHome (eq .Kind "404")) }}
+{{- /* The same way up as partials/crumbs.html shows. */ -}}
+{{- $up := slice -}}
+{{- range .Ancestors.Reverse }}{{ $up = $up | append . }}{{ end -}}
+{{- with .Params.parent }}{{ $up = $up | append (site.GetPage .) }}{{ end -}}
+{{- $up = $up | append . -}}
+{{- $items := slice -}}
+{{- range $i, $p := $up -}}
+  {{- $items = $items | append (dict "@type" "ListItem" "position" (add $i 1) "name" (cond $p.IsHome "Wacki" $p.LinkTitle) "item" (cond $p.IsHome site.BaseURL $p.Permalink)) -}}
+{{- end -}}
 {{- $crumbs := dict
   "@context" "https://schema.org"
   "@type" "BreadcrumbList"
-  "itemListElement" (slice
-    (dict "@type" "ListItem" "position" 1 "name" "Strona główna" "item" site.BaseURL)
-    (dict "@type" "ListItem" "position" 2 "name" "Platformy" "item" .Permalink))
+  "itemListElement" $items
 -}}
 <script type="application/ld+json">{{ $crumbs | jsonify | safeJS }}</script>
 {{- end }}

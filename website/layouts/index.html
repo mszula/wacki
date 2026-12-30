@@ -1,438 +1,225 @@
 {{ define "head" }}
-<meta
-  name="description"
-  content="Wierny, otwarty port polskiej gry przygodowej Wacki: Kosmiczna rozgrywka (1998). Zagraj od razu w przeglądarce albo pobierz za darmo na PC, handheldy i konsole."
-/>
-<link rel="canonical" href="{{ site.BaseURL }}" />
-
-<meta property="og:type" content="website" />
-<meta property="og:site_name" content="Wacki: Kosmiczna rozgrywka" />
-<meta property="og:locale" content="pl_PL" />
-<meta property="og:title" content="Wacki: Kosmiczna rozgrywka — darmowy port" />
-<meta
-  property="og:description"
-  content="Wierny port polskiej gry przygodowej z 1998 r. Zagraj od razu w przeglądarce albo pobierz za darmo na PC, handheldy i konsole."
-/>
-<meta property="og:url" content="{{ site.BaseURL }}" />
-<meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
-<meta property="og:image:type" content="image/png" />
-<meta property="og:image:width" content="640" />
-<meta property="og:image:height" content="480" />
-<meta property="og:image:alt" content="Wacki: Kosmiczna rozgrywka — okładka portu" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta property="twitter:image" content="{{ "assets/cover.png" | absURL }}" />
-<meta name="google-site-verification" content="iF6XC5sq8G05TAk_C6iOLS-RHOmH_m_zk6s9lP3ZE5k" />
-
-{{- /* Cover is the LCP element above the fold — preload it. */}}
-<link rel="preload" as="image" href="assets/cover.png" />
+<link rel="preload" as="image" href="{{ "assets/game/lawka.png" | relURL }}" />
 {{ end }}
 
 {{ define "main" }}
-<section class="hero">
-  <div class="hero__art">
-    <img
-      src="assets/cover.png"
-      alt="Wacki: Kosmiczna rozgrywka — kosmita Aargh oraz dwaj nastolatkowie Franc i Edek"
-      width="640"
-      height="480"
-    />
-  </div>
-  <div class="hero__body">
-    <h1 class="hero__title">Wacki<span>Kosmiczna rozgrywka</span></h1>
-    <p class="hero__lead">
-      Wierny, otwarty port silnika gry — odtworzony piksel po pikselu ze
-      zdekompilowanej oryginalnej binarki. Gra się od intra do napisów
-      końcowych <strong>w przeglądarce</strong>, na
-      <strong>macOS, Linux i Windows</strong>, na
-      <strong>telefonach z Androidem</strong>, na
-      <strong>Miyoo, Anbernic i dziesiątkach innych handheldów</strong>, a
-      nawet na <strong>konsolach</strong>.
-    </p>
-    <div class="hero__cta">
-      <a class="btn btn--primary" href="{{ (site.GetPage "/platformy/przegladarka").RelPermalink }}"
-        data-umami-event="hero-graj"
-        >▶ Graj w przeglądarce</a
-      >
-      <a class="btn btn--ghost" id="hero-download" href="#platformy"
-        data-umami-event="hero-pobierz"
-        >⬇ Pobierz za darmo</a
-      >
-    </div>
-    {{- /* relver/reldate come from HUGO_PARAMS_* env vars set by the deploy
-           workflow (latest GitHub release). Empty in local dev — fine. */ -}}
-    <div class="rel">
-      <span class="rel__badge">najnowsza wersja</span>
-      <span class="rel__ver" id="rel-ver">{{ site.Params.relver }}</span>
-      <span class="rel__date">wydana <strong id="rel-date">{{ site.Params.reldate }}</strong></span>
-    </div>
-  </div>
-  <img
-    class="deco deco--maluch"
-    src="assets/px-maluch.png"
-    alt=""
-    aria-hidden="true"
-  />
-</section>
-
+{{- $repo := printf "https://github.com/%s" site.Params.repo -}}
+{{- $play := partial "url.html" "/platformy/przegladarka" -}}
+{{- $platforms := partial "url.html" "/platformy" -}}
+{{- $lines := hugo.Data.lines -}}
+{{- /* On the bench Edek starts with the line that fits it. */ -}}
+{{- $bench := "Nie no, tak jest dobrze!" -}}
+{{- $edek := slice $bench | append (complement (slice $bench) $lines.edek) -}}
 <main>
-  <section class="section" id="o-grze">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">01</span> O grze</h2>
-      <div class="grid grid--2">
-        <div class="prose">
-          <p>
-            <strong>Wacki: Kosmiczna rozgrywka</strong> to polska gra
-            przygodowa typu point-and-click, wydana
-            <strong>1 lipca 1998</strong> przez studio
-            <strong>Seven Stars Multimedia</strong> na komputery z Microsoft
-            Windows.
-          </p>
-          <p>
-            Akcja rozgrywa się na polskim osiedlu, gdzie dwaj nastolatkowie
-            —
-            <strong>Franc</strong> i <strong>Edek</strong> — spotykają
-            kosmitę <strong>Aargha</strong>. Obcy prosi ich o pomoc w
-            odnalezieniu części zagubionego urządzenia
-            <strong>ACME</strong> (Atomowego Czasoprzestrzennego
-            Modyfikatora Energii), które uległo rozpadowi.
-          </p>
-          <p>
-            Sterujesz dwiema postaciami naraz, eksplorujesz kolejne lokacje,
-            rozwiązujesz zagadki, zbierasz przedmioty i prowadzisz dialogi.
-            Gra jest pełna absurdalnego humoru i odwołań do polskiej kultury
-            lat 90.
-          </p>
-        </div>
-        <ul class="facts">
-          <li>
-            <span class="facts__k">Rok</span
-            ><span class="facts__v">1998</span>
-          </li>
-          <li>
-            <span class="facts__k">Studio i wydawca</span
-            ><span class="facts__v">Seven Stars Multimedia</span>
-          </li>
-          <li>
-            <span class="facts__k">Gatunek</span
-            ><span class="facts__v">Przygodowa point-and-click</span>
-          </li>
-          <li>
-            <span class="facts__k">Język</span
-            ><span class="facts__v">Polski</span>
-          </li>
-          <li>
-            <span class="facts__k">Bohaterowie</span
-            ><span class="facts__v">Franc, Edek, kosmita Aargh</span>
-          </li>
-        </ul>
+  <section class="hero">
+    <div class="promienie hero__scena" data-stage>
+      <h1 class="logo hero__logo">Wacki<span class="logo__pod">Kosmiczna rozgrywka</span></h1>
+      <div class="hero__lawka">
+        {{- partial "picture.html" (dict "file" "lawka.png" "width" 573 "height" 422 "alt" "Edek i Franc rozwaleni na ławce" "eager" true) -}}
+        {{- /* A click on a hero shows his next line (main.js). Only one of them speaks at a time. */}}
+        <p class="dymek dymek--edek hero__de" id="mowi-edek" aria-live="polite">{{ index $edek 0 }}</p>
+        <p class="dymek dymek--franc hero__df" id="mowi-franc" aria-live="polite">{{ index $lines.franc 0 }}</p>
+        <button type="button" class="hero__kto hero__kto--edek" data-speaks="mowi-edek" data-lines="{{ $edek | jsonify }}" aria-label="Kliknij Edka, coś powie"></button>
+        <button type="button" class="hero__kto hero__kto--franc" data-speaks="mowi-franc" data-lines="{{ $lines.franc | jsonify }}" aria-label="Kliknij Franca, coś powie"></button>
       </div>
     </div>
-  </section>
-
-  <section class="section section--alt" id="status">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">02</span> O porcie</h2>
-      <p class="lead-center">
-        To <strong>niezależny port silnika</strong> napisany od zera w
-        C/SDL2, odtworzony ze zdekompilowanego <code>WACKI.EXE</code>. Jest
-        <strong>funkcjonalnie kompletny</strong> — gra przechodzi się od
-        intra do napisów końcowych z większością mechanik i detali
-        oryginału.
-      </p>
-      <ul class="chips">
-        <li>Sterowanie dwoma postaciami</li>
-        <li>Ekwipunek</li>
-        <li>Zapis i wczytanie (sloty + quick save)</li>
-        <li>Pełna animacja postaci i obiektów</li>
-        <li>Muzyka, SFX i kwestie mówione</li>
-        <li>Intra i cutscenki AVI</li>
-        <li>Panel z paskiem życia i menu opcji</li>
-      </ul>
-      <div class="callout callout--save">
-        <div class="callout__icon">💾</div>
-        <div>
-          <h3>Zapisy zgodne z oryginałem co do bajta</h3>
-          <p>
-            Plik <code>Wacki.sav</code> jest byte-identyczny z oryginałem z
-            1998 r. Stan zapisany w porcie wczytasz w oryginalnym
-            <code>WACKI.EXE</code> i odwrotnie — możesz zacząć etap na PC, a
-            dokończyć na handheldzie.
-          </p>
+    <div class="hero__dol">
+      <div class="wnetrze">
+        <p class="t-lead">Polska przygodówka z 1998 roku. Edek i Franc z osiedla mają pomóc kosmicie, inaczej będzie po nas.</p>
+        <div class="hero__akcje">
+          <a class="btn btn--graj btn--duzy" href="{{ $play }}" data-umami-event="hero-graj"><span class="btn__trojkat"></span>Graj w przeglądarce</a>
+          <a class="btn btn--duzy" id="hero-download" href="{{ $platforms }}" data-umami-event="hero-pobierz">Pobierz</a>
         </div>
-      </div>
-      <img
-        class="deco deco--pies"
-        src="assets/px-pies.png"
-        alt=""
-        aria-hidden="true"
-      />
-    </div>
-  </section>
-
-  <section class="section" id="platformy">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">03</span> Wybierz platformę</h2>
-      <img
-        class="deco deco--rocket"
-        src="assets/px-rocket.png"
-        alt=""
-        aria-hidden="true"
-      />
-      <p class="lead-center">
-        Graj od razu w przeglądarce albo pobierz paczkę dla swojego sprzętu.
-        Pod każdą kartą czeka <strong>instrukcja</strong> krok po kroku.
-      </p>
-
-      {{ partial "platform-grid.html" (dict "compact" true) }}
-
-      <p class="cards__foot">
-        Pełny przegląd z podziałem na rodzaje sprzętu:
-        <a href="{{ (site.GetPage "/platformy").RelPermalink }}"
-          >wszystkie platformy →</a
-        >
-      </p>
-    </div>
-  </section>
-
-  <section class="section section--alt" id="start">
-    <div class="wrap">
-      <h2 class="h2">
-        <span class="h2__tag">04</span> Jak grać — w trzech krokach
-      </h2>
-      <img
-        class="deco deco--babcia"
-        src="assets/px-babcia.png"
-        alt=""
-        aria-hidden="true"
-      />
-      <ol class="steps">
-        <li class="step">
-          <div class="step__n">1</div>
-          <div>
-            <h3>Wybierz platformę</h3>
-            <p>
-              Najszybciej
-              <a href="{{ (site.GetPage "/platformy/przegladarka").RelPermalink }}"
-                >w przeglądarce</a
-              >, bez instalacji. Możesz też pobrać
-              <a href="#platformy">paczkę dla swojego sprzętu</a> i rozpakować ją
-              w dowolnym folderze.
-            </p>
+        <div class="hero__info">
+          <div class="hero__wydanie">
+            {{- /* Set by the deploy workflow from the latest GitHub release; see release.html. */}}
+            {{- with site.Params.relver }}
+            <p class="hero__wersja"><b>Wersja {{ strings.TrimPrefix "v" . }}</b>{{ with site.Params.reldate }} wydana {{ . }}{{ end }}</p>
+            {{- end }}
+            <a class="hero__github" href="{{ $repo }}" target="_blank" rel="noopener" data-umami-event="github">{{ partial "github.html" . }}Kod na GitHubie</a>
           </div>
-        </li>
-        <li class="step">
-          <div class="step__n">2</div>
-          <div>
-            <h3>Dorzuć pliki gry</h3>
-            <p>
-              W przeglądarce ten krok pomijasz. W pobranej wersji skopiuj pliki
-              <code>Dane_*.dta</code> z oryginalnej płyty tam, gdzie mówi
-              instrukcja Twojej platformy (zwykle podkatalog <code>data/</code>).
-              Wielkość liter w nazwach nie ma znaczenia.
-            </p>
-          </div>
-        </li>
-        <li class="step">
-          <div class="step__n">3</div>
-          <div>
-            <h3>Uruchom i graj</h3>
-            <p>
-              Odpal grę zgodnie z instrukcją platformy. Przy pierwszym starcie
-              na PC gra zapyta o tryb wyświetlania (pełny ekran / okno).
-            </p>
-          </div>
-        </li>
-      </ol>
-
-      <div class="callout callout--tip">
-        <div class="callout__icon">🧭</div>
-        <div>
-          <h3>Szczegóły są na podstronie platformy</h3>
-          <p>
-            Każda platforma ma <strong>własną instrukcję</strong> — odblokowanie
-            niepodpisanej apki na macOS, wskazanie folderu z danymi na
-            Androidzie, wgranie portu na handheld czy bootowanie na PS2. Wejdź w
-            <a href="{{ (site.GetPage "/platformy").RelPermalink }}"
-              >instrukcję swojego sprzętu</a
-            >.
-          </p>
+          <nav class="hero__platformy" aria-labelledby="inne-platformy">
+            <span id="inne-platformy">Inne platformy:</span>
+            <ul>
+              {{- /* main.js hides the visitor's own system: the big button has it. */}}
+              {{- range (where (where site.RegularPages "Section" "platformy") "Params.asset" "ne" nil).ByWeight }}
+              <li data-hero-platform="{{ .File.BaseFileName }}"><a href="{{ .RelPermalink }}" data-umami-event="hero-platforma" data-umami-event-platform="{{ .File.BaseFileName }}">{{ .Title }}</a></li>
+              {{- end }}
+            </ul>
+          </nav>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="section" id="galeria">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">05</span> Jak to wygląda</h2>
-      <figure class="shot">
-        <img
-          src="assets/screenshot-gameplay.png"
-          alt="Zrzut ekranu z gry: osiedle z blokiem nr 13, żółty maluch, Franc i Edek na jezdni, panel ekwipunku w stylu dżinsów na dole"
-          width="640"
-          height="480"
-          loading="lazy"
-        />
-        <figcaption>
-          Osiedle, blok nr 13, maluch i panel ekwipunku w stylu dżinsów —
-          wszystko renderowane wewnętrznie w 640×480 i skalowane z
-          zachowaniem proporcji.
-        </figcaption>
-      </figure>
+  <section class="sekcja sekcja--ciasna" id="o-grze">
+    <div class="wnetrze">
+      <div class="naglowek"><h2 class="t-h2">O co chodzi w Wackach</h2></div>
+      <div class="dwa dwa--luz opis" style="--lewa: 7fr; --prawa: 5fr">
+        <div class="stos">
+          <p class="t-lead">„Wacki: Kosmiczna rozgrywka” to polska przygodówka point-and-click. Wydało ją studio Seven Stars Multimedia, 1 lipca 1998 roku, na komputery z Windowsem.</p>
+          <p>Franc i Edek to dwaj nastolatkowie z osiedla. Pewnego dnia spotykają kosmitę Aargha, któremu rozpadło się ACME, czyli Atomowy Czasoprzestrzenny Modyfikator Energii. Aargh prosi ich, żeby pomogli mu znaleźć części.</p>
+          <p>Sterujesz obydwoma naraz. Chodzisz po lokacjach, zbierasz przedmioty, rozmawiasz z ludźmi i rozwiązujesz zagadki. Humor jest absurdalny, a odwołań do Polski lat&nbsp;90. jest pełno.</p>
+        </div>
+        <div class="kadr kadr--tekst stos--lewo">
+          <h3 class="t-h2">Co to za port</h3>
+          <p>Oryginał był tylko na Windowsa z lat 90. Rozłożyłem go na części i napisałem silnik od nowa, tak żeby zgadzał się co do piksela. Grafika, muzyka i głosy są z płyty.</p>
+          <p>Zagrasz na Windowsie, macOS i Linuksie, na telefonie z Androidem, na Miyoo, Anbernicu i innych handheldach, a nawet na PlayStation&nbsp;2. Kod jest otwarty.</p>
+          <div class="rzad">
+            <a class="btn btn--maly" href="{{ partial "url.html" "/o-porcie" }}">Więcej o porcie</a>
+            <a class="btn btn--maly" href="{{ $repo }}" target="_blank" rel="noopener" data-umami-event="github">{{ partial "github.html" . }}Kod na GitHubie</a>
+          </div>
+        </div>
+      </div>
+      <div class="strip strip--przesuw">
+        <div class="kadr" style="--k: 7; --wm: 412px; --w: 460px; --poz: 6% 100%">
+          {{ partial "picture.html" (dict "file" "film-pies.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Edek i Franc siedzą na ławce na osiedlu, obok przechodzi pomarańczowy pies") }}
+          <p class="narrator" style="left: auto; right: 12px">Edek i Franc siedzą na ławce. Nic się nie dzieje.</p>
+          <p class="dymek dymek--edek dymek--prawo" style="left: 2%; top: 92px; --ogon: 74%">Ty, Franc!</p>
+        </div>
+        <div class="kadr" style="--k: 5; --w: 460px; --poz: 40% 40%">
+          {{ partial "picture.html" (dict "file" "film-aargh.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Zielony kosmita Aargh w długiej pelerynie, obok rudy kot") }}
+          <p class="narrator narrator--dol">Aż zjawia się Aargh. Kosmita, ale bardzo grzeczny.</p>
+          <p class="dymek dymek--aargh dymek--waski" style="right: 5%; top: 6%; --ogon: 10%">Bardzo przepraszam…</p>
+        </div>
+        <div class="kadr" style="--k: 4; --w: 420px; --poz: 50% 60%">
+          {{ partial "picture.html" (dict "file" "film-aargh-oko.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Zbliżenie na jedyne oko Aargha") }}
+          <p class="dymek dymek--aargh dymek--gora" style="left: 5%; right: 5%; bottom: 5%; max-width: none; --ogon: 46%">Czy wy jesteście najinteligentniejszymi istotami na tym świecie?</p>
+        </div>
+        <div class="kadr kadr--zolty kadr--raster kadr--tekst" style="--k: 4; --w: 420px">
+          <h3 class="t-h2">Zgubiło się ACME</h3>
+          <p>Rozpadło się na części i spadło w czterech miejscach na Ziemi. Trzeba wszystko znaleźć i poskładać.</p>
+          <div class="cztery">{{ range slice 20 30 82 115 }}{{ partial "item.html" (dict "item" .) }}{{ end }}</div>
+        </div>
+        <div class="kadr" style="--k: 4; --w: 420px; --poz: 60% 40%">
+          {{ partial "picture.html" (dict "file" "film-razem.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Franc i Edek patrzą na siebie") }}
+          <p class="narrator">Edek od razu się zgadza. Franc najpierw by coś zjadł.</p>
+        </div>
+      </div>
+      <div class="z-ozdoba">
+        <img class="ozdoba ozdoba--pies" src="{{ "assets/px-pies.png" | relURL }}" width="75" height="49" alt="" loading="lazy" />
+        <dl class="metryka">
+          <div><dt>Premiera</dt><dd>1 lipca 1998</dd></div>
+          <div><dt>Studio i wydawca</dt><dd>Seven Stars Multimedia</dd></div>
+          <div><dt>Gatunek</dt><dd>Przygodowa point-and-click</dd></div>
+          <div><dt>Język</dt><dd>Polski, z oryginalnymi głosami</dd></div>
+          <div><dt>Bohaterowie</dt><dd>Edek, Franc, kosmita Aargh</dd></div>
+        </dl>
+      </div>
     </div>
   </section>
 
-  <section class="section section--alt" id="faq">
-    <div class="wrap wrap--narrow">
-      <h2 class="h2">
-        <span class="h2__tag">06</span> Najczęstsze pytania
-      </h2>
-
-      <details class="faq">
-        <summary>Skąd wziąć pliki <code>Dane_*.dta</code>?</summary>
-        <p>
-          Do gry <strong>w przeglądarce</strong> nie są potrzebne. Wersjom do
-          pobrania musisz je dać, bo to sam silnik: najlepiej z własnej,
-          oryginalnej płyty z grą <em>Wacki: Kosmiczna rozgrywka</em>. Pliki leżą
-          w jej głównym katalogu.
-        </p>
-        <p>
-          Gra ma już ćwierć wieku i dawno zniknęła ze sklepów, więc krąży jako
-          <strong>abandonware</strong>. Pełną, polską wersję znajdziesz na
-          <a
-            href="{{ site.Params.gameUrl }}"
-            target="_blank"
-            rel="noopener"
-            data-umami-event="dane-abandonware"
-            >My Abandonware</a
-          >
-          jako obraz płyty. Skopiuj z niego pliki <code>Dane_*.dta</code> tam,
-          gdzie mówi instrukcja Twojej platformy.
-        </p>
-      </details>
-
-      <details class="faq">
-        <summary>Ile danych pobiera gra w przeglądarce?</summary>
-        <p>
-          Tyle, ile akurat potrzebuje: do pierwszej lokacji około 20 MB, a cała gra
-          ze wszystkimi filmami ma około 250 MB. Co raz się pobrało,
-          zostaje w przeglądarce, tak samo jak zapisy. Zapis możesz pobrać jako
-          <code>Wacki.sav</code> i przenieść na inną platformę, w obie strony.
-        </p>
-      </details>
-
-      <details class="faq">
-        <summary>Czy to cała gra i po polsku?</summary>
-        <p>
-          Tak — to <strong>pełna</strong> gra z 1998 roku, w całości
-          <strong>po polsku</strong>, przechodzi się od intra do napisów
-          końcowych. Port odtwarza oryginalny silnik piksel po pikselu, więc
-          dostajesz dokładnie tę samą rozgrywkę, dialogi i humor co na płycie.
-        </p>
-      </details>
-
-      <details class="faq">
-        <summary>Na jakim sprzęcie to działa?</summary>
-        <p>
-          W przeglądarce, na komputerach (macOS, Linux, Windows), telefonach i tabletach z
-          Androidem, dziesiątkach handheldów (Miyoo, Anbernic i całym
-          ekosystemie PortMastera) oraz na PlayStation 2. Pełna lista z
-          instrukcjami jest na stronie
-          <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>.
-        </p>
-      </details>
-
-      <details class="faq">
-        <summary>Zagram na Steam Decku?</summary>
-        <p>
-          Jak najbardziej. Steam Deck to Linux, więc w
-          <strong>trybie pulpitu</strong> uruchomisz wersję
-          <strong>Linux x86_64</strong> — rozpakuj, dorzuć pliki
-          <code>Dane_*.dta</code> i odpal. Możesz ją też dodać do biblioteki
-          jako „grę spoza Steam", żeby ruszała z trybu gier i z pada.
-        </p>
-      </details>
-
-      <details class="faq">
-        <summary>Mam stary zapis z oryginalnej gry — zadziała?</summary>
-        <p>
-          Tak! Format <code>Wacki.sav</code> jest byte-identyczny z
-          oryginałem z 1998 r. Zapisy działają w obie strony — z oryginału
-          do portu i z portu z powrotem do <code>WACKI.EXE</code>.
-          Szczegóły formatu są
-          <a
-            href="https://github.com/{{ site.Params.repo }}/blob/master/docs/save-file.md"
-            target="_blank"
-            rel="noopener"
-            >w dokumentacji</a
-          >.
-        </p>
-      </details>
-
-      <details class="faq">
-        <summary>Coś się sypie — jak zgłosić błąd?</summary>
-        <p>
-          Otwórz zgłoszenie na
-          <a
-            href="https://github.com/{{ site.Params.repo }}/issues/new/choose"
-            target="_blank"
-            rel="noopener"
-            data-umami-event="report-issue"
-            >GitHubie</a
-          >. Dołącz wersję portu, platformę i — jeśli to błąd wizualny —
-          zrzut ekranu. Gdzie szukać logów, podpowiada instrukcja Twojej
-          platformy.
-        </p>
-      </details>
-    </div>
-  </section>
-
-  <section class="section" id="eksplorer">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">07</span> Zajrzyj do środka</h2>
-      <div class="callout callout--explorer">
-        <div class="callout__icon">🔍</div>
+  <section class="sekcja sekcja--gleboka">
+    <div class="wnetrze">
+      <div class="naglowek">
         <div>
-          <h3>Wacki Assets Explorer</h3>
-          <p>
-            Darmowe narzędzie dla dociekliwych i fanów — otwórz archiwa
-            <code>Dane_*.dta</code> i obejrzyj każdy obrazek, animację, dźwięk
-            czy cutscenkę wprost z gry. Linux, Windows, macOS.
-          </p>
-          <p class="callout__cta">
-            <a
-              class="btn btn--primary"
-              href="{{ (site.GetPage "/eksplorer").RelPermalink }}"
-              data-umami-event="explorer-page"
-              >Zobacz Assets Explorer →</a
-            >
-          </p>
+          <h2 class="t-h2">Cztery etapy</h2>
+          <p class="t-lead">Najpierw osiedle, a potem Stany, Afryka i Australia w dowolnej kolejności.</p>
+        </div>
+      </div>
+      {{ partial "stages.html" . }}
+    </div>
+  </section>
+
+  <section class="sekcja">
+    <div class="wnetrze">
+      <div class="naglowek">
+        <div>
+          <h2 class="t-h2">Co masz w kieszeni?</h2>
+          <p class="t-lead">Kliknij przedmiot, żeby zobaczyć, co to jest. Do czego służy, piszemy tylko w solucji.</p>
+        </div>
+        <a class="btn" href="{{ partial "url.html" "/solucja" }}">Cała solucja</a>
+      </div>
+      {{ partial "pocket.html" (site.GetPage "/solucja/osiedle") }}
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka" id="platformy">
+    <div class="wnetrze">
+      <div class="naglowek z-ozdoba">
+        <div>
+          <h2 class="t-h2">Wybierz, na czym grasz</h2>
+          <p class="t-lead">W przeglądarce gra działa od razu. Do wersji do pobrania potrzebujesz jeszcze plików z płyty.</p>
+        </div>
+        <img class="ozdoba ozdoba--rakieta" src="{{ "assets/px-rocket.png" | relURL }}" width="102" height="124" alt="" loading="lazy" />
+      </div>
+      <div class="siatka siatka--platformy siatka--skrot">
+        {{- range (site.GetPage "/platformy").RegularPages.ByWeight }}
+        {{ partial "platform-card.html" . }}
+        {{- end }}
+      </div>
+      <p class="na-malym siatka__wiecej"><a class="btn" href="{{ $platforms }}">Pozostałe platformy</a></p>
+    </div>
+  </section>
+
+  <section class="sekcja" id="galeria">
+    <div class="wnetrze">
+      <div class="naglowek">
+        <div>
+          <h2 class="t-h2">Jak to wygląda</h2>
+          <p class="t-lead">Kilka zrzutów z gry.</p>
+        </div>
+        <a class="btn" href="{{ partial "url.html" "/swiat" }}">Cały świat gry</a>
+      </div>
+      <div class="strip strip--przesuw">
+        <div class="kadr" style="--k: 6; --w: 400px; --poz: 50% 80%">{{ partial "picture.html" (dict "file" "scena-1.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Osiedle: kiosk z piwem, kiosk Bezruch, Franc i Edek") }}</div>
+        <div class="kadr" style="--k: 3; --w: 400px; --poz: 78% 80%">{{ partial "picture.html" (dict "file" "scena-2.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Stacja benzynowa hell na pustyni") }}</div>
+        <div class="kadr" style="--k: 3; --w: 400px; --poz: 30% 80%">{{ partial "picture.html" (dict "file" "scena-3.png" "width" 640 "height" 401 "class" "kadr__obraz piksel" "alt" "Pustynia, osioł i bateria słoneczna") }}</div>
+      </div>
+    </div>
+  </section>
+
+  {{- $posts := partial "posts.html" . }}
+  <section class="sekcja sekcja--gleboka z-ozdoba" id="newsy">
+    <img class="ozdoba ozdoba--maluch" src="{{ "assets/px-maluch.png" | relURL }}" width="197" height="108" alt="" loading="lazy" />
+    <div class="wnetrze">
+      <div class="dwa">
+        {{- /* Without the feed from itch.io the rest of the section stands alone. */}}
+        {{- if $posts }}
+        <div>
+          <h2 class="t-h2">Co nowego</h2>
+          <div class="wpisy-skrot">{{ range first 3 $posts }}{{ partial "post.html" . }}{{ end }}</div>
+          <p class="siatka__wiecej"><a class="btn" href="{{ partial "url.html" "/nowosci" }}">Wszystkie wpisy</a></p>
+        </div>
+        {{- end }}
+        <div class="stos">
+          <div class="kadr na-duzym" style="--w: 400px; --poz: 50% 55%">
+            {{ partial "picture.html" (dict "file" "film-duet.png" "width" 640 "height" 480 "class" "kadr__obraz" "alt" "Edek rozkłada ręce, Franc stoi obok") }}
+            <p class="narrator">Na osiedlu zawsze ktoś siedzi.</p>
+            <p class="dymek dymek--edek" style="left: 5%; top: 24%; --ogon: 70%">No i gdzie leziesz?</p>
+          </div>
+          <div class="kadr kadr--granat kadr--tekst ciemne">
+            <h2 class="t-h2">Wpadnij na Discorda</h2>
+            <p>Utknąłeś albo coś się sypie? Napisz. Można też po prostu pogadać o Wackach.</p>
+            <div class="rzad">
+              <a class="btn btn--maly" href="{{ site.Params.discordUrl }}" target="_blank" rel="noopener" data-umami-event="discord">Wejdź na Discorda</a>
+              <a class="btn btn--maly" href="{{ $repo }}/issues/new/choose" target="_blank" rel="noopener" data-umami-event="report-issue">Zgłoś błąd</a>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  {{ partial "itch-news.html" . }}
-
-  <section class="support" id="wesprzyj">
-    <div class="support__inner">
-      <span class="support__mug" aria-hidden="true">☕</span>
-      <h2 class="support__h">Spodobało się?</h2>
-      <p class="support__p">
-        Wacki portuję po godzinach, za darmo i z czystej miłości do tej
-        zwariowanej gry. Jeśli przywołał uśmiech (albo łezkę nostalgii),
-        możesz dorzucić się na kawę — to paliwo do kolejnych poprawek i
-        portów.
-      </p>
-      <a
-        class="btn support__btn"
-        href="https://suppi.pl/mszula"
-        target="_blank"
-        rel="noopener"
-        data-umami-event="support-suppi"
-        >☕ Postaw kawę na Suppi</a
-      >
-      <p class="support__url">suppi.pl/mszula</p>
+  <section class="sekcja" id="faq">
+    <div class="wnetrze">
+      <div class="dwa dwa--luz" style="--lewa: 7fr; --prawa: 5fr">
+        <div class="stos" style="--odstep: 24px">
+          <h2 class="t-h2">Najczęstsze pytania</h2>
+          {{ partial "faq.html" hugo.Data.faq }}
+        </div>
+        <div class="kadr" id="eksplorer">
+          <div class="podglad na-duzym"><img src="{{ "assets/explorer.png" | relURL }}" width="1180" height="720" alt="Okno Assets Explorera: lista plików gry i podgląd animacji" loading="lazy" /></div>
+          <div class="kadr--tekst stos--lewo">
+            <h2 class="t-h2">Co siedzi w plikach gry</h2>
+            <p>W Assets Explorerze obejrzysz grafiki, animacje i filmy z Wacków i posłuchasz dźwięków. Też jest za darmo.</p>
+            <a class="btn btn--maly" href="{{ partial "url.html" "/eksplorer" }}" data-umami-event="explorer-page">Zobacz Assets Explorer</a>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
+
+  {{ partial "coffee.html" (dict "class" "sekcja--gleboka") }}
 </main>
 {{ end }}

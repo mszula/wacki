@@ -1,133 +1,59 @@
 {{ define "head" }}
-<meta
-  name="description"
-  content="Ile razy pobrano port Wacki: Kosmiczna rozgrywka? Statystyki na żywo z GitHuba — podział wg platformy, rodziny sprzętu (komputery, telefony, handheldy, konsole) i wydania."
-/>
-<link rel="canonical" href="{{ .Permalink }}" />
-
-<meta property="og:type" content="website" />
-<meta property="og:site_name" content="Wacki: Kosmiczna rozgrywka" />
-<meta property="og:locale" content="pl_PL" />
-<meta property="og:title" content="Statystyki pobrań — Wacki: Kosmiczna rozgrywka" />
-<meta
-  property="og:description"
-  content="Statystyki pobrań na żywo z GitHuba — podział na platformy i wydania."
-/>
-<meta property="og:url" content="{{ .Permalink }}" />
-<meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
-<meta property="og:image:type" content="image/png" />
-<meta property="og:image:width" content="640" />
-<meta property="og:image:height" content="480" />
-<meta property="og:image:alt" content="Wacki: Kosmiczna rozgrywka — okładka portu" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta property="twitter:image" content="{{ "assets/cover.png" | absURL }}" />
-
 <link rel="preconnect" href="https://api.github.com" crossorigin />
-<link rel="stylesheet" href="{{ "stats.css" | relURL }}?v={{ site.Params.assetver }}" />
 {{ end }}
 
 {{ define "main" }}
-<section class="stats-hero">
-  <p class="stats-hero__kicker">📊 Ile osób w to gra?</p>
-  <h1>Statystyki pobrań</h1>
-  <div class="bignum">
-    <span class="bignum__digits" id="total-num">—</span>
-    <span class="bignum__label">pobrań łącznie</span>
-  </div>
-
-  <div class="stats-state" id="stats-state">
-    <span class="spinner" aria-hidden="true"></span>
-    <p>Ładuję świeże dane z GitHuba…</p>
-  </div>
-</section>
-
-<main id="stats-body" hidden>
-  <section class="section">
-    <div class="wrap">
-      <div class="statgrid">
-        <div class="statcard">
-          <span class="statcard__k">Pobrań łącznie</span>
-          <span class="statcard__v" id="sc-total">—</span>
-        </div>
-        <div class="statcard">
-          <span class="statcard__k">Wydań</span>
-          <span class="statcard__v">
-            <span id="sc-releases-num">—</span>
-            <small id="sc-releases-word">wydań</small>
-          </span>
-        </div>
-        <div class="statcard">
-          <span class="statcard__k">Najnowsza wersja</span>
-          <span class="statcard__v" id="sc-latest">—</span>
-        </div>
-        <div class="statcard">
-          <span class="statcard__k">Najpopularniejsza platforma</span>
-          <span class="statcard__v">
-            <span id="sc-top-icon"></span> <span id="sc-top">—</span>
-          </span>
-        </div>
+{{- $releases := printf "https://github.com/%s/releases" site.Params.repo -}}
+<main>
+  <section class="promienie stats" style="--py: 70%">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <div class="stos stats__gora">
+        <h1 class="t-h1">Ile razy pobrano Wacki</h1>
+        <div class="cyfry cyfry--wielkie" id="total-num" role="img" aria-label="Wczytuję"><span aria-hidden="true">0</span><span aria-hidden="true">0</span><span aria-hidden="true">0</span><span aria-hidden="true">0</span></div>
+        <p class="t-lead" id="stats-lead" hidden>Tyle pobrań uzbierało się od <span id="stats-since"></span>.</p>
+        <p class="t-lead" id="stats-state" role="status">Liczę pobrania na GitHubie…</p>
       </div>
     </div>
   </section>
 
-  <section class="section section--alt">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">01</span> Wg platformy</h2>
-      <p class="section__sub">
-        Na czym ludzie grają. Procent = udział danej platformy w pobraniach
-        z GitHuba.
-      </p>
-      <div class="bars" id="platform-bars"></div>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">02</span> Wg rodziny sprzętu</h2>
-      <p class="section__sub">
-        Te same pobrania co wyżej, zsumowane w cztery światy: komputery
-        (Windows, macOS, Linux), telefony i tablety (Android), handheldy
-        (Miyoo, Anbernic i spółka) oraz konsole (PlayStation 2). Ile waży
-        każdy z nich?
-      </p>
-      <div class="split">
-        <div class="split__bar" id="split-bar"></div>
-        <div class="split__legend" id="split-legend"></div>
+  {{- /* stats.js fills in and shows the rest. */}}
+  <div id="stats-body" hidden>
+    <section class="sekcja sekcja--gleboka">
+      <div class="wnetrze">
+        <dl class="metryka stats__liczby">
+          <div><dt>Pobrań łącznie</dt><dd class="t-h2" id="sc-total"></dd></div>
+          <div><dt>Wydań</dt><dd class="t-h2" id="sc-releases-num"></dd></div>
+          <div><dt>Najnowsza wersja</dt><dd class="t-h2" id="sc-latest"></dd></div>
+          <div><dt>Najpopularniejsza platforma</dt><dd class="t-h2" id="sc-top"></dd></div>
+        </dl>
+        <div class="dwa dwa--luz">
+          <div class="stos" style="--odstep: 24px"><h2 class="t-h2">Na czym gracie</h2><ul class="slupki" id="platform-bars"></ul></div>
+          <div class="stos" style="--odstep: 24px"><h2 class="t-h2">Które wydanie</h2><ul class="slupki" id="release-bars"></ul></div>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="section section--alt">
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">03</span> Wg wydania</h2>
-      <p class="section__sub">
-        Suma pobrań wszystkich paczek danego wydania, od najnowszego.
-        Kliknij, by zobaczyć je na GitHubie.
-      </p>
-      <div class="bars bars--scroll" id="release-bars"></div>
-    </div>
-  </section>
+    <section class="sekcja">
+      <div class="wnetrze">
+        <h2 class="t-h2 stats__podzial">Komputery, telefony, handheldy</h2>
+        <div class="podzial" id="split-bar" role="img"></div>
+        <ul class="rzad legenda" id="split-legend"></ul>
 
-  {{- /* Filled in by stats.js; stays hidden when the build had no itch.io
-         number (local preview, forks, itch.io down). */}}
-  <section class="section" id="source-section" hidden>
-    <div class="wrap">
-      <h2 class="h2"><span class="h2__tag">04</span> Skąd pobierają</h2>
-      <p class="section__sub">
-        Itch.io podaje tylko jedną liczbę dla całej gry, dlatego te pobrania
-        są w sumie łącznej, ale nie w podziale na platformy i wydania.
-      </p>
-      <div class="bars" id="source-bars"></div>
-    </div>
-  </section>
+        {{- /* Stays hidden when the build had no itch.io number (local preview,
+               forks, itch.io down). */}}
+        <div class="stos stats__skad" id="source-section" style="--odstep: 24px" hidden>
+          <h2 class="t-h2">Skąd pobieracie</h2>
+          <ul class="slupki" id="source-bars"></ul>
+          <p class="t-small cichy">Itch.io podaje tylko jedną liczbę dla całej gry, więc te pobrania są doliczone do sumy, ale nie widać ich przy platformach i wydaniach.</p>
+        </div>
 
-  <p class="stats-note">
-    Dane pobrane na żywo z <code>api.github.com</code> o godz.
-    <strong id="stats-stamp">—</strong>. Liczone są tylko pobrania paczek
-    z <a href="https://github.com/mszula/wacki/releases" target="_blank" rel="noopener">Wydań</a>
-    (bez klonów repozytorium i odwiedzin strony).
-    <span id="itch-note" hidden>Do sumy dochodzą pobrania z itch.io, odświeżane raz dziennie.</span>
-  </p>
+        <p class="t-small cichy stats__uwagi">
+          Liczą się pobrania gry z <a href="{{ $releases }}" target="_blank" rel="noopener" data-umami-event="github-releases">wydań na GitHubie</a>, sprawdzone o <span id="stats-stamp"></span>. Granie w przeglądarce się tu nie wlicza<span id="stats-explorer" hidden>, a Assets Explorera pobraliście osobno <span id="stats-explorer-num"></span> razy</span>.
+        </p>
+      </div>
+    </section>
+  </div>
 </main>
 {{ end }}
 

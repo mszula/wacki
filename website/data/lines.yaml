@@ -1,0 +1,29 @@
+# What the heroes say on the home page and on their own pages. All of it is
+# recorded in the game.
+edek:
+  - Zobacz, jaka przygoda nam się trafiła. Chcesz to olać?
+  - No i gdzie leziesz? Jeszcze nie wszystko tu zrobiłeś.
+  - Ty, to wymaga chyba głębszego przemyślenia.
+  - Nie no, tak jest dobrze!
+  - Darujmy to sobie, co?
+franc:
+  - Człowieku, zastanów się chwilę.
+  - Nie kombinuj tyle.
+  - Niezły numer, człowieku.
+  - Ups! Skucha!
+  - Tak? I co jeszcze?
+aargh:
+  - Bardzo przepraszam…
+  - Czy wy jesteście najinteligentniejszymi istotami na tym świecie?
+  - Bardzo przepraszam, to inny wymiar. Nie galaktyka.
+  - Bardzo przepraszam, pomóżcie nam i sobie.
+mixed:
+  - { who: edek, text: "Darujmy to sobie, co?" }
+  - { who: franc, text: "Człowieku, zastanów się chwilę." }
+  - { who: edek, text: "No i po co to mam robić?" }
+  - { who: franc, text: "Dobre, ale nieskuteczne." }
+  - { who: franc, text: "Bracie, chyba coś przedobrzyłeś." }
+  - { who: edek, text: "No co za oferma, no!" }
+  - { who: franc, text: "Tak? I co jeszcze?" }
+  - { who: edek, text: "To był zdecydowanie zły ruch." }
+  - { who: franc, text: "Cwany pomysł." }

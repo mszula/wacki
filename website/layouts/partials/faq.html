@@ -1,0 +1,8 @@
+<div class="faq">
+  {{- range . }}
+  <details>
+    <summary>{{ .q }}</summary>
+    <p>{{ .a | markdownify }}</p>
+  </details>
+  {{- end }}
+</div>

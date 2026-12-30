@@ -1,0 +1,18 @@
+{{- /* The map from the game and a strip for each stage, both to the walkthrough. */ -}}
+{{- $stages := (site.GetPage "/solucja").RegularPages.ByWeight -}}
+<div class="dwa dwa--srodek" style="--lewa: 7fr; --prawa: 6fr">
+  <div class="mapa">
+    {{ partial "picture.html" (dict "file" "mapa.png" "width" 640 "height" 480 "alt" "Mapa świata z gry w złotej ramie z rur, z czterema czerwonymi pinezkami") }}
+    {{- range $stages }}
+    <a class="mapa__pinezka{{ if .Params.pin.below }} mapa__pinezka--dol{{ end }}" style="left: {{ .Params.pin.x }}%; top: {{ .Params.pin.y }}%" href="{{ .RelPermalink }}"><span>{{ .LinkTitle }}</span></a>
+    {{- end }}
+  </div>
+  <div class="stos stos--przesuw">
+    {{- range $stages }}
+    <a class="etap" href="{{ .RelPermalink }}" data-theme="{{ .Params.theme }}">
+      {{ partial "item.html" (dict "item" .Params.part "alt" false) }}
+      <span class="etap__tabliczka"><b>{{ .Title }}</b><span>{{ .Params.short }}</span></span>
+    </a>
+    {{- end }}
+  </div>
+</div>

@@ -1,0 +1,101 @@
+{{- /* The walkthrough of one stage, all from the front matter of its file in
+       content/solucja/: numbered steps, nothing hidden. */ -}}
+{{ define "main" }}
+{{- $page := . -}}
+{{- $stages := .Parent.RegularPages.ByWeight -}}
+{{- $total := 0 -}}
+{{- $part := 0 -}}
+{{- $chapters := slice -}}
+{{- range .Params.chapters -}}
+  {{- $from := add $total 1 -}}
+  {{- range .places -}}
+    {{- range .steps -}}
+      {{- $total = add $total 1 -}}
+      {{- if in (.get | default slice) $page.Params.part }}{{ $part = $total }}{{ end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $chapters = $chapters | append (dict "id" .id "title" .title "from" $from "to" $total) -}}
+{{- end -}}
+{{- if not $part }}{{ errorf "%s: no step gives the part %v" .File.Path .Params.part }}{{ end -}}
+<main>
+  <div class="etap__gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <h1 class="t-h1">{{ .Title }}</h1>
+      <p class="t-lead">Cały etap w {{ $total }} krokach. Przy każdym jest napisane, kto go robi.</p>
+    </div>
+  </div>
+  <nav class="sekcja--etap etap__pasek" aria-label="Etapy">
+    <div class="wnetrze rzad" style="--odstep: 8px">
+      {{- range $stages }}
+      <a class="naklejka" href="{{ .RelPermalink }}"{{ if eq . $page }} aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+      {{- end }}
+    </div>
+  </nav>
+
+  <div class="wnetrze etap__tresc">
+    <div class="dwa dwa--luz" style="--lewa: 9fr; --prawa: 3fr">
+      <div class="stos" style="--odstep: 72px">
+        {{- $n := 0 }}
+        {{- range .Params.chapters }}
+        <section id="{{ .id }}" class="stos" style="--odstep: 24px">
+          <h2 class="t-h2">{{ .title }}</h2>
+          {{- with .note }}
+          <p class="uwaga uwaga--kontuzja uwaga--tekst">{{ . }}</p>
+          {{- end }}
+          {{- range .places }}
+          <div class="miejsce">
+            <h3 class="narrator">{{ .where }}</h3>
+            <ol class="ruchy" start="{{ add $n 1 }}">
+              {{- range .steps }}
+              {{- $n = add $n 1 }}
+              {{ partial "move.html" (dict "n" $n "move" .) }}
+              {{- end }}
+            </ol>
+          </div>
+          {{- end }}
+        </section>
+        {{- end }}
+        {{- $next := false }}
+        {{- range $stages }}{{ if and (not $next) (gt .Weight $page.Weight) }}{{ $next = . }}{{ end }}{{ end }}
+        {{- $says := .Params.says }}
+        <div class="etap__koniec">
+          <div class="kadr kadr--{{ $says.who }} kadr--raster etap__mowi" style="--w: 366px; --wm: 366px">
+            {{- if eq $says.who "edek" }}
+            {{ partial "picture.html" (dict "file" "edek-nie.png" "width" 184 "height" 234 "class" "piksel" "alt" "") }}
+            {{- else }}
+            {{ partial "picture.html" (dict "file" "franc-stoi.png" "width" 78 "height" 231 "class" "piksel" "alt" "") }}
+            {{- end }}
+            <p class="dymek dymek--{{ $says.who }} dymek--prawo" style="--ogon: {{ cond (eq $says.who "edek") 60 78 }}%">{{ $says.text }}</p>
+          </div>
+          <div class="stos stos--lewo">
+            <p>{{ cond (eq $says.who "edek") "Edek" "Franc" }} mówi tak, kiedy próbujesz wyjechać bez części do ACME. Dostajesz ją w <a href="#krok-{{ $part }}">kroku {{ $part }}</a>.</p>
+            {{- with $next }}
+            <a class="btn" href="{{ .RelPermalink }}">Dalej: {{ .LinkTitle }}</a>
+            {{- else }}
+            <a class="btn" href="{{ .Parent.RelPermalink }}#acme">Dalej: składanie ACME</a>
+            {{- end }}
+            <p>Coś nie działa? <a href="{{ site.Params.discordUrl }}" target="_blank" rel="noopener" data-umami-event="discord">Zapytaj na Discordzie</a>.</p>
+          </div>
+        </div>
+      </div>
+      <aside class="stos etap__bok" style="--odstep: 24px">
+        <div class="kadr kadr--tekst">
+          <div class="etap__cel">
+            {{ partial "item.html" (dict "item" .Params.part "alt" false) }}
+            <div><h2 class="t-h3">Cel etapu</h2><p class="t-small cichy">{{ .Params.goal }}</p></div>
+          </div>
+        </div>
+        <nav aria-label="Rozdziały" class="rozdzialy">
+          <h2 class="t-h3">W tym etapie</h2>
+          <ol>
+            {{- range $chapters }}
+            <li><a href="#{{ .id }}"><span>{{ .title }}</span> <span class="rozdzialy__kroki">{{ .from }}–{{ .to }}</span></a></li>
+            {{- end }}
+          </ol>
+        </nav>
+      </aside>
+    </div>
+  </div>
+</main>
+{{ end }}

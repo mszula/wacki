@@ -12,13 +12,13 @@ enableGitInfo = true
 # Emit robots.txt (template in layouts/robots.txt).
 enableRobotsTXT = true
 
-# Two hand-authored pages — no taxonomies or feeds. Sitemap + robots stay (SEO).
+# No taxonomies or feeds. Sitemap + robots stay (SEO).
 # (enableRobotsTXT above auto-adds the robots output to the home page.)
 disableKinds = ["taxonomy", "term", "RSS"]
 
 # Render fenced code blocks as plain <pre><code> (no Chroma syntax colours +
-# inline background) so they pick up the themed .prose--guide pre styling
-# (ink box, comic border + shadow) instead of a monokai block that clashes.
+# inline background) so they pick up the .proza pre styling instead of a
+# monokai block that clashes.
 [markup.highlight]
 codeFences = false
 
@@ -29,17 +29,19 @@ maxAge = "1h"
 
 [params]
 author = "Mateusz Szuła"
-description = "Wierny, otwarty port polskiej gry przygodowej Wacki: Kosmiczna rozgrywka (1998). Przejdziesz ją w całości na PC, handheldach i konsolach."
+description = "Darmowy port polskiej przygodówki Wacki: Kosmiczna rozgrywka z 1998 roku. Zagrasz w przeglądarce, na PC, telefonie, handheldzie i konsoli."
 # Single place for the GitHub repo slug — used to build release/download links
 # across templates (platform grid, subpages, footer). Change once, not in 12 spots.
 repo = "mszula/wacki"
 # The game's page on itch.io: news (devlogs), comments and a mirror of the
 # downloads. No trailing slash.
 itchUrl = "https://mszula.itch.io/wacki"
+supportUrl = "https://suppi.pl/mszula"
+discordUrl = "https://discord.dx9.eu/"
 
 # Cache-buster appended to styles.css/main.js/stats.* — bump on every CSS/JS
 # change so browsers (and the local preview) don't serve a stale build.
-assetver = "20261228"
+assetver = "20261229-komiks-12"
 
 # Where the (1998, out-of-print) game can be downloaded as abandonware: a disc
 # image (BIN/CUE). Used by the FAQ, the platform-page disc callout and the hub

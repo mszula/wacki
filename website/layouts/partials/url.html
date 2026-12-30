@@ -1,0 +1,5 @@
+{{- /* Address of one of our pages: {{ partial "url.html" "/platformy" }}. A wrong
+       path stops the build instead of leaving a dead link. */ -}}
+{{- $url := "" -}}
+{{- with site.GetPage . -}}{{- $url = .RelPermalink -}}{{- else -}}{{- errorf "no such page: %s" . -}}{{- end -}}
+{{- return $url -}}

@@ -1,75 +1,77 @@
-{{ define "head" }}
-{{- $fam := index (where hugo.Data.families "key" .Params.familyKey) 0 -}}
-<meta
-  name="description"
-  content="Jak grać w Wacki: Kosmiczna rozgrywka na {{ .Title }} — pobieranie, instalacja krok po kroku, sterowanie i rozwiązywanie problemów."
-/>
-<link rel="canonical" href="{{ .Permalink }}" />
-
-<meta property="og:type" content="article" />
-<meta property="og:site_name" content="Wacki: Kosmiczna rozgrywka" />
-<meta property="og:locale" content="pl_PL" />
-<meta property="og:title" content="Wacki na {{ .Title }} — pobierz i zagraj" />
-<meta
-  property="og:description"
-  content="Pobieranie, instalacja i sterowanie portu Wacki: Kosmiczna rozgrywka na {{ .Title }} ({{ $fam.label }})."
-/>
-<meta property="og:url" content="{{ .Permalink }}" />
-<meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
-<meta property="og:image:type" content="image/png" />
-<meta property="og:image:width" content="640" />
-<meta property="og:image:height" content="480" />
-<meta property="og:image:alt" content="Wacki: Kosmiczna rozgrywka — okładka portu" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta property="twitter:image" content="{{ "assets/cover.png" | absURL }}" />
-
-{{- /* Cover is the hero/LCP image on the subpage too — preload it. */}}
-<link rel="preload" as="image" href="{{ "assets/cover.png" | relURL }}" />
-{{ end }}
-
+{{- /* How to install and play on one platform. Everything comes from its file in
+       content/platformy/: the front matter gives the steps, controls and problems,
+       the text below it is the technical part. */ -}}
 {{ define "main" }}
-{{- $repo := site.Params.repo -}}
-{{- $fam := index (where hugo.Data.families "key" .Params.familyKey) 0 -}}
-{{- $dl := printf "https://github.com/%s/releases/latest/download/%s" $repo .Params.asset -}}
-
-<section class="phero phero--platform">
-  <div class="wrap">
-    <nav class="crumbs" aria-label="Ścieżka nawigacji">
-      <a href="{{ site.Home.RelPermalink }}">Strona główna</a>
-      <span aria-hidden="true">›</span>
-      <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>
-      <span aria-hidden="true">›</span>
-      <span aria-current="page">{{ .Title }}</span>
-    </nav>
-
-    <div class="phero__main">
-      <div class="phero__art">
-        <img
-          src="{{ "assets/cover.png" | relURL }}"
-          alt="Wacki: Kosmiczna rozgrywka — kosmita Aargh oraz dwaj nastolatkowie Franc i Edek"
-          width="640"
-          height="480"
-        />
-        <span class="phero__sticker" aria-hidden="true">{{ .Params.icon }}</span>
-      </div>
-      <div class="phero__body">
-        <span class="phero__fam">{{ $fam.icon }} {{ $fam.label }}</span>
-        <h1 class="phero__title">Wacki na <span>{{ .Title }}</span></h1>
-        {{ with .Params.tagline }}<p class="phero__tag">{{ . }}</p>{{ end }}
-        <a
-          class="btn btn--dl btn--xl"
-          href="{{ $dl }}"
-          data-umami-event="download"
-          data-umami-event-platform="{{ .File.BaseFileName }}"
-          >⬇ Pobierz na {{ .Title }}</a
-        >
-        <p class="phero__note">
-          Za darmo · cała gra od intra do napisów{{ with .Params.sub }} · {{ . }}{{ end }}
-        </p>
+{{- $page := . -}}
+{{- $version := strings.TrimPrefix "v" (site.Params.relver | default "") -}}
+<main>
+  <section class="promienie platforma" style="--px: 82%; --py: 60%">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <div class="dwa dwa--dol" style="--lewa: 7fr; --prawa: 5fr">
+        <div class="stos stos--lewo" style="--odstep: 20px">
+          <h1 class="t-h1">Wacki {{ .Params.on }}</h1>
+          <p class="t-lead">{{ .Params.tagline | markdownify }}</p>
+          <a class="btn btn--pobierz btn--duzy" href="https://github.com/{{ site.Params.repo }}/releases/latest/download/{{ .Params.asset }}" data-umami-event="download" data-umami-event-platform="{{ .File.ContentBaseName }}">Pobierz{{ with $version }} {{ . }}{{ end }}</a>
+          <p class="t-small cichy">{{ .Params.asset }}, {{ .Params.sub }}</p>
+        </div>
+        <div class="platforma__maluch">
+          {{ partial "picture.html" (dict "file" "maluch.png" "width" 336 "height" 159 "class" "piksel" "alt" "Edek i Franc jadą żółtym maluchem" "eager" true) }}
+          <p class="dymek dymek--franc" style="--ogon: 58%">No i tak ma być, człowieku.</p>
+        </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
 
-{{ partial "platform-guide.html" . }}
+  <section class="sekcja sekcja--gleboka">
+    <div class="wnetrze">
+      <div class="dwa dwa--luz" style="--lewa: 7fr; --prawa: 5fr">
+        <div class="stos" style="--odstep: 32px" id="instalacja">
+          <h2 class="t-h2">Instalacja</h2>
+          {{ partial "steps.html" (dict "steps" .Params.steps) }}
+        </div>
+        <div class="stos" style="--odstep: 24px" id="sterowanie">
+          <h2 class="t-h2">Sterowanie</h2>
+          {{ partial "controls.html" .Params.controls }}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja">
+    <div class="wnetrze wnetrze--waskie stos" style="--odstep: 24px">
+      <div class="uwaga">
+        {{ partial "item.html" (dict "item" 40 "alt" false) }}
+        <div>
+          <h3 class="t-h3">Nie masz płyty?</h3>
+          <p>Zagraj <a href="{{ partial "url.html" "/platformy/przegladarka" }}">w przeglądarce</a>. Tam pliki gry pobierają się same.</p>
+        </div>
+      </div>
+
+      <h2 class="t-h2 odstep-gora">Coś nie działa?</h2>
+      {{- range .Params.problems }}
+      <details class="podp">
+        <summary>{{ .title }}</summary>
+        <div class="podp__tresc">{{ .text | $page.RenderString (dict "display" "block") }}</div>
+      </details>
+      {{- end }}
+      <details class="podp">
+        <summary>Szczegóły techniczne dla chętnych</summary>
+        <div class="podp__tresc">{{ .Content }}</div>
+      </details>
+
+      <div class="uwaga uwaga--ok odstep-gora">
+        {{ partial "item.html" (dict "item" 141 "alt" false) }}
+        <div>
+          <h3 class="t-h3">Zapis możesz przenieść</h3>
+          <p>Skopiuj plik <code>Wacki.sav</code> na inny sprzęt i grasz dalej. Wczyta go nawet oryginał z 1998 roku.</p>
+        </div>
+      </div>
+      <div class="rzad">
+        <a class="btn" href="{{ .Parent.RelPermalink }}">Inne platformy</a>
+        <a class="btn" href="{{ site.Home.RelPermalink }}#faq">Najczęstsze pytania</a>
+      </div>
+    </div>
+  </section>
+</main>
 {{ end }}

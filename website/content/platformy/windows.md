@@ -2,54 +2,35 @@
 title: "Windows"
 weight: 10
 params:
-  icon: "🪟"
   familyKey: "pc"
   asset: "wacki-windows-x86_64.zip"
-  sub: "Windows 10 / 11 · 64-bit"
-  tagline: "Rozpakuj, dwuklik wacki.exe i grasz."
-  color: "#2b6fb0"
+  sub: "Windows 10 i 11, 64-bit"
+  device: "monitor"
+  onto: "na Windowsa"
+  on: "na Windowsie"
+  tagline: "Rozpakuj, kliknij dwa razy `wacki.exe` i grasz."
+  pitch: "Windows 10 i 11, 64-bit. Rozpakowujesz, dorzucasz pliki z płyty i klikasz dwa razy."
   match: ["windows", "win64", "win32"]
-  devices:
-    - "Windows 10 (64-bit)"
-    - "Windows 11 (64-bit)"
-  requirements:
-    - "Windows 10 lub 11, 64-bit"
-    - "pliki Dane_*.dta z oryginalnej płyty"
+  steps:
+    - title: "Rozpakuj paczkę"
+      text: "Wrzuć `wacki-windows-x86_64.zip` do dowolnego folderu i rozpakuj."
+    - title: "Dorzuć pliki gry"
+      text: "Skopiuj `Dane_*.dta` z oryginalnej płyty do podkatalogu `data/` obok `wacki.exe`. Wielkość liter nie ma znaczenia."
+    - title: "Uruchom wacki.exe"
+      text: "Za pierwszym razem gra zapyta, czy wolisz pełny ekran, czy okno. Wybór zapamięta, a w trakcie zmienisz go klawiszem F11."
   controls:
-    - { action: "Ruch kursora", input: "mysz" }
-    - { action: "Kliknięcie (idź / akcja)", input: "LPM" }
-    - { action: "Przełącz postać", input: "Spacja / PPM" }
-    - { action: "Quick-save / quick-load", input: "F5 / F9" }
-    - { action: "Pytanie o wyjście do menu", input: "F12" }
-    - { action: "Pełny ekran", input: "F11" }
-    - { action: "Powrót do menu, bez pytania i bez zapisu", input: "Esc" }
-  logPath: "`wacki.log` — automatycznie obok `wacki.exe`"
+    - { action: "Idź, weź, użyj", input: "`LPM`" }
+    - { action: "Zmień bohatera", input: "`Spacja` `PPM`" }
+    - { action: "Szybki zapis i odczyt", input: "`F5` `F9`" }
+    - { action: "Pełny ekran", input: "`F11`" }
+    - { action: "Pytanie o wyjście", input: "`F12`" }
+    - { action: "Menu od razu, bez zapisu", input: "`Esc`" }
+  problems:
+    - title: "Gra się nie uruchamia"
+      text: "Obok `wacki.exe` powstaje plik `wacki.log`. Dołącz go do [zgłoszenia](https://github.com/mszula/wacki/issues/new/choose) razem z wersją portu ze stopki ekranu tytułowego."
+    - title: "Gra nie widzi plików Dane_*.dta"
+      text: "Szuka po kolei: `WACKI_PATH`, katalog uruchomienia, `./data/`, katalog programu, napędy CD i podłączone dyski. Jak nic nie znajdzie, zapyta Cię o folder."
 ---
 
-## Instalacja
-
-1. Pobierz `wacki-windows-x86_64.zip` i rozpakuj w dowolnym folderze.
-2. Skopiuj pliki `Dane_*.dta` z oryginalnej płyty do podkatalogu `data/`
-   obok `wacki.exe`. Wielkość liter w nazwach nie ma znaczenia.
-3. Uruchom grę dwuklikiem na `wacki.exe`.
-
-Przy **pierwszym uruchomieniu** gra zapyta, jak chcesz grać —
-*Pełny ekran*, *Okno 2×* albo *Okno 1×*. Wybór jest zapamiętany
-(plik `wacki.cfg` obok gry), więc pytanie pojawia się tylko raz. W trakcie gry
-**F11** przełącza pełny ekran, a rozciągnięcie okna za róg płynnie zmienia
-powiększenie (gra renderuje wewnętrznie 640×480 i skaluje z zachowaniem
-proporcji).
-
-<!--tech-->
-
-## Gdzie gra szuka plików
-
-Gra przeszukuje po kolei (pierwszy trafiony wygrywa): zmienna `WACKI_PATH` →
-katalog uruchomienia → `./data/` → katalog binarki → napędy CD i podłączone
-dyski. Jeśli niczego nie znajdzie, pokaże okno wyboru folderu.
-
-## Coś nie działa?
-
-`wacki.exe` jest aplikacją GUI, więc logi lecą do pliku **`wacki.log`**
-tworzonego automatycznie obok binarki. Dołącz go do zgłoszenia błędu, razem
-z wersją portu ze stopki ekranu tytułowego.
+Wymagania: Windows 10 albo 11, 64-bit. Wybór ekranu zapisuje się w pliku
+`wacki.cfg` obok gry. Okno możesz rozciągać za róg, obraz trzyma proporcje.

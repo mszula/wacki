@@ -2,60 +2,38 @@
 title: "Miyoo"
 weight: 50
 params:
-  icon: "🕹️"
   familyKey: "handheld"
   asset: "wacki-miyoo.zip"
-  sub: "Mini / Mini Plus · OnionOS"
-  tagline: "Paczka w standardzie OnionOS Ports — rozpakuj na kartę i graj."
-  color: "#14a84a"
+  sub: "Mini i Mini Plus z OnionOS"
+  device: "vertical"
+  onto: "na Miyoo"
+  on: "na Miyoo"
+  tagline: "Rozpakuj na kartę, dorzuć pliki gry i gotowe."
+  pitch: "Miyoo Mini i Mini Plus z OnionOS. Rozpakowujesz na kartę i dorzucasz pliki z płyty."
   match: ["miyoo", "onion"]
-  devices:
-    - "Miyoo Mini Plus (platforma referencyjna)"
-    - "Miyoo Mini (pin-kompatybilny)"
-    - "inne urządzenia z firmware zgodnym z OnionOS Ports"
-  requirements:
-    - "firmware OnionOS 4.2 lub nowszy (stock nie jest wspierany)"
-    - "archiwum wacki-miyoo.zip"
-    - "pliki Dane_*.dta z oryginalnej płyty"
+  steps:
+    - title: "Rozpakuj na kartę"
+      text: "Zawartość `wacki-miyoo.zip` wrzuć do głównego katalogu karty. Folder `Roms/` połączy się z tym, który już tam jest."
+    - title: "Dorzuć pliki gry"
+      text: "Skopiuj `Dane_*.dta` z oryginalnej płyty do `Roms/PORTS/Games/Wacki/data/`."
+    - title: "Uruchom z menu"
+      text: "Włóż kartę i wybierz **Ports → Adventure → Wacki Kosmiczna rozgrywka**."
   controls:
-    - { action: "Ruch kursora", input: "krzyżak (z przyspieszeniem)" }
-    - { action: "Kliknięcie lewe", input: "A" }
-    - { action: "Kliknięcie prawe", input: "B" }
-    - { action: "Pytanie o wyjście do menu", input: "START" }
-    - { action: "Quick-save", input: "R1 / R2" }
-    - { action: "Quick-load", input: "L1 / L2" }
-    - { action: "Wyjście z gry", input: "MENU" }
-  logPath: "`Roms/PORTS/Games/Wacki/wacki.log`"
+    - { action: "Ruch kursora", input: "krzyżak" }
+    - { action: "Idź, weź, użyj", input: "`A`" }
+    - { action: "Zmień bohatera", input: "`B`" }
+    - { action: "Szybki zapis", input: "`R1` `R2`" }
+    - { action: "Szybki odczyt", input: "`L1` `L2`" }
+    - { action: "Pytanie o wyjście", input: "`START`" }
+    - { action: "Wyjście z gry", input: "`MENU`" }
+  problems:
+    - title: "Kursor jest za szybki albo za wolny"
+      text: "Krzyżak przyspiesza, kiedy go trzymasz. Żeby dokładnie wycelować, naciskaj go krótko."
+    - title: "Gry nie ma w menu"
+      text: "Potrzebujesz OnionOS 4.2 albo nowszego. Fabryczny system Miyoo nie uruchamia portów w ten sposób."
+    - title: "Gra się nie uruchamia"
+      text: "Na karcie powstaje plik `Roms/PORTS/Games/Wacki/wacki.log`. Dołącz go do [zgłoszenia](https://github.com/mszula/wacki/issues/new/choose) razem z wersją portu i systemu."
 ---
 
-## Instalacja
-
-Archiwum `wacki-miyoo.zip` jest zgodne ze standardem OnionOS Ports.
-
-1. Rozpakuj zawartość archiwum bezpośrednio w katalogu głównym karty pamięci.
-   Folder `Roms/` z archiwum scali się z istniejącym `Roms/` na karcie.
-2. Skopiuj pliki `Dane_*.dta` z oryginalnej płyty do katalogu:
-   ```
-   Roms/PORTS/Games/Wacki/data/
-   ```
-3. Włóż kartę, włącz urządzenie i wybierz **Ports → Adventure → Wacki
-   Kosmiczna rozgrywka**.
-
-Krzyżak przyspiesza w miarę przytrzymania — krótkie naciśnięcia służą do
-precyzyjnego celowania kursorem, dłuższe trzymanie do szybkiego przesuwania go
-po ekranie.
-
-<!--tech-->
-
-## Zgodny sprzęt i firmware
-
-Potrzebny jest firmware **OnionOS 4.2** lub nowszy — stock firmware nie jest
-wspierany (różni się układ katalogów i mechanizm uruchamiania portów).
-Najlepsze wsparcie ma **Miyoo Mini Plus** (platforma referencyjna); **Miyoo
-Mini** jest pin-kompatybilny i działa bez zmian. Dla Anbernica i innych
-urządzeń z PortMasterem jest [osobna paczka](portmaster.html).
-
-## Coś nie działa?
-
-Wrapper `wacki.sh` zapisuje log do `Roms/PORTS/Games/Wacki/wacki.log` —
-dołącz go do zgłoszenia błędu wraz z wersją portu i firmware'u.
+Port najlepiej sprawdzony jest na Miyoo Mini Plus. Na zwykłym Mini działa ta sama
+paczka. Dla Anbernica i innych urządzeń z PortMasterem jest [osobna paczka](/platformy/portmaster).

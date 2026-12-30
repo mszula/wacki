@@ -1,0 +1,28 @@
+{{- /* One step of the walkthrough: who does it, what to do, what to use and what
+       you get. Params: n (its number), move (from the front matter of a stage). */ -}}
+{{- $names := dict "edek" "Edek" "franc" "Franc" "obaj" "Obaj" "dowolny" "Obojętnie kto" "kieszen" "W kieszeni" -}}
+{{- $n := .n -}}
+{{- with .move -}}
+{{- $who := index $names .who -}}
+{{- if not $who }}{{ errorf "step %v: who is %q?" $n .who }}{{ end -}}
+{{- $things := add (len (.use | default slice)) (len (.get | default slice)) -}}
+<li class="ruch{{ if gt $things 3 }} ruch--duzo{{ else if eq $things 3 }} ruch--trzy{{ end }}" id="krok-{{ $n }}">
+  <span class="ruch__nr">{{ $n }}</span>
+  <div class="ruch__co">
+    <p class="ruch__kto">
+      {{- if in (slice "edek" "obaj") .who }}<span class="twarz twarz--edek">{{ partial "picture.html" (dict "file" "edek-stoi.png" "width" 88 "height" 117 "class" "piksel" "alt" "") }}</span>{{ end }}
+      {{- if in (slice "franc" "obaj") .who }}<span class="twarz twarz--franc">{{ partial "picture.html" (dict "file" "franc-stoi.png" "width" 52 "height" 154 "class" "piksel" "alt" "") }}</span>{{ end -}}
+      <b>{{ $who }}</b></p>
+    <p class="ruch__zrob">{{ .do }}</p>
+    {{- with .warn }}
+    <p class="ruch__uwaga"><b>Uwaga:</b> {{ . }}</p>
+    {{- end }}
+  </div>
+  {{- if $things }}
+  <div class="ruch__rzeczy">
+    {{- with .use }}{{ partial "things.html" (dict "label" (cond (eq $who "W kieszeni") "Połącz" "Użyj") "items" .) }}{{ end }}
+    {{- with .get }}{{ partial "things.html" (dict "label" "Masz" "items" . "class" "rzeczy--masz") }}{{ end }}
+  </div>
+  {{- end }}
+</li>
+{{- end -}}

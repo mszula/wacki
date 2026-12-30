@@ -1,4 +1,6 @@
 ---
-title: "Platformy — gdzie zagrasz w Wacki"
-description: "Wacki: Kosmiczna rozgrywka działa na komputerach (macOS, Linux, Windows), telefonach z Androidem, dziesiątkach handheldów (Miyoo, Anbernic, PortMaster) oraz na PlayStation 2. Wybierz swój sprzęt."
+title: "Pobierz"
+description: "Pobierz Wacki: Kosmiczna rozgrywka za darmo na Windowsa, macOS, Linuksa, Androida, handheldy Miyoo i Anbernic oraz PlayStation 2. Z instrukcją instalacji."
+params:
+  pagetitle: "Pobierz Wacki: wszystkie platformy"
 ---

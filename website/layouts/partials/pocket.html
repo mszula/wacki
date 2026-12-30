@@ -1,0 +1,15 @@
+{{- /* The pocket of a stage: click an item, read what it is (main.js).
+       No spoilers here: where it comes from and what it is for is said only in the walkthrough. */ -}}
+{{- $open := index .Params.pocket 0 -}}
+{{- range .Params.pocket }}{{ if .open }}{{ $open = . }}{{ end }}{{ end -}}
+<div class="kieszen" data-theme="{{ .Params.theme }}" data-pocket>
+  <div class="kieszen__rzeczy" role="group" aria-label="Przedmioty, {{ .Title | strings.FirstUpper }}">
+    {{- range .Params.pocket }}
+    {{- $name := index hugo.Data.items (string .item) }}
+    <button type="button" class="rzecz" aria-pressed="{{ if eq .item $open.item }}true{{ else }}false{{ end }}" aria-label="{{ $name }}" data-name="{{ $name }}" data-about="{{ .about }}">
+      {{- partial "item.html" (dict "item" .item "alt" false) -}}
+    </button>
+    {{- end }}
+  </div>
+  <p class="kieszen__metka" aria-live="polite"><b>{{ index hugo.Data.items (string $open.item) }}</b><span>{{ $open.about }}</span></p>
+</div>

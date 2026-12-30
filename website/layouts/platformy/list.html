@@ -1,81 +1,80 @@
-{{ define "head" }}
-<meta
-  name="description"
-  content="Wszystkie platformy, na których zagrasz w port Wacki: Kosmiczna rozgrywka — przeglądarka, komputery (macOS, Linux, Windows), Android, handheldy (Miyoo, Anbernic, PortMaster) i PlayStation 2. Wybierz swój sprzęt."
-/>
-<link rel="canonical" href="{{ .Permalink }}" />
-
-<meta property="og:type" content="website" />
-<meta property="og:site_name" content="Wacki: Kosmiczna rozgrywka" />
-<meta property="og:locale" content="pl_PL" />
-<meta property="og:title" content="Platformy — gdzie zagrasz w Wacki" />
-<meta
-  property="og:description"
-  content="Przeglądarka, komputery, Android, handheldy i konsole — wybierz swój sprzęt i pobierz port Wacki: Kosmiczna rozgrywka."
-/>
-<meta property="og:url" content="{{ .Permalink }}" />
-<meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
-<meta property="og:image:type" content="image/png" />
-<meta property="og:image:width" content="640" />
-<meta property="og:image:height" content="480" />
-<meta property="og:image:alt" content="Wacki: Kosmiczna rozgrywka — okładka portu" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta property="twitter:image" content="{{ "assets/cover.png" | absURL }}" />
-{{ end }}
-
 {{ define "main" }}
-<section class="phero phero--hub">
-  <div class="wrap">
-    <nav class="crumbs" aria-label="Ścieżka nawigacji">
-      <a href="{{ site.Home.RelPermalink }}">Strona główna</a>
-      <span aria-hidden="true">›</span>
-      <span aria-current="page">Platformy</span>
-    </nav>
-    <h1 class="phero__title phero__title--hub">Gdzie zagrasz w Wacki?</h1>
-    <p class="phero__lead">
-      Ten sam port, odtworzony piksel po pikselu, chodzi na
-      <strong>dziesiątkach urządzeń</strong> — od przeglądarki i peceta, przez
-      telefon, po kieszonkowe konsolki i PlayStation 2. Wybierz swój sprzęt: każda platforma
-      ma <strong>własną instrukcję</strong> krok po kroku. Zapis przenosisz
-      między nimi w obie strony.
-    </p>
-  </div>
-</section>
-
+{{- $repo := printf "https://github.com/%s" site.Params.repo -}}
+{{- $play := partial "url.html" "/platformy/przegladarka" -}}
+{{- /* Shown until main.js knows the visitor's system: the one downloaded most. */ -}}
+{{- $yours := site.GetPage "/platformy/windows" -}}
+{{- $version := strings.TrimPrefix "v" (site.Params.relver | default "") -}}
 <main>
-  <section class="section">
-    <div class="wrap">
-      {{ partial "platform-grid.html" (dict "compact" false) }}
+  <section class="sekcja gora">
+    <div class="wnetrze">
+      {{ partial "crumbs.html" . }}
+      <h1 class="t-h1">Wybierz, na czym grasz</h1>
+      <p class="t-lead cichy">Wszystko za darmo.{{ with partial "release.html" . }} Najnowsza wersja to {{ . }}.{{ end }}</p>
 
-      <div class="notice notice--hub">
-        <strong>⚠️ Pamiętaj o plikach gry.</strong>
-        Każda wersja do pobrania to wyłącznie silnik. Aby zagrać, dorzuć pliki
-        <code>Dane_*.dta</code> z gry — z własnej płyty albo z
-        <a
-          href="{{ site.Params.gameUrl }}"
-          target="_blank"
-          rel="noopener"
-          data-umami-event="dane-abandonware"
-          >wersji archiwalnej</a
-        >. Szczegóły są w instrukcji każdej platformy.
+      <div class="strip hub__gora">
+        <div class="kadr kadr--tekst kadr--luz" style="--k: 7" data-yours data-play="{{ $play }}">
+          <div><span class="naklejka naklejka--stop" data-yours-tag>Najczęściej wybierany</span></div>
+          <h2 class="t-h1" data-yours-name>{{ $yours.Title }}</h2>
+          <p data-yours-pitch>{{ $yours.Params.pitch | markdownify | plainify }}</p>
+          <div class="rzad">
+            <a class="btn btn--pobierz btn--duzy" data-yours-get href="{{ $repo }}/releases/latest/download/{{ $yours.Params.asset }}" data-umami-event="download" data-umami-event-platform="windows">Pobierz{{ with $version }} {{ . }}{{ end }}</a>
+            <a class="hub__instrukcja" data-yours-guide href="{{ $yours.RelPermalink }}">Instrukcja krok po kroku</a>
+          </div>
+        </div>
+        <div class="kadr" style="--k: 5; --w: 380px; --wm: 380px">
+          {{ partial "picture.html" (dict "file" "scena-kioski.png" "width" 1280 "height" 800 "class" "piksel hub__tlo" "alt" "Kiosk z gry z napisem Piwo i kiosk Bezruch") }}
+          {{ partial "picture.html" (dict "file" "edek-hura.png" "width" 240 "height" 230 "class" "piksel hub__edek" "alt" "") }}
+          <p class="narrator">Nie chcesz nic pobierać?</p>
+          <p class="hub__graj"><a class="btn btn--maly" href="{{ $play }}" data-umami-event="hub-graj">Graj w przeglądarce</a></p>
+        </div>
       </div>
 
-      <p class="cards__foot">
-        Nie ma Twojego sprzętu albo wolisz zbudować ze źródeł? Zajrzyj do
-        <a
-          href="https://github.com/{{ site.Params.repo }}/blob/master/BUILDING.md"
-          target="_blank"
-          rel="noopener"
-          >BUILDING.md</a
-        >. Wszystkie wydania:
-        <a
-          href="https://github.com/{{ site.Params.repo }}/releases"
-          target="_blank"
-          rel="noopener"
-          data-umami-event="github-releases"
-          >github.com/{{ site.Params.repo }}/releases</a
-        >.
-      </p>
+      <div class="stos" style="--odstep: 56px">
+        {{- $pages := .RegularPages.ByWeight }}
+        {{- range $family := hugo.Data.families }}
+        {{- /* The browser has its own panel above. */}}
+        {{- with where (where $pages "Params.familyKey" $family.key) "Params.asset" "ne" nil }}
+        <section class="dwa dwa--grupa">
+          <div>
+            <h2 class="t-h3">{{ $family.label }}</h2>
+            <p class="t-small cichy">{{ $family.blurb }}</p>
+          </div>
+          <div class="siatka" style="--kol: 250px">
+            {{- range . }}
+            {{ partial "platform-card.html" . }}
+            {{- end }}
+          </div>
+        </section>
+        {{- end }}
+        {{- end }}
+      </div>
+
+      <div class="uwaga hub__pliki">
+        {{ partial "picture.html" (dict "file" "krazek.png" "width" 102 "height" 110 "alt" "") }}
+        <div>
+          <h3 class="t-h3">Potrzebujesz jeszcze plików gry</h3>
+          <p>W wersjach do pobrania ich nie ma. Skopiuj <code>Dane_*.dta</code> z własnej płyty albo weź je z <a href="{{ site.Params.gameUrl }}" target="_blank" rel="noopener" data-umami-event="dane-abandonware">wersji archiwalnej</a>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sekcja sekcja--gleboka z-ozdoba" id="start">
+    <img class="ozdoba ozdoba--babcia" src="{{ "assets/px-babcia.png" | relURL }}" width="52" height="79" alt="" loading="lazy" />
+    <div class="wnetrze">
+      <div class="naglowek"><h2 class="t-h2">Jak zacząć</h2></div>
+      {{ partial "steps.html" (dict "class" "kroki--wrzad" "steps" (slice
+        (dict "title" "Pobierz paczkę" "text" "I rozpakuj w dowolnym folderze. Szczegóły są w instrukcji dla Twojej platformy.")
+        (dict "title" "Dorzuć pliki gry" "text" "Skopiuj `Dane_*.dta` z płyty do podkatalogu `data/`. Wielkość liter nie ma znaczenia.")
+        (dict "title" "Odpal" "text" "Za pierwszym razem gra zapyta, czy wolisz pełny ekran, czy okno."))) }}
+    </div>
+  </section>
+
+  <section class="sekcja">
+    <div class="wnetrze wnetrze--waskie stos" style="--odstep: 24px">
+      <h2 class="t-h2">Najczęstsze pytania</h2>
+      {{ partial "faq.html" (where hugo.Data.faq "download" true) }}
+      <p>Nie ma tu Twojego sprzętu albo wolisz zbudować grę samemu? Tu są <a href="{{ $repo }}/blob/master/BUILDING.md" target="_blank" rel="noopener">instrukcja budowania</a> i <a href="{{ $repo }}/releases" target="_blank" rel="noopener" data-umami-event="github-releases">wszystkie wydania</a>.</p>
     </div>
   </section>
 </main>

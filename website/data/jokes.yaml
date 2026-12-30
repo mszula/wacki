@@ -1,0 +1,24 @@
+# Things to click that do nothing for the plot. Shown closed on /swiat/.
+- name: Żółw na dachu
+  where: etap 2, podwórze
+  text: Kliknij go pięć razy. Pancerz się otworzy i wystartuje z niego wielka czerwona rakieta.
+  picture: { file: zolw-rakieta.png, width: 93, height: 165 }
+- name: Dwa słonie
+  where: etap 3, wejście do kopalni
+  text: Trzy razy sobie dokuczają. Za czwartym jest werbel i numer cyrkowy.
+- name: Ślimak
+  where: etap 2, zaplecze laboratorium
+  text: Kliknij, a wystawi peryskop.
+  picture: { file: slimak.png, width: 69, height: 93 }
+- name: Domofon
+  where: etap 1, klatka schodowa
+  text: Odpowiada na trzy sposoby i żadnego nie zrozumiesz.
+- name: Wrona na przystanku
+  where: etap 2, budka foto
+  text: Chudnie, gubi pióra i wybucha.
+- name: Obiektyw kabiny
+  where: etap 2, budka foto
+  text: Nie zawsze robi zdjęcia. Czasem ktoś z niego wyskakuje.
+- name: Żaba
+  where: etap 4, lądowisko
+  text: Skacze, szczerzy się i wywala język. Do niczego się nie przydaje.
