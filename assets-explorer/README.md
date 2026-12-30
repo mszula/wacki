@@ -44,7 +44,8 @@ working directory is `/`, so it can't see `./data` and instead pops the
 "locate a .DTA file" dialog on first run — point it at your game's `data/` folder.
 
 (The bundle links Homebrew's SDL2 by absolute path, so it runs on this machine
-as-is. CI bundles the dylib into the released `.app` so downloads run on any Mac.)
+only. The released `.app` is built with `STATIC_SDL2=1`, which puts SDL2 inside
+the binary.)
 
 ### Cross-platform builds & CI
 
@@ -60,9 +61,10 @@ from `sdl2-config` everywhere:
 - **macOS** — `brew install sdl2`, then `make` / `make app`.
 
 CI ([`.github/workflows/assets-explorer.yml`](../.github/workflows/assets-explorer.yml))
-builds and smoke-tests all three on every push/PR and uploads the archives as
-artifacts. The Windows zip bundles the mingw DLLs (SDL2, libwinpthread) so it
-runs standalone; the macOS zip ships the dylib-bundled `.app`.
+builds all three on every push/PR, starts the packaged program and uploads the
+archives as artifacts. The Windows and macOS packages are built with
+`STATIC_SDL2=1`, so they run without SDL2 installed; the Linux one uses the
+system's SDL2.
 
 Releases are **decoupled from the engine**: the viewer has its own tag namespace,
 so it doesn't ride along on the engine's frequent `v*` tags. Cut a viewer release
@@ -77,23 +79,25 @@ git tag assets-explorer-vX.Y.Z && git push origin assets-explorer-vX.Y.Z
 
 | Type        | Preview                                                            |
 |-------------|-------------------------------------------------------------------|
-| ANIM (.WYC) | decoded frames, palette selector, auto-play, sprite-sheet, GIF     |
-| PIC         | full RGBA image on a transparency checkerboard                    |
-| PAL         | 16×16 swatch grid; "Palette test" renders the current sprite in every palette |
-| MASK / FILD | 1bpp/8bpp region bitmap (FILD = a room's walkability map)         |
-| WAV         | waveform + playback (play/stop), raw `.wav` export                |
+| ANIM (.WYC) | frames at the places the game draws them, palette selector, auto-play, sprite-sheet, GIF |
+| PIC         | background in its own palette, laid over the selected one as in the game |
+| PAL         | 16×16 swatch grid; "Palette test" renders the current sprite in every palette. Most `.PAL` files are light tables (RGB12 colour → palette index) and show up as such |
+| MASK / FILD | 1bpp region bitmap (FILD = a room's walkability map)              |
+| WAV         | waveform + playback (play/stop), raw `.wav` export; DANE_01 is one long WAV |
 | FLIC/AVI    | cutscene player with synced audio (DANE_10 and up are AVI files)  |
 | SCR         | section-coloured plain-text view (Wacky/Gadki/Item scripts)      |
 
 Every asset also has: type badge, sortable/filterable list, metadata cards, an
 on-demand hex popup, native "Save As" export (PNG / sprite-sheet / GIF / raw),
-and a `--dump-all <dir>` batch mode.
+and a `--dump-all <dir>` batch mode. The batch export writes `NAME.EXT.png`
+(`KIOSK21.PIC` and `KIOSK21.MSK` are different pictures) with all frames of an
+animation or mask on one sheet, and sounds, scripts and the rest as they are.
 
 ## CLI
 
 ```sh
 ./dist/wacki-viewer                      # GUI (default DANE_02.DTA)
-./dist/wacki-viewer <FILE.DTA|.AVI>      # GUI on a specific file
+./dist/wacki-viewer <FILE.DTA|.AVI>      # GUI on a specific file (goes with the options below too)
 ./dist/wacki-viewer --list               # list entries + type tally
 ./dist/wacki-viewer --dump NAME OUT.png  # render one asset to PNG
 ./dist/wacki-viewer --gif  NAME OUT.gif  # render an ANIM to animated GIF

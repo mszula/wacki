@@ -74,7 +74,12 @@
 #define PREVIEW_MAX_W    440.0f
 #define PREVIEW_MAX_H    330.0f
 #define PREVIEW_MAX_ZOOM 8.0f
+#define PREVIEW_MIN_ZOOM 0.05f           /* limits of the user's zoom factor */
+#define PREVIEW_TOP_ZOOM 16.0f
 #define ANIM_FRAME_MS    120
+#define GIF_MIN_CS       2               /* browsers slow shorter delays down to 10 cs */
+#define GIF_ALPHA_CUT    128             /* below: transparent in the GIF */
+#define ICON_SET_NAME    "PRZEDM.WYC"    /* see anim_is_placed */
 #define FLIC_FALLBACK_FPS 10.0           /* cutscene header without a usable rate */
 #define WIN_W            1180
 #define WIN_H            720
@@ -99,6 +104,7 @@ static int      g_type_filter = -1;      /* -1 = all, else an AssetType */
 static int      g_sort = 0;              /* 0 = type, 1 = name, 2 = offset */
 static int      g_order[8192];           /* display order (sorted catalog indices) */
 static int      g_order_n = 0;
+static int      g_list_follow = 0;       /* scroll the list to the selection */
 static int      g_type_counts[AT__COUNT];
 static int      g_visible = 0;           /* entries passing the current filter */
 
@@ -117,7 +123,9 @@ static SDL_Texture *g_tex        = NULL; /* current preview texture */
 static int          g_tex_w = 0, g_tex_h = 0;
 static int          g_has_preview = 0;
 static float        g_zoom = 1.0f;       /* preview zoom multiplier on auto-fit */
-static int          g_anim_ms = 120;     /* per-frame delay (ms) when playing */
+static float        g_pan_x = 0, g_pan_y = 0;  /* image off the box centre, in its pixels */
+static int          g_pan_drag = 0;      /* the mouse holds the image */
+static int          g_anim_ms = ANIM_FRAME_MS; /* per-frame delay (ms) when playing */
 static int          g_hex_popup = 0;     /* hex byte view shown on demand */
 static int          g_preview_h = 330;   /* preview box height; scales with window */
 
@@ -140,8 +148,8 @@ static char     g_cur_path[512] = "";    /* mounted file path (DTA or AVI) */
 
 static const char *basename_of(const char *path)
 {
-    const char *slash = strrchr(path, '/');
-    return slash ? slash + 1 : path;
+    const char *sep = path_last_separator(path);
+    return sep ? sep + 1 : path;
 }
 
 static int ci_contains(const char *hay, const char *needle)
@@ -172,6 +180,25 @@ static int entry_matches(const CatalogEntry *ce)
 static int is_graphic(AssetType t)
 {
     return t == AT_ANIM || t == AT_PIC || t == AT_PAL;
+}
+
+/* Does the game draw this atlas at the offsets stored in its frames? All but
+ * the inventory icons: those go into panel slots, and their offsets are left
+ * over from the artist's sheet. */
+static int anim_is_placed(const char *name)
+{
+    return strcasecmp(name, ICON_SET_NAME) != 0;
+}
+
+static void reset_pan(void)
+{
+    g_pan_x = g_pan_y = 0;
+    g_pan_drag = 0;
+}
+
+static void zoom_by(float factor)
+{
+    g_zoom = NK_CLAMP(PREVIEW_MIN_ZOOM, g_zoom * factor, PREVIEW_TOP_ZOOM);
 }
 
 static int cmp_order(const void *pa, const void *pb)
@@ -260,8 +287,9 @@ static void apply_theme(struct nk_context *ctx)
     ctx->style.selectable.padding    = nk_vec2(7, 4);
 }
 
-static int  gif_export_anim(AnimAsset *a, const char *path, int centisecs);
+static int  gif_export_anim(AnimAsset *a, int placed, const char *path, int frame_ms);
 static void png_name(const char *name, char *out, size_t cap);
+static void close_paltest(void);
 static int  write_png_img(const char *path, ViewImage *img);
 
 /* ---- texture lifetime --------------------------------------------------- */
@@ -323,7 +351,7 @@ static void rebuild_preview(void)
     if (ce->type == AT_ANIM && g_anim) {
         if (g_anim->frame_count > 0)
             g_anim_frame %= g_anim->frame_count;
-        ok = view_render_anim_frame(g_anim, g_anim_frame, &img);
+        ok = view_render_anim_placed(g_anim, g_anim_frame, anim_is_placed(ce->name), &img);
     } else if ((ce->type == AT_MASK || ce->type == AT_FILD) && g_anim) {
         if (g_anim->frame_count > 0)
             g_anim_frame %= g_anim->frame_count;
@@ -352,39 +380,53 @@ static void flic_rebuild(void)
 
 /* ---- palette ------------------------------------------------------------ */
 
+/* Collect the real palettes. Most .pal entries of the game are light tables. */
 static void scan_palettes(void)
 {
     g_pal_count = 0;
     int n = catalog_count();
     for (int i = 0; i < n && g_pal_count < MAX_PALETTES; ++i) {
         const CatalogEntry *ce = catalog_entry(i);
-        if (ce->type == AT_PAL)
+        if (ce->type != AT_PAL) continue;
+        void *pb = NULL; uint32_t ps = 0;
+        if (!catalog_load(i, &pb, &ps)) continue;
+        if (ps >= 768 && !view_pal_is_lut(pb, ps))
             snprintf(g_palettes[g_pal_count++], 16, "%s", ce->name);
+        catalog_free(pb);
     }
 }
 
-/* Install palette `which` (index into g_palettes, or -1 for grayscale) and
- * re-render. */
+/* PALETA.PAL, else the first palette, else -1 (grayscale). */
+static int default_palette(void)
+{
+    for (int i = 0; i < g_pal_count; ++i)
+        if (!strcasecmp(g_palettes[i], "PALETA.PAL")) return i;
+    return g_pal_count > 0 ? 0 : -1;
+}
+
+/* Make palette `which` (index into g_palettes) the active one; anything out of
+ * range means grayscale. */
+static void load_palette_into_viewer(int which)
+{
+    if (which < 0 || which >= g_pal_count) { viewer_set_palette(NULL); return; }
+    int n = catalog_count();
+    for (int i = 0; i < n; ++i) {
+        const CatalogEntry *ce = catalog_entry(i);
+        if (ce->type != AT_PAL || strcmp(ce->name, g_palettes[which]) != 0) continue;
+        void *pb = NULL; uint32_t ps = 0;
+        if (catalog_load(i, &pb, &ps)) {
+            if (ps >= 768) viewer_set_palette((const uint8_t *)pb);
+            catalog_free(pb);
+        }
+        return;
+    }
+}
+
+/* The user's choice of palette: install it and re-render. */
 static void apply_palette(int which)
 {
-    if (which < 0 || which >= g_pal_count) {
-        viewer_set_palette(NULL);
-        g_pal_current = -1;
-    } else {
-        int n = catalog_count();
-        for (int i = 0; i < n; ++i) {
-            const CatalogEntry *ce = catalog_entry(i);
-            if (ce->type != AT_PAL || strcmp(ce->name, g_palettes[which]) != 0)
-                continue;
-            void *pb = NULL; uint32_t ps = 0;
-            if (catalog_load(i, &pb, &ps)) {
-                if (ps >= 768) viewer_set_palette((const uint8_t *)pb);
-                catalog_free(pb);
-            }
-            break;
-        }
-        g_pal_current = which;
-    }
+    load_palette_into_viewer(which);
+    g_pal_current = (which >= 0 && which < g_pal_count) ? which : -1;
     rebuild_preview();
 }
 
@@ -403,6 +445,8 @@ static void drop_loaded(void)
 static void select_entry(int idx)
 {
     drop_loaded();
+    reset_pan();
+    close_paltest();                     /* it shows the previous selection */
     g_selected = idx;
     if (idx < 0) return;
 
@@ -425,47 +469,56 @@ static void select_entry(int idx)
     rebuild_preview();
 }
 
-static int mount_archive(const char *path)   /* returns 1 on success, 0 on failure */
+/* Let go of whatever is open now, archive or cutscene. */
+static void leave_current(const char *next_path)
 {
-    /* Tear down any previous mount (DTA or AVI). */
     if (g_flic) { vflic_close(g_flic); g_flic = NULL; }
     g_avi_mode = 0;
-    drop_loaded();
-    g_selected = -1;
-    snprintf(g_cur_path, sizeof g_cur_path, "%s", path);
-
-    /* Cutscene? Open as AVI and switch to the player instead of a DTA mount. */
-    if (vflic_is_avi(path)) {
-        g_flic = vflic_open(path);
-        if (g_flic) {
-            g_avi_mode = 1;
-            g_flic_frame = 0; g_flic_play = 0;
-            flic_rebuild();
-            snprintf(g_status, sizeof g_status, "cutscene %s - %d frames %dx%d",
-                     basename_of(path), vflic_frame_count(g_flic),
-                     vflic_width(g_flic), vflic_height(g_flic));
-            return 1;
-        }
-        snprintf(g_status, sizeof g_status, "AVI failed to open: %s", path);
-        return 0;
-    }
-
-    if (!catalog_open(path)) {
-        snprintf(g_status, sizeof g_status, "failed to mount %s", path);
-        return 0;
-    }
     select_entry(-1);
-    g_selected = -1;
+    snprintf(g_cur_path, sizeof g_cur_path, "%s", next_path);
+}
+
+/* Cutscene: switch to the player instead of a DTA mount. */
+static int mount_cutscene(const char *path)
+{
+    VFlic *flic = vflic_open(path);
+    if (!flic) {
+        snprintf(g_status, sizeof g_status, "AVI failed to open: %s", basename_of(path));
+        return 0;
+    }
+    leave_current(path);
+    g_flic = flic;
+    g_avi_mode = 1;
+    g_flic_frame = 0; g_flic_play = 0;
+    flic_rebuild();
+    g_status[0] = 0;                     /* the player's header line says it all */
+    return 1;
+}
+
+/* Open an archive, a cutscene or a bare WAV. Returns 1 on success. On failure
+ * returns 0 and what was open stays open, selection included. */
+static int mount_archive(const char *path)
+{
+    if (vflic_is_avi(path)) return mount_cutscene(path);
+
+    char prev[512];
+    snprintf(prev, sizeof prev, "%s", catalog_path());
+    if (!catalog_open(path)) {
+        /* The attempt has closed the previous archive: mount it again. The
+         * selected entry is held in memory and its index is still right. */
+        if (prev[0]) catalog_open(prev);
+        snprintf(g_status, sizeof g_status, "cannot open %s: not a game archive, or damaged", basename_of(path));
+        return 0;
+    }
+    leave_current(path);
     rebuild_order();
+    if (g_type_filter >= 0 && g_type_counts[g_type_filter] == 0)
+        g_type_filter = -1;              /* it would show an empty list */
 
-    /* Default palette: prefer PALETA.PAL, else the first .pal, else grayscale. */
     scan_palettes();
-    int def = -1;
-    for (int i = 0; i < g_pal_count; ++i)
-        if (!strcasecmp(g_palettes[i], "PALETA.PAL")) { def = i; break; }
-    if (def < 0 && g_pal_count > 0) def = 0;
-    apply_palette(def);
+    apply_palette(default_palette());
 
+    if (catalog_count() == 1) select_entry(0);     /* DANE_01.DTA: one sound */
     snprintf(g_status, sizeof g_status, "mounted %s - %d entries, %d palettes",
              basename_of(path), catalog_count(), g_pal_count);
     return 1;
@@ -474,23 +527,20 @@ static int mount_archive(const char *path)   /* returns 1 on success, 0 on failu
 static void scan_archives(const char *dta_path)
 {
     g_archive_count = 0;
+    /* `dir` keeps its separator, so that the root of a drive stays a root. */
     char dir[512];
-    const char *slash = strrchr(dta_path, '/');
-    if (slash) {
-        size_t dlen = (size_t)(slash - dta_path);
-        if (dlen >= sizeof dir) dlen = sizeof dir - 1;
-        memcpy(dir, dta_path, dlen);
-        dir[dlen] = 0;
-    } else { dir[0] = '.'; dir[1] = 0; }
+    const char *sep = path_last_separator(dta_path);
+    int dlen = sep ? (int)(sep - dta_path) + 1 : 0;
+    snprintf(dir, sizeof dir, "%.*s", dlen, dta_path);
 
-    DIR *d = opendir(dir);
+    DIR *d = opendir(dir[0] ? dir : ".");
     if (!d) return;
     struct dirent *e;
     while ((e = readdir(d)) != NULL && g_archive_count < MAX_ARCHIVES) {
         const char *dot = strrchr(e->d_name, '.');
         if (!dot || strcasecmp(dot, ".dta") != 0) continue;
         snprintf(g_archives[g_archive_count++], sizeof g_archives[0],
-                 "%s/%s", dir, e->d_name);
+                 "%s%s", dir, e->d_name);
     }
     closedir(d);
 }
@@ -604,14 +654,36 @@ static void draw_icon(struct nk_command_buffer *c, struct nk_rect r, IconType ic
     }
 }
 
+/* Mouse input for a hand-drawn widget, or NULL when it must not react: the mouse
+ * is elsewhere, or an open menu, popup or window lies on top. Nuklear's own
+ * widgets apply the same test. */
+static const struct nk_input *widget_input(const struct nk_context *ctx,
+                                           enum nk_widget_layout_states state)
+{
+    if (state != NK_WIDGET_VALID) return NULL;
+    if (ctx->current->layout->flags & NK_WINDOW_ROM) return NULL;
+    return &ctx->input;
+}
+
+/* 1 on click. Reacts to the press, like Nuklear's buttons: a menu closes on the
+ * press, so the release that follows would land on whatever is under it. */
+static int widget_clicked(const struct nk_input *in, struct nk_rect r, int *hovered)
+{
+    nk_flags state = 0;
+    int clicked = nk_button_behavior(&state, r, in, NK_BUTTON_DEFAULT);
+    *hovered = in && nk_input_is_mouse_hovering_rect(in, r);
+    return clicked;
+}
+
 /* Button with a leading vector icon + optional label; returns 1 on click. */
 static int icon_button(struct nk_context *ctx, IconType ic, const char *label)
 {
     struct nk_rect b;
-    if (nk_widget(&b, ctx) == NK_WIDGET_INVALID) return 0;
+    enum nk_widget_layout_states state = nk_widget(&b, ctx);
+    if (state == NK_WIDGET_INVALID) return 0;
     struct nk_command_buffer *canvas = nk_window_get_canvas(ctx);
-    int hov = nk_input_is_mouse_hovering_rect(&ctx->input, b);
-    int clk = nk_input_is_mouse_click_in_rect(&ctx->input, NK_BUTTON_LEFT, b);
+    int hov;
+    int clk = widget_clicked(widget_input(ctx, state), b, &hov);
     nk_fill_rect(canvas, b, 5.0f, hov ? nk_rgb(54, 57, 67) : nk_rgb(42, 44, 52));
     struct nk_color fg = nk_rgb(206, 208, 216);
     int has_label = label && label[0];
@@ -753,6 +825,14 @@ static void fill_panel_bg(struct nk_context *ctx)
                  nk_rgb(26, 27, 32));
 }
 
+/* How far the list has to scroll for `row` to be inside `view`. */
+static float list_scroll_needed(struct nk_rect row, struct nk_rect view)
+{
+    if (row.y < view.y) return row.y - view.y;
+    float below = (row.y + row.h) - (view.y + view.h);
+    return below > 0 ? below : 0;
+}
+
 static void draw_list(struct nk_context *ctx)
 {
     if (!nk_group_begin(ctx, "list", NK_WINDOW_BORDER)) return;
@@ -760,6 +840,7 @@ static void draw_list(struct nk_context *ctx)
     struct nk_command_buffer *canvas = nk_window_get_canvas(ctx);
     const struct nk_user_font *font = ctx->style.font;
     float fh = font->height;
+    float scroll_by = 0;
     g_visible = 0;
     for (int k = 0; k < g_order_n; ++k) {
         int i = g_order[k];
@@ -771,12 +852,15 @@ static void draw_list(struct nk_context *ctx)
          * style table cleanly, and this lets us pack badge + name in one row). */
         nk_layout_row_dynamic(ctx, 23, 1);
         struct nk_rect row;
-        if (nk_widget(&row, ctx) == NK_WIDGET_INVALID) continue;
+        enum nk_widget_layout_states state = nk_widget(&row, ctx);
+        /* Measured before the cull: a row out of view has its place too. */
+        if (g_list_follow && i == g_selected)
+            scroll_by = list_scroll_needed(row, canvas->clip);
+        if (state == NK_WIDGET_INVALID) continue;
 
-        if (nk_input_is_mouse_click_in_rect(&ctx->input, NK_BUTTON_LEFT, row)
-            && i != g_selected)
+        int hov;
+        if (widget_clicked(widget_input(ctx, state), row, &hov) && i != g_selected)
             select_entry(i);
-        int hov = nk_input_is_mouse_hovering_rect(&ctx->input, row);
         struct nk_color rowbg = (i == g_selected) ? nk_rgb(48, 84, 132)
                               : hov ? nk_rgb(40, 42, 50) : nk_rgb(30, 31, 37);
         nk_fill_rect(canvas, row, 4.0f, rowbg);
@@ -793,6 +877,14 @@ static void draw_list(struct nk_context *ctx)
                      ce->name, (int)strlen(ce->name), font, rowbg, nfg);
     }
     nk_group_end(ctx);
+
+    g_list_follow = 0;
+    if (scroll_by != 0) {
+        nk_uint sx = 0, sy = 0;
+        nk_group_get_scroll(ctx, "list", &sx, &sy);
+        float to = (float)sy + scroll_by;
+        nk_group_set_scroll(ctx, "list", sx, to > 0 ? (nk_uint)to : 0);
+    }
 }
 
 static void draw_palette_combo(struct nk_context *ctx)
@@ -856,6 +948,28 @@ static void metric_card(struct nk_context *ctx, struct nk_command_buffer *canvas
                  value, (int)strlen(value), f, bg, nk_rgb(224, 226, 232));
 }
 
+/* Keep the image over the box: `pan` (screen px off the centre) may go only as
+ * far as the image sticks out. */
+static float clamp_pan(float pan, float image, float box)
+{
+    float room = (image - box) / 2.0f;
+    return room > 0 ? NK_CLAMP(-room, pan, room) : 0;
+}
+
+/* Drag with the left button to move an image larger than its box. */
+static void pan_preview(const struct nk_context *ctx, const struct nk_input *in,
+                        struct nk_rect box, float scale)
+{
+    if (in && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT) &&
+        nk_input_is_mouse_hovering_rect(in, box))
+        g_pan_drag = 1;
+    if (!nk_input_is_mouse_down(&ctx->input, NK_BUTTON_LEFT)) g_pan_drag = 0;
+    if (g_pan_drag) {
+        g_pan_x += ctx->input.mouse.delta.x / scale;
+        g_pan_y += ctx->input.mouse.delta.y / scale;
+    }
+}
+
 static void draw_preview_image(struct nk_context *ctx)
 {
     /* Fit-to-box with nearest scaling, capped so tiny sprites still read big
@@ -865,7 +979,8 @@ static void draw_preview_image(struct nk_context *ctx)
     nk_layout_row_dynamic(ctx, (float)g_preview_h, 1);
     struct nk_command_buffer *canvas = nk_window_get_canvas(ctx);
     struct nk_rect box;
-    if (nk_widget(&box, ctx) == NK_WIDGET_INVALID) return;
+    enum nk_widget_layout_states state = nk_widget(&box, ctx);
+    if (state == NK_WIDGET_INVALID) return;
     draw_checker(canvas, box);
 
     float sc = NK_MIN(box.w / (float)g_tex_w, box.h / (float)g_tex_h);
@@ -873,9 +988,22 @@ static void draw_preview_image(struct nk_context *ctx)
     sc *= g_zoom;
     if (sc < 0.02f) sc = 0.02f;
     float dw = (float)g_tex_w * sc, dh = (float)g_tex_h * sc;
-    struct nk_rect ir = nk_rect(box.x + (box.w - dw) / 2.0f, box.y + (box.h - dh) / 2.0f, dw, dh);
+
+    pan_preview(ctx, widget_input(ctx, state), box, sc);
+    float px = clamp_pan(g_pan_x * sc, dw, box.w);
+    float py = clamp_pan(g_pan_y * sc, dh, box.h);
+    g_pan_x = px / sc;
+    g_pan_y = py / sc;
+
+    struct nk_rect ir = nk_rect(box.x + (box.w - dw) / 2.0f + px,
+                                box.y + (box.h - dh) / 2.0f + py, dw, dh);
     struct nk_image img = nk_image_ptr(g_tex);
+    /* A zoomed image must not cover the controls around the box. */
+    struct nk_rect panel_clip = canvas->clip, view;
+    nk_unify(&view, &panel_clip, box.x, box.y, box.x + box.w, box.y + box.h);
+    nk_push_scissor(canvas, view);
     nk_draw_image(canvas, ir, &img, nk_rgb(255, 255, 255));
+    nk_push_scissor(canvas, panel_clip);
 }
 
 static void draw_anim_controls(struct nk_context *ctx)
@@ -1018,6 +1146,7 @@ static void draw_cutscene(struct nk_context *ctx)
 
     nk_layout_row_dynamic(ctx, 16, 1);
     nk_labelf(ctx, NK_TEXT_LEFT, "frame %d / %d", g_flic_frame + 1, count);
+    nk_label(ctx, g_status, NK_TEXT_LEFT);
     nk_group_end(ctx);
 }
 
@@ -1083,7 +1212,7 @@ static void export_sheet(const CatalogEntry *ce)
 {
     if (!g_anim) return;
     ViewImage img = {0};
-    if (!view_render_anim_sheet(g_anim, &img)) {
+    if (!view_render_anim_sheet(g_anim, anim_is_placed(ce->name), &img)) {
         snprintf(g_status, sizeof g_status, "sprite-sheet: not rendered");
         return;
     }
@@ -1103,7 +1232,8 @@ static void export_gif_current(const CatalogEntry *ce)
     const char *path = ask_save_path(nm, "*.gif", "GIF");
     if (!path) return;
     snprintf(g_status, sizeof g_status,
-             gif_export_anim(g_anim, path, 10) ? "GIF: %s" : "GIF error: %s", basename_of(path));
+             gif_export_anim(g_anim, anim_is_placed(ce->name), path, g_anim_ms)
+             ? "GIF: %s" : "GIF error: %s", basename_of(path));
 }
 
 /* A little vertical breathing room between sections. */
@@ -1154,21 +1284,6 @@ static int render_current_asset(ViewImage *out)
     return 0;
 }
 
-static void load_palette_into_viewer(int which)
-{
-    int n = catalog_count();
-    for (int i = 0; i < n; ++i) {
-        const CatalogEntry *ce = catalog_entry(i);
-        if (ce->type != AT_PAL || strcmp(ce->name, g_palettes[which]) != 0) continue;
-        void *pb = NULL; uint32_t ps = 0;
-        if (catalog_load(i, &pb, &ps)) {
-            if (ps >= 768) viewer_set_palette((const uint8_t *)pb);
-            catalog_free(pb);
-        }
-        return;
-    }
-}
-
 static void close_paltest(void)
 {
     for (int i = 0; i < g_pt_n; ++i)
@@ -1189,8 +1304,7 @@ static void open_paltest(void)
         view_image_free(&img);
     }
     g_pt_n = cap;
-    if (g_pal_current >= 0) load_palette_into_viewer(g_pal_current);   /* restore */
-    else                    viewer_set_palette(NULL);
+    load_palette_into_viewer(g_pal_current);             /* restore */
     g_paltest = 1;
 }
 
@@ -1252,6 +1366,8 @@ static void draw_detail(struct nk_context *ctx)
             nk_layout_row_dynamic(ctx, 24, 1);
             nk_label(ctx, "Select an entry from the list on the left.", NK_TEXT_LEFT);
         }
+        nk_layout_row_dynamic(ctx, 18, 1);
+        nk_label(ctx, g_status, NK_TEXT_LEFT);
         nk_group_end(ctx);
         return;
     }
@@ -1260,7 +1376,8 @@ static void draw_detail(struct nk_context *ctx)
      * the (roughly fixed) height of everything else for this type; min 160. */
     {
         int rest = 450;                                            /* ANIM: most chrome */
-        if      (ce->type == AT_PIC || ce->type == AT_PAL)   rest = 250;
+        if      (ce->type == AT_PIC)                         rest = 250;
+        else if (ce->type == AT_PAL)                         rest = 270;
         else if (ce->type == AT_WAV)                         rest = 300;
         else if (ce->type == AT_MASK || ce->type == AT_FILD) rest = 420;
         g_preview_h = (int)nk_window_get_content_region(ctx).h - rest;
@@ -1294,6 +1411,11 @@ static void draw_detail(struct nk_context *ctx)
                 nk_label(ctx, ce->type == AT_FILD
                          ? "green = walkable (walkability .fld)"
                          : "green = clickable region (mask)", NK_TEXT_LEFT);
+            }
+            if (ce->type == AT_PAL && view_pal_is_lut(g_buf, g_sz)) {
+                nk_layout_row_dynamic(ctx, 14, 1);
+                nk_label(ctx, "light table, not a palette: RGB12 colour -> index in the active palette",
+                         NK_TEXT_LEFT);
             }
         } else {
             nk_layout_row_dynamic(ctx, 20, 1);
@@ -1404,19 +1526,8 @@ static void draw_detail(struct nk_context *ctx)
 
 static void dump_load_palette(void)
 {
-    int n = catalog_count(), pick = -1;
-    for (int i = 0; i < n; ++i) {
-        const CatalogEntry *ce = catalog_entry(i);
-        if (ce->type != AT_PAL) continue;
-        if (pick < 0) pick = i;                          /* fallback: first .pal */
-        if (!strcasecmp(ce->name, "PALETA.PAL")) { pick = i; break; }
-    }
-    if (pick < 0) { viewer_set_palette(NULL); return; }
-    void *pb = NULL; uint32_t ps = 0;
-    if (catalog_load(pick, &pb, &ps)) {
-        if (ps >= 768) viewer_set_palette((const uint8_t *)pb);
-        catalog_free(pb);
-    }
+    scan_palettes();
+    load_palette_into_viewer(default_palette());
 }
 
 static int dump_find(const char *name)
@@ -1427,34 +1538,34 @@ static int dump_find(const char *name)
     return -1;
 }
 
-static int dump_render(int idx, ViewImage *img)
+/* Render entry `idx`. `whole` = 1 draws all frames as a sheet, 0 the first one. */
+static int dump_render(int idx, int whole, ViewImage *img)
 {
     const CatalogEntry *ce = catalog_entry(idx);
     int ok = 0;
     if (ce->type == AT_ANIM || ce->type == AT_MASK || ce->type == AT_FILD) {
         AnimAsset *a = LoadAssetFromDtaBase(ce->name);
-        if (a) {
-            ok = (ce->type == AT_ANIM) ? view_render_anim_frame(a, 0, img)
-                                       : view_render_mask(a, 0, img);
-            FreeAsset(a);
-        }
-    } else if (ce->type == AT_PIC || ce->type == AT_PAL) {
-        void *b = NULL; uint32_t s = 0;
-        if (catalog_load(idx, &b, &s)) {
-            ok = (ce->type == AT_PIC) ? view_render_pic(b, s, img)
-                                      : view_render_pal(b, s, 22, img);
-            catalog_free(b);
-        }
-    } else if (ce->type == AT_WAV) {
-        void *b = NULL; uint32_t s = 0;
-        if (catalog_load(idx, &b, &s)) { ok = vaudio_waveform(b, s, 600, 160, img); catalog_free(b); }
+        if (!a) return 0;
+        if (ce->type == AT_ANIM)
+            ok = whole ? view_render_anim_sheet(a, anim_is_placed(ce->name), img)
+                       : view_render_anim_frame(a, 0, img);
+        else
+            ok = whole ? view_render_mask_sheet(a, img) : view_render_mask(a, 0, img);
+        FreeAsset(a);
+        return ok;
     }
+
+    void *b = NULL; uint32_t s = 0;
+    if (!catalog_load(idx, &b, &s)) return 0;
+    if      (ce->type == AT_PIC) ok = view_render_pic(b, s, img);
+    else if (ce->type == AT_PAL) ok = view_render_pal(b, s, 22, img);
+    else if (ce->type == AT_WAV) ok = vaudio_waveform(b, s, 600, 160, img);
+    catalog_free(b);
     return ok;
 }
 
 static int run_dump_mode(const char *dta, const char *name, const char *out)
 {
-    if (!out) { fprintf(stderr, "--dump requires <NAME> <out.png>\n"); return 2; }
     if (!catalog_open(dta)) { fprintf(stderr, "mount failed: %s\n", dta); return 1; }
     dump_load_palette();
 
@@ -1462,7 +1573,7 @@ static int run_dump_mode(const char *dta, const char *name, const char *out)
     if (idx < 0) { fprintf(stderr, "entry not found: %s\n", name); return 1; }
 
     ViewImage img = {0};
-    if (!dump_render(idx, &img)) {
+    if (!dump_render(idx, 0, &img)) {
         fprintf(stderr, "render failed (non-renderable type?): %s\n", name);
         return 1;
     }
@@ -1475,31 +1586,24 @@ static int run_dump_mode(const char *dta, const char *name, const char *out)
 
 /* ---- GIF export (ANIM -> animated GIF) ----------------------------------- */
 
-static int gif_export_anim(AnimAsset *a, const char *path, int centisecs)
+static int gif_export_anim(AnimAsset *a, int placed, const char *path, int frame_ms)
 {
     if (!a || a->frame_count == 0) return 0;
-    int w = a->max_w, h = a->max_h;
-    if (w <= 0 || h <= 0) return 0;
+    int centisecs = (frame_ms + 5) / 10;
+    if (centisecs < GIF_MIN_CS) centisecs = GIF_MIN_CS;
 
+    msf_gif_alpha_threshold = GIF_ALPHA_CUT;     /* library default: opaque black */
     MsfGifState gs = {0};
-    if (!msf_gif_begin(&gs, w, h)) return 0;
-
-    uint8_t *frame = (uint8_t *)malloc((size_t)w * h * 4);
-    if (!frame) { msf_gif_end(&gs); return 0; }
-
+    int begun = 0;
     for (int i = 0; i < a->frame_count; ++i) {
-        memset(frame, 0, (size_t)w * h * 4);            /* transparent canvas */
         ViewImage img = {0};
-        if (view_render_anim_frame(a, i, &img)) {
-            int cw = img.w < w ? img.w : w;
-            for (int y = 0; y < img.h && y < h; ++y)
-                memcpy(frame + (size_t)y * w * 4,
-                       img.rgba + (size_t)y * img.w * 4, (size_t)cw * 4);
-            view_image_free(&img);
-        }
-        msf_gif_frame(&gs, frame, centisecs, 16, w * 4);
+        if (!view_render_anim_placed(a, i, placed, &img)) break;
+        if (!begun) begun = msf_gif_begin(&gs, img.w, img.h);
+        if (begun) msf_gif_frame(&gs, img.rgba, centisecs, 16, img.w * 4);
+        view_image_free(&img);
+        if (!begun) break;
     }
-    free(frame);
+    if (!begun) return 0;
 
     MsfGifResult res = msf_gif_end(&gs);
     int ok = 0;
@@ -1513,7 +1617,6 @@ static int gif_export_anim(AnimAsset *a, const char *path, int centisecs)
 
 static int run_gif_mode(const char *dta, const char *name, const char *out)
 {
-    if (!out) { fprintf(stderr, "--gif requires <NAME> <out.gif>\n"); return 2; }
     if (!catalog_open(dta)) { fprintf(stderr, "mount failed: %s\n", dta); return 1; }
     dump_load_palette();
     int idx = dump_find(name);
@@ -1523,7 +1626,8 @@ static int run_gif_mode(const char *dta, const char *name, const char *out)
         return 1;
     }
     AnimAsset *a = LoadAssetFromDtaBase(catalog_entry(idx)->name);
-    int ok = a && gif_export_anim(a, out, 10);
+    int ok = a && gif_export_anim(a, anim_is_placed(catalog_entry(idx)->name), out,
+                                  ANIM_FRAME_MS);
     if (a) {
         printf("%s: %d frames -> %s (%s)\n", name, a->frame_count, out, ok ? "ok" : "FAIL");
         FreeAsset(a);
@@ -1550,14 +1654,23 @@ static int write_png_img(const char *path, ViewImage *img)
     return rc ? 1 : 0;
 }
 
+/* Is there an earlier entry of the same name? Names are found from the top, so
+ * the game (and the loaders here) can never reach the later one. */
+static int name_is_shadowed(int idx)
+{
+    for (int i = 0; i < idx; ++i)
+        if (!strcasecmp(catalog_entry(i)->name, catalog_entry(idx)->name)) return 1;
+    return 0;
+}
+
 static int run_dumpall_mode(const char *dta, const char *dir)
 {
     if (!catalog_open(dta)) { fprintf(stderr, "mount failed: %s\n", dta); return 1; }
     dump_load_palette();
     make_dir(dir);
 
-    int  n = catalog_count(), png = 0, wav = 0, raw = 0, fail = 0;
-    char path[700], nm[64];
+    int  n = catalog_count(), png = 0, wav = 0, raw = 0, shadowed = 0, fail = 0;
+    char path[700];
 
     for (int i = 0; i < n; ++i) {
         const CatalogEntry *ce = catalog_entry(i);
@@ -1569,39 +1682,18 @@ static int run_dumpall_mode(const char *dta, const char *dir)
             ++fail;
             continue;
         }
+        if (name_is_shadowed(i)) {
+            fprintf(stderr, "  skip entry %d (%s: the game uses the earlier one)\n",
+                    i, ce->name);
+            ++shadowed;
+            continue;
+        }
 
-        if (ce->type == AT_ANIM) {
-            AnimAsset *a = LoadAssetFromDtaBase(ce->name);
-            if (a) {
-                if (view_render_anim_sheet(a, &img)) {
-                    png_name(ce->name, nm, sizeof nm);
-                    snprintf(path, sizeof path, "%s/%s", dir, nm);
-                    if (write_png_img(path, &img)) { ++png; done = 1; }
-                }
-                FreeAsset(a);
-            }
-        } else if (ce->type == AT_MASK || ce->type == AT_FILD) {
-            AnimAsset *a = LoadAssetFromDtaBase(ce->name);
-            if (a) {
-                if (view_render_mask(a, 0, &img)) {
-                    png_name(ce->name, nm, sizeof nm);
-                    snprintf(path, sizeof path, "%s/%s", dir, nm);
-                    if (write_png_img(path, &img)) { ++png; done = 1; }
-                }
-                FreeAsset(a);
-            }
-        } else if (ce->type == AT_PIC || ce->type == AT_PAL) {
-            void *b = NULL; uint32_t s = 0;
-            if (catalog_load(i, &b, &s)) {
-                int ok = (ce->type == AT_PIC) ? view_render_pic(b, s, &img)
-                                              : view_render_pal(b, s, 22, &img);
-                catalog_free(b);
-                if (ok) {
-                    png_name(ce->name, nm, sizeof nm);
-                    snprintf(path, sizeof path, "%s/%s", dir, nm);
-                    if (write_png_img(path, &img)) { ++png; done = 1; }
-                }
-            }
+        /* The PNG keeps the full name: KIOSK21.PIC and KIOSK21.MSK are
+         * different pictures. Sounds are written as they are. */
+        if (ce->type != AT_WAV && dump_render(i, 1, &img)) {
+            snprintf(path, sizeof path, "%s/%s.png", dir, ce->name);
+            if (write_png_img(path, &img)) { ++png; done = 1; }
         }
 
         if (!done) {                         /* WAV + everything else -> raw bytes */
@@ -1616,8 +1708,8 @@ static int run_dumpall_mode(const char *dta, const char *dir)
 
         if ((i % 200) == 199) printf("  ... %d/%d\n", i + 1, n);
     }
-    printf("\n%s -> %s/\n  %d PNG, %d WAV, %d raw, %d fail (of %d entries)\n",
-           dta, dir, png, wav, raw, fail, n);
+    printf("\n%s -> %s/\n  %d PNG, %d WAV, %d raw, %d repeated, %d fail (of %d entries)\n",
+           dta, dir, png, wav, raw, shadowed, fail, n);
     catalog_close();
     return 0;
 }
@@ -1632,11 +1724,9 @@ static int run_list_mode(const char *dta)
     for (int i = 0; i < n; ++i) {
         const CatalogEntry *ce = catalog_entry(i);
         counts[ce->type]++;
-        if (i < 30)
-            printf("  %-4s  0x%08X  %s\n",
-                   catalog_type_label(ce->type), ce->offset, ce->name);
+        printf("  %-4s  0x%08X  %s\n",
+               catalog_type_label(ce->type), ce->offset, ce->name);
     }
-    if (n > 30) printf("  ... (%d more)\n", n - 30);
     printf("\n%s - %d entries\n", dta, n);
     for (int t = 0; t < AT__COUNT; ++t)
         if (counts[t]) printf("  %-5s %d\n", catalog_type_label((AssetType)t), counts[t]);
@@ -1677,7 +1767,11 @@ static void navigate_entry(int dir)
         if (pos < 0)            pos = g_order_n - 1;
         if (pos >= g_order_n)   pos = 0;
         const CatalogEntry *ce = catalog_entry(g_order[pos]);
-        if (ce && entry_matches(ce)) { select_entry(g_order[pos]); return; }
+        if (ce && entry_matches(ce)) {
+            select_entry(g_order[pos]);
+            g_list_follow = 1;
+            return;
+        }
     }
 }
 
@@ -1710,15 +1804,30 @@ static void draw_statusbar(struct nk_context *ctx)
     char info[280];
     if (g_avi_mode)
         snprintf(info, sizeof info,
-                 "%s   |   cutscene   |   arrows = frames    space = play/stop",
+                 "%s   |   cutscene   |   arrows = frames   space = play/stop   "
+                 "+/- = zoom   drag = move",
                  basename_of(g_cur_path));
     else
         snprintf(info, sizeof info,
                  "%s   |   %d entries, %d palettes   |   arrows = navigate   space = play   "
-                 "+/- = zoom   Esc = clear filter",
+                 "+/- = zoom   drag = move   Esc = clear filter",
                  basename_of(g_cur_path), catalog_count(), g_pal_count);
     nk_draw_text(canvas, nk_rect(b.x + 8, b.y + (b.h - f->height) / 2.0f, b.w - 12, f->height),
                  info, (int)strlen(info), f, nk_rgb(20, 21, 26), nk_rgb(150, 152, 160));
+}
+
+static int usage_error(const char *arg, const char *problem)
+{
+    fprintf(stderr,
+            "%s: %s\n\n"
+            "usage: wacki-viewer [FILE.DTA]                       open the window\n"
+            "       wacki-viewer [FILE.DTA] --list                list the entries\n"
+            "       wacki-viewer [FILE.DTA] --dump NAME OUT.png   save one asset\n"
+            "       wacki-viewer [FILE.DTA] --gif NAME OUT.gif    save an animation\n"
+            "       wacki-viewer [FILE.DTA] --dump-all DIR        save everything\n"
+            "       wacki-viewer [FILE.DTA] --screenshot OUT.png  picture of the window\n",
+            arg, problem);
+    return 2;
 }
 
 int main(int argc, char **argv)
@@ -1728,18 +1837,28 @@ int main(int argc, char **argv)
     const char *dump_name = NULL, *dump_out = NULL, *dumpall_dir = NULL;
     const char *gif_name = NULL, *gif_out = NULL, *shot_path = NULL;
     for (int i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--list")) {
+        const char *arg  = argv[i];
+        int         left = argc - 1 - i;             /* words after this one */
+        if (!strcmp(arg, "--list")) {
             list_mode = 1;
-        } else if (!strcmp(argv[i], "--screenshot")) {
-            if (i + 1 < argc) { shot_path = argv[i + 1]; i += 1; }
-        } else if (!strcmp(argv[i], "--dump-all")) {
-            if (i + 1 < argc) { dumpall_dir = argv[i + 1]; i += 1; }
-        } else if (!strcmp(argv[i], "--gif")) {
-            if (i + 2 < argc) { gif_name = argv[i + 1]; gif_out = argv[i + 2]; i += 2; }
-        } else if (!strcmp(argv[i], "--dump")) {
-            if (i + 2 < argc) { dump_name = argv[i + 1]; dump_out = argv[i + 2]; i += 2; }
-        } else if (argv[i][0] != '-') {
-            dta = argv[i];
+        } else if (!strcmp(arg, "--screenshot")) {
+            if (left < 1) return usage_error(arg, "needs OUT.png");
+            shot_path = argv[++i];
+        } else if (!strcmp(arg, "--dump-all")) {
+            if (left < 1) return usage_error(arg, "needs a folder");
+            dumpall_dir = argv[++i];
+        } else if (!strcmp(arg, "--gif")) {
+            if (left < 2) return usage_error(arg, "needs NAME and OUT.gif");
+            gif_name = argv[++i]; gif_out = argv[++i];
+        } else if (!strcmp(arg, "--dump")) {
+            if (left < 2) return usage_error(arg, "needs NAME and OUT.png");
+            dump_name = argv[++i]; dump_out = argv[++i];
+        } else if (!strncmp(arg, "-psn_", 5)) {
+            /* Older macOS adds this when the app is started from Finder. */
+        } else if (arg[0] == '-') {
+            return usage_error(arg, "unknown option");
+        } else {
+            dta = arg;
         }
     }
     if (dumpall_dir) return run_dumpall_mode(dta, dumpall_dir);
@@ -1803,7 +1922,7 @@ int main(int argc, char **argv)
     int shot_frame = 0;
     while (running) {
         SDL_Event evt;
-        int key_entry = 0, key_frame = 0, key_play = 0, key_zoom = 0;
+        int key_entry = 0, key_frame = 0, key_play = 0, key_zoom = 0, key_fit = 0;
         nk_input_begin(ctx);
         while (SDL_PollEvent(&evt)) {
             if (evt.type == SDL_QUIT) running = 0;
@@ -1817,16 +1936,14 @@ int main(int argc, char **argv)
                     case SDLK_EQUALS:
                     case SDLK_PLUS:    key_zoom  =  1; break;
                     case SDLK_MINUS:   key_zoom  = -1; break;
-                    case SDLK_0:       g_zoom = 1.0f;  break;
+                    case SDLK_0:       key_fit   =  1; break;
                     case SDLK_ESCAPE:  g_filter[0] = 0; break;
                     default: break;
                 }
             }
             /* Ctrl + wheel = zoom preview (plain wheel still scrolls panels). */
             if (evt.type == SDL_MOUSEWHEEL && (SDL_GetModState() & KMOD_CTRL)) {
-                g_zoom *= (evt.wheel.y > 0) ? 1.15f : 0.87f;
-                if (g_zoom < 0.05f) g_zoom = 0.05f;
-                if (g_zoom > 16.0f) g_zoom = 16.0f;
+                zoom_by((evt.wheel.y > 0) ? 1.15f : 0.87f);
                 continue;
             }
             nk_sdl_handle_event(&evt);
@@ -1840,11 +1957,8 @@ int main(int argc, char **argv)
             if (key_entry) navigate_entry(key_entry);
             if (key_frame) navigate_frame(key_frame);
             if (key_play)  toggle_play();
-            if (key_zoom) {
-                g_zoom *= (key_zoom > 0) ? 1.25f : 0.8f;
-                if (g_zoom < 0.05f) g_zoom = 0.05f;
-                if (g_zoom > 16.0f) g_zoom = 16.0f;
-            }
+            if (key_zoom)  zoom_by((key_zoom > 0) ? 1.25f : 0.8f);
+            if (key_fit)   { g_zoom = 1.0f; reset_pan(); }
         }
 
         /* Animation auto-advance. */
@@ -1871,8 +1985,9 @@ int main(int argc, char **argv)
         }
         g_preview_h = wh - 300;          /* fallback (cutscene); draw_detail refines it */
         if (g_preview_h < 160) g_preview_h = 160;
+        /* BACKGROUND: a click here must not raise it over the palette test. */
         if (nk_begin(ctx, "root", nk_rect(0, 0, (float)ww, (float)wh),
-                     NK_WINDOW_NO_SCROLLBAR)) {
+                     NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
             draw_topbar(ctx);
             float body_h = (float)wh - 44.0f - 26.0f;
             if (body_h < 80.0f) body_h = 80.0f;

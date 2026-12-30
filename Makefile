@@ -241,7 +241,8 @@ TEST_SRCS = \
 	tests/test_menu.c              tests/test_save_pair.c \
 	tests/test_touch_layout.c      tests/test_config.c \
 	tests/test_virtual_cursor.c    tests/test_flic_stream.c \
-	tests/test_viewer_vflic.c      tests/test_actor_walk.c \
+	tests/test_viewer_vflic.c      tests/test_viewer_assets.c \
+	tests/test_actor_walk.c        \
 	tests/test_dialog_stack.c      tests/test_scene_input.c \
 	tests/test_walkbehind_masks.c  tests/test_sprite_light.c \
 	tests/test_room_release.c      tests/test_options.c \
