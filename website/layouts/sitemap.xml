@@ -3,7 +3,7 @@
   {{- range site.Pages }}
   {{- if .Permalink }}
   <url>
-    {{- /* Home: emit the clean canonical (/wacki/), not /wacki/index.html. */}}
+    {{- /* Home: emit the clean canonical, not index.html. */}}
     <loc>{{ if .IsHome }}{{ site.BaseURL }}{{ else }}{{ .Permalink }}{{ end }}</loc>
     {{- if not .Lastmod.IsZero }}
     <lastmod>{{ .Lastmod.Format "2006-01-02T15:04:05-07:00" }}</lastmod>

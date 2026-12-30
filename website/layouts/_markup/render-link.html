@@ -1,5 +1,5 @@
 {{- /* Links in the texts. "/platformy/linux" is a page of ours, so it gets the
-       real address with the /wacki/ prefix; the rest opens in a new tab. */ -}}
+       real address of its file; the rest opens in a new tab. */ -}}
 {{- if hasPrefix .Destination "/" -}}
 <a href="{{ partial "url.html" .Destination }}">{{ .Text }}</a>
 {{- else if hasPrefix .Destination "http" -}}

@@ -3,7 +3,7 @@
 {{- $title := .Params.pagetitle | default .Title -}}
 {{- $image := .Params.image | default "assets/cover.png" -}}
 {{- $description := .Description -}}
-{{- /* The home page is /wacki/ everywhere, never /wacki/index.html. */ -}}
+{{- /* The home page is the bare address everywhere, never index.html. */ -}}
 {{- $url := cond .IsHome site.BaseURL .Permalink -}}
 {{- with .Params.on -}}
   {{- $title = printf "Wacki %s: pobierz i zagraj" . -}}
@@ -34,7 +34,7 @@
 <meta name="google-site-verification" content="iF6XC5sq8G05TAk_C6iOLS-RHOmH_m_zk6s9lP3ZE5k" />
 {{- end }}
 
-{{- /* relURL makes these root-absolute (/wacki/…) so they resolve from any
+{{- /* relURL makes these root-absolute (/…) so they resolve from any
        page depth — the /platformy/ subpages would otherwise 404 on bare
        relative paths. CSS-internal url() refs are relative to the stylesheet,
        so those stay correct on their own. */ -}}
