@@ -70,6 +70,11 @@ int plat_video_init(int w, int h, const char *title)
 
     Uint32 win_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
     if (g_fullscreen) win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+#ifdef __EMSCRIPTEN__
+    /* The canvas in the pixels of the screen, not of the page. Otherwise the
+     * browser stretches the finished picture once more, unevenly on a phone. */
+    win_flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
 
     s_win = SDL_CreateWindow(title,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,

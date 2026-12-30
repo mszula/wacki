@@ -1,7 +1,7 @@
 {{ define "head" }}
 <meta
   name="description"
-  content="Wszystkie platformy, na których zagrasz w port Wacki: Kosmiczna rozgrywka — komputery (macOS, Linux, Windows), Android, handheldy (Miyoo, Anbernic, PortMaster) i PlayStation 2. Wybierz swój sprzęt."
+  content="Wszystkie platformy, na których zagrasz w port Wacki: Kosmiczna rozgrywka — przeglądarka, komputery (macOS, Linux, Windows), Android, handheldy (Miyoo, Anbernic, PortMaster) i PlayStation 2. Wybierz swój sprzęt."
 />
 <link rel="canonical" href="{{ .Permalink }}" />
 
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Platformy — gdzie zagrasz w Wacki" />
 <meta
   property="og:description"
-  content="Komputery, Android, handheldy i konsole — wybierz swój sprzęt i pobierz port Wacki: Kosmiczna rozgrywka."
+  content="Przeglądarka, komputery, Android, handheldy i konsole — wybierz swój sprzęt i pobierz port Wacki: Kosmiczna rozgrywka."
 />
 <meta property="og:url" content="{{ .Permalink }}" />
 <meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
@@ -34,8 +34,8 @@
     <h1 class="phero__title phero__title--hub">Gdzie zagrasz w Wacki?</h1>
     <p class="phero__lead">
       Ten sam port, odtworzony piksel po pikselu, chodzi na
-      <strong>dziesiątkach urządzeń</strong> — od peceta, przez telefon, po
-      kieszonkowe konsolki i PlayStation 2. Wybierz swój sprzęt: każda platforma
+      <strong>dziesiątkach urządzeń</strong> — od przeglądarki i peceta, przez
+      telefon, po kieszonkowe konsolki i PlayStation 2. Wybierz swój sprzęt: każda platforma
       ma <strong>własną instrukcję</strong> krok po kroku. Zapis przenosisz
       między nimi w obie strony.
     </p>
@@ -49,13 +49,13 @@
 
       <div class="notice notice--hub">
         <strong>⚠️ Pamiętaj o plikach gry.</strong>
-        Każda paczka to wyłącznie silnik. Aby zagrać, dorzuć pliki
+        Każda wersja do pobrania to wyłącznie silnik. Aby zagrać, dorzuć pliki
         <code>Dane_*.dta</code> z gry — z własnej płyty albo z
         <a
-          href="{{ site.Params.archiveUrl }}"
+          href="{{ site.Params.gameUrl }}"
           target="_blank"
           rel="noopener"
-          data-umami-event="dane-archive"
+          data-umami-event="dane-abandonware"
           >wersji archiwalnej</a
         >. Szczegóły są w instrukcji każdej platformy.
       </div>

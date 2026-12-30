@@ -1,6 +1,6 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>{{ .Title | default site.Title }}</title>
+<title>{{ .Params.pagetitle | default .Title | default site.Title }}</title>
 <meta name="author" content="{{ site.Params.author }}" />
 
 {{- /* relURL makes these root-absolute (/wacki/…) so they resolve from any

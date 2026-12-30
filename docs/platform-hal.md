@@ -53,12 +53,17 @@ src/platform/
              touch_layout.c · touch_overlay.c (przyciski na ekranie)
              (reszta rodziny SDL wspólna; bring-up Androida — writable cwd +
               trap Wstecz — w gałęzi __ANDROID__ w sdl/system_sdl.c)
+    web/   hooks_web.c (hooki + cykl życia procesu) · storage_web.c (dane + zapis)
+           sleep.js (drzemka silnika oddaje czas przeglądarce)
+           page/ (strona wokół gry w TypeScripcie: player.ts, data.ts,
+                engine.d.ts · index.html · game.json)
+           (dźwięk, wideo i pad wspólne z rodziną SDL)
 ```
 
 Pliki w `sdl/` są **czystym SDL2 — bez `#ifdef WACKI_MIYOO` /
 `WACKI_PORTMASTER` / `WACKI_PS2`**. Mają `#ifdef`-y tylko na system
-(`__APPLE__` / `_WIN32` / `__linux__` / `__ANDROID__`), a pliki w `ps2/` są
-w całości pod `WACKI_PS2`.
+(`__APPLE__` / `_WIN32` / `__linux__` / `__ANDROID__` / `__EMSCRIPTEN__`),
+a pliki w `ps2/` są w całości pod `WACKI_PS2`.
 
 ## Interfejsy (co się różni)
 
@@ -107,6 +112,7 @@ Każdy target linkuje **dokładnie jednego dostawcę hooków**:
 | PortMaster  | `portmaster/portmaster.c` (fullscreen) |
 | PS2         | `ps2/system_ps2.c` (analog + mysz USB) |
 | Android     | `android/hooks_android.c` (fullscreen, brak klawiatury) |
+| Przeglądarka | `web/hooks_web.c` (`ESC` najpierw pyta o wyjście) |
 
 Reguła „jeden dostawca na target" usuwa `#ifdef`-y bez kolizji symboli.
 `gamepad_sdl.c` (glue `SDL_GameController`) jest linkowany na każdym targecie,
@@ -128,6 +134,48 @@ CMakeLists.txt` zamiast `mk/android.mk`. Jego lista źródeł świadomie lustrza
 odbija `ENGINE_SRCS` + `SDL_PLATFORM_SRCS` (tak jak `TEST_ENGINE_SRCS` w
 Makefile’u) — dokładając tylko HAL z `src/platform/android/`. Reszta zasad HAL
 zostaje bez zmian: rdzeń woła interfejsy, jeden dostawca hooków na target.
+
+## Przeglądarka
+
+Silnik kompiluje się Emscriptenem do WebAssembly i rysuje na `<canvas>` przez
+SDL2. Cztery rzeczy są tu inne niż wszędzie:
+
+- **Pętle silnika się blokują, a strona nie może.** Pętla gry, okna i filmy
+  czekają w `SDL_Delay` i w odczycie pliku. Asyncify pozwala im tak czekać:
+  zwija stos C, oddaje sterowanie przeglądarce i wraca w to samo miejsce.
+  W ukrytej karcie drzemka trwa, aż gracz wróci (`sleep.js`), a dźwięk milknie.
+- **Nie ma dysku.** `storage_web.c` czyta dane przez `Module.wackiData`.
+  Odczyt z pamięci jest natychmiastowy, a gdy danych jeszcze nie ma, gra
+  czeka na `wait()`. Obiekt dostarcza strona (`page/data.ts`) na jeden z dwóch
+  sposobów: `HostedData` to paczki z serwera, przygotowane przez
+  `tools/pack-web-data.py`, a `OwnFiles` to pliki wskazane przez gracza na jego
+  dysku, luzem albo w obrazie płyty (`page/disc.ts` czyta ISO 9660 wprost z
+  `.iso` i `.bin`), gdy serwera nie ma albo nie odpowiada. Paczka ma 100–200 kB po spakowaniu: małe assety,
+  po które gra sięga jeden po drugim, jadą razem, a długie są dzielone. Numery
+  paczek idą w kolejności gry (`--first`), więc strona pobiera w tle tylko
+  kilka minut gry naprzód, a nie całość.
+  Zapis gry trafia do `localStorage`, a `page/save.ts` pozwala go pobrać
+  i wgrać jako `Wacki.sav`.
+- **`ESC` należy też do przeglądarki,** bo wychodzi z pełnego ekranu. W komnacie
+  otwiera więc pytanie o wyjście, zamiast od razu kończyć grę bez zapisu.
+- **Wyjście z gry nie zamyka karty.** `plat_system_exit` woła
+  `Module.wackiExit`, a strona pokazuje ekran końcowy.
+
+O tym, która to gra, decyduje wyłącznie `game.json` obok strony: tytuł, klucz
+zapisu, obrazek startowy i to, czy dane leżą na serwerze. Pola opisuje nagłówek
+`page/player.ts`.
+
+Skrypty strony nie znają jej wyglądu, tylko identyfikatory elementów
+(`PageElements` w `page/player.ts`). Dlatego działają na dwóch stronach: na gołej
+`page/index.html` i na podstronie projektu, `website/layouts/platformy/graj.html`.
+Gdy gra działa, `<html>` ma klasę `playing` i strona chowa całą resztę.
+
+Strona jest napisana w TypeScripcie, a `tools/pack-web.sh` kompiluje ją
+i przerywa budowanie, gdy typy się nie zgadzają. Styk ze stroną C opisuje
+`page/engine.d.ts`. Kompilator widzi tylko jedną jego stronę, więc zmiana
+wywołań w `storage_web.c` lub `hooks_web.c` wymaga zmiany i tam. Zwykłym
+JavaScriptem pozostaje `sleep.js`, bo to biblioteka, którą wczytuje linker
+Emscriptena.
 
 ## Dodanie nowej platformy
 

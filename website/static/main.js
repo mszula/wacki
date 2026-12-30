@@ -16,7 +16,8 @@
   }
 
   // Returns a platform key matching content/platformy/<key>.md (and the card's
-  // data-platform attribute), or null on iOS / unknown.
+  // data-platform attribute), or null when unknown. An iPhone has no package of
+  // its own, so there it is the browser version.
   function detectPlatform() {
     var ua = navigator.userAgent || "";
     var p = (navigator.userAgentData && navigator.userAgentData.platform) ||
@@ -24,7 +25,7 @@
     var s = (ua + " " + p).toLowerCase();
 
     if (/android/.test(s)) return "android";
-    if (/iphone|ipad|ipod/.test(s)) return null;
+    if (/iphone|ipad|ipod/.test(s)) return "przegladarka";
     if (/win/.test(s)) return "windows";
     if (/mac/.test(s)) return "macos";
     if (/linux|x11|cros/.test(s)) return "linux";

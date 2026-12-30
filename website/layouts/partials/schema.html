@@ -26,17 +26,17 @@
   "@type" "VideoGame"
   "name" "Wacki: Kosmiczna rozgrywka"
   "alternateName" "Wacki"
-  "description" "Polska przygodowa gra point-and-click z 1998 roku — darmowy, otwarty port silnika na macOS, Linux, Windows, Androida, handheldy (Miyoo, Anbernic, PortMaster) oraz konsole."
+  "description" "Polska przygodowa gra point-and-click z 1998 roku — darmowy, otwarty port silnika w przeglądarce, na macOS, Linux, Windows, Androida, handheldy (Miyoo, Anbernic, PortMaster) oraz konsole."
   "url" site.BaseURL
   "image" (absURL "assets/cover.png")
   "inLanguage" "pl"
   "genre" "Przygodowa point-and-click"
   "datePublished" "1998-07-01"
   "applicationCategory" "Game"
-  "operatingSystem" "Windows, macOS, Linux, Android, PlayStation 2"
+  "operatingSystem" "Web, Windows, macOS, Linux, Android, PlayStation 2"
   "gamePlatform" $plats
   "author" (dict "@type" "Organization" "name" "Seven Stars Multimedia")
-  "publisher" (dict "@type" "Organization" "name" "TopWare Interactive Polska")
+  "publisher" (dict "@type" "Organization" "name" "Seven Stars Multimedia")
   "offers" (dict
     "@type" "Offer"
     "price" "0"
@@ -47,7 +47,7 @@
 <script type="application/ld+json">{{ $game | jsonify | safeJS }}</script>
 {{- end }}
 {{- if and (eq .Kind "page") (eq .Section "platformy") }}
-{{- $dl := printf "https://github.com/%s/releases/latest/download/%s" $repo .Params.asset -}}
+{{- $dl := printf "https://github.com/%s/releases/latest/download/%s" $repo (.Params.asset | default "") -}}
 {{- $app := dict
   "@context" "https://schema.org"
   "@type" "SoftwareApplication"
@@ -57,7 +57,6 @@
   "inLanguage" "pl"
   "url" .Permalink
   "image" (absURL "assets/cover.png")
-  "downloadUrl" $dl
   "softwareLicense" "https://www.gnu.org/licenses/gpl-3.0.html"
   "offers" (dict
     "@type" "Offer"
@@ -65,7 +64,12 @@
     "priceCurrency" "PLN"
     "availability" "https://schema.org/InStock")
 -}}
-{{- with site.Params.relver }}{{ $app = merge $app (dict "softwareVersion" .) }}{{ end -}}
+{{- if .Params.asset -}}
+  {{- $app = merge $app (dict "downloadUrl" $dl) -}}
+  {{- with site.Params.relver }}{{ $app = merge $app (dict "softwareVersion" .) }}{{ end -}}
+{{- else -}}
+  {{- $app = merge $app (dict "@type" "WebApplication" "operatingSystem" "Web" "browserRequirements" "WebAssembly") -}}
+{{- end -}}
 <script type="application/ld+json">{{ $app | jsonify | safeJS }}</script>
 {{- $crumbs := dict
   "@context" "https://schema.org"

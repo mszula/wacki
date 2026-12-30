@@ -33,7 +33,7 @@
     <span class="card__os">{{ .Params.icon }}</span>
     <span class="card__name">{{ .Title }}</span>
     <span class="card__sub">{{ .Params.sub }}</span>
-    <span class="card__cta">Pobierz <span class="card__arrow" aria-hidden="true">→</span></span>
+    <span class="card__cta">{{ .Params.cta | default "Pobierz" }} <span class="card__arrow" aria-hidden="true">→</span></span>
   </a>
     {{- end }}
   {{- end }}

@@ -202,6 +202,9 @@ static void handle_gameplay_keys(int *quit)
 {
     if (!HasPendingKey()) return;
     uint16_t k = WaitForKey();
+    /* On a platform where ESC also asks for the quit window (the browser, see
+     * hooks_web.c), handle_pause_menu_request opens it in this same frame. */
+    if (k == VK_ESCAPE && g_pause_menu_request) return;
     if (k == VK_ESCAPE) {
         g_game_over_code = GAME_OVER_USER_QUIT;
         *quit = 1;

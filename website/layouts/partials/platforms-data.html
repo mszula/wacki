@@ -4,12 +4,14 @@
        live download counter; main.js uses `key`/`label`/`asset` for the
        "your system" recommendation. Add a platform → it appears here for free.
 
+       Only platforms with a package to download: the browser version has none.
+
        GOTCHA (see also schema.html): inside a <script> block Go's html/template
        context-escapes a jsonify'd string into a double-encoded mess. It MUST be
        `jsonify | safeJS` — safeJS marks it as already-safe JS. */ -}}
 {{- $repo := site.Params.repo -}}
 {{- $list := slice -}}
-{{- range (where site.RegularPages "Section" "platformy").ByWeight -}}
+{{- range (where (where site.RegularPages "Section" "platformy") "Params.asset" "ne" nil).ByWeight -}}
   {{- $list = $list | append (dict
       "key" .File.BaseFileName
       "label" .Title

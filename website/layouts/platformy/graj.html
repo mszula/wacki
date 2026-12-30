@@ -1,0 +1,113 @@
+{{- /* The browser version: a platform page whose download button is the game
+       itself. src/platform/web/page/player.ts runs it, through the ids below
+       (PageElements lists them); the files next to the page come from
+       tools/pack-web.sh (hugo.toml, module.mounts). While the game runs, <html>
+       has the class "playing" and .game covers the window. */ -}}
+{{ define "head" }}
+<meta
+  name="description"
+  content="Zagraj w Wacki: Kosmiczna rozgrywka (1998) w przeglądarce. Cała gra po polsku, za darmo, bez instalacji: na komputerze i na telefonie."
+/>
+<link rel="canonical" href="{{ .Permalink }}" />
+
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Wacki: Kosmiczna rozgrywka" />
+<meta property="og:locale" content="pl_PL" />
+<meta property="og:title" content="Wacki w przeglądarce — graj bez instalacji" />
+<meta
+  property="og:description"
+  content="Polska przygodówka z 1998 r. w karcie przeglądarki. Klikasz i grasz."
+/>
+<meta property="og:url" content="{{ .Permalink }}" />
+<meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="640" />
+<meta property="og:image:height" content="480" />
+<meta property="og:image:alt" content="Wacki: Kosmiczna rozgrywka — okładka portu" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="twitter:image" content="{{ "assets/cover.png" | absURL }}" />
+
+<link rel="preload" as="image" href="{{ "assets/cover.png" | relURL }}" />
+<link rel="preload" href="wacki.wasm" as="fetch" type="application/wasm" crossorigin />
+{{ end }}
+
+{{ define "main" }}
+{{- $fam := index (where hugo.Data.families "key" .Params.familyKey) 0 -}}
+<div class="game">
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <button class="game__full" id="fullscreen" type="button" hidden>Pełny ekran</button>
+  <div class="game__note" id="note" role="status" hidden>Wczytuję…</div>
+  <div class="game__end" id="end" hidden>
+    <h2 class="hero__title" id="endTitle"></h2>
+    <p id="endText"></p>
+    <button class="btn btn--primary" id="again" type="button">Zagraj jeszcze raz</button>
+    <a class="btn btn--ghost" href="{{ site.Home.RelPermalink }}">Strona główna</a>
+  </div>
+</div>
+
+<section class="phero phero--platform">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Ścieżka nawigacji">
+      <a href="{{ site.Home.RelPermalink }}">Strona główna</a>
+      <span aria-hidden="true">›</span>
+      <a href="{{ (site.GetPage "/platformy").RelPermalink }}">Platformy</a>
+      <span aria-hidden="true">›</span>
+      <span aria-current="page">{{ .Title }}</span>
+    </nav>
+
+    <div class="phero__main">
+      <div class="phero__art">
+        <img
+          src="{{ "assets/cover.png" | relURL }}"
+          alt="Wacki: Kosmiczna rozgrywka — kosmita Aargh oraz dwaj nastolatkowie Franc i Edek"
+          width="640"
+          height="480"
+        />
+        <span class="phero__sticker" aria-hidden="true">{{ .Params.icon }}</span>
+      </div>
+      <div class="phero__body">
+        <span class="phero__fam">{{ $fam.icon }} {{ $fam.label }}</span>
+        <h1 class="phero__title">Wacki <span>w przeglądarce</span></h1>
+        <p class="phero__tag">{{ .Params.tagline }}</p>
+
+        <div class="launch" id="start">
+          <p id="loading">Wczytuję silnik gry…</p>
+          {{- /* Shown only when the server with the game's data does not answer. */}}
+          <p id="own" hidden>
+            Nie udało się pobrać plików gry. Odśwież stronę za chwilę albo wskaż
+            własne: <code>DANE_*.DTA</code> lub obraz płyty (<code>.bin</code>,
+            <code>.iso</code>).
+            <span class="launch__drop">Możesz je tu też upuścić.</span>
+          </p>
+          <button class="btn btn--dl btn--xl" id="play" type="button" hidden>▶ Graj</button>
+          <label class="btn btn--dl btn--xl" id="pick" hidden>
+            <span id="pickText">Wybierz pliki</span>
+            <input class="pick-input" id="files" type="file" multiple accept=".dta,.bin,.iso,.img" />
+          </label>
+          <p class="launch__said" id="said" role="status" hidden></p>
+          <noscript><p>Gra potrzebuje włączonego JavaScriptu.</p></noscript>
+        </div>
+
+        <p class="phero__note">
+          Za darmo · bez instalacji · cała gra od intra do napisów
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{{ partial "platform-guide.html" . }}
+{{ end }}
+
+{{ define "scripts" }}
+<script>
+  addEventListener("wackistart", function () {
+    if (window.umami) window.umami.track("graj");
+  });
+</script>
+<script
+  type="module"
+  src="player.js"
+  onerror="document.getElementById('loading').textContent = 'Nie udało się wczytać gry. Odśwież stronę.'"
+></script>
+{{ end }}

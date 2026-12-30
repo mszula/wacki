@@ -1,7 +1,7 @@
 {{ define "head" }}
 <meta
   name="description"
-  content="Wierny, otwarty port polskiej gry przygodowej Wacki: Kosmiczna rozgrywka (1998). Przejdziesz ją w całości na PC, handheldach i konsolach. Pobierz za darmo."
+  content="Wierny, otwarty port polskiej gry przygodowej Wacki: Kosmiczna rozgrywka (1998). Zagraj od razu w przeglądarce albo pobierz za darmo na PC, handheldy i konsole."
 />
 <link rel="canonical" href="{{ site.BaseURL }}" />
 
@@ -11,7 +11,7 @@
 <meta property="og:title" content="Wacki: Kosmiczna rozgrywka — darmowy port" />
 <meta
   property="og:description"
-  content="Wierny port polskiej gry przygodowej z 1998 r. Przejdziesz ją w całości na PC, handheldach i konsolach. Pobierz za darmo."
+  content="Wierny port polskiej gry przygodowej z 1998 r. Zagraj od razu w przeglądarce albo pobierz za darmo na PC, handheldy i konsole."
 />
 <meta property="og:url" content="{{ site.BaseURL }}" />
 <meta property="og:image" content="{{ "assets/cover.png" | absURL }}" />
@@ -42,18 +42,20 @@
     <p class="hero__lead">
       Wierny, otwarty port silnika gry — odtworzony piksel po pikselu ze
       zdekompilowanej oryginalnej binarki. Gra się od intra do napisów
-      końcowych na <strong>macOS, Linux i Windows</strong>, na
+      końcowych <strong>w przeglądarce</strong>, na
+      <strong>macOS, Linux i Windows</strong>, na
       <strong>telefonach z Androidem</strong>, na
       <strong>Miyoo, Anbernic i dziesiątkach innych handheldów</strong>, a
       nawet na <strong>konsolach</strong>.
     </p>
     <div class="hero__cta">
-      <a class="btn btn--primary" id="hero-download" href="#platformy"
-        data-umami-event="hero-pobierz"
-        >Pobierz za darmo</a
+      <a class="btn btn--primary" href="{{ (site.GetPage "/platformy/przegladarka").RelPermalink }}"
+        data-umami-event="hero-graj"
+        >▶ Graj w przeglądarce</a
       >
-      <a class="btn btn--ghost" href="{{ (site.GetPage "/platformy").RelPermalink }}"
-        >Wszystkie platformy →</a
+      <a class="btn btn--ghost" id="hero-download" href="#platformy"
+        data-umami-event="hero-pobierz"
+        >⬇ Pobierz za darmo</a
       >
     </div>
     {{- /* relver/reldate come from HUGO_PARAMS_* env vars set by the deploy
@@ -107,12 +109,8 @@
             ><span class="facts__v">1998</span>
           </li>
           <li>
-            <span class="facts__k">Studio</span
+            <span class="facts__k">Studio i wydawca</span
             ><span class="facts__v">Seven Stars Multimedia</span>
-          </li>
-          <li>
-            <span class="facts__k">Wydawca</span
-            ><span class="facts__v">TopWare Interactive Polska</span>
           </li>
           <li>
             <span class="facts__k">Gatunek</span
@@ -181,8 +179,8 @@
         aria-hidden="true"
       />
       <p class="lead-center">
-        Pobierz paczkę dla swojego sprzętu — albo kliknij kartę po
-        <strong>instrukcję instalacji</strong> krok po kroku.
+        Graj od razu w przeglądarce albo pobierz paczkę dla swojego sprzętu.
+        Pod każdą kartą czeka <strong>instrukcja</strong> krok po kroku.
       </p>
 
       {{ partial "platform-grid.html" (dict "compact" true) }}
@@ -211,10 +209,14 @@
         <li class="step">
           <div class="step__n">1</div>
           <div>
-            <h3>Wybierz platformę i pobierz</h3>
+            <h3>Wybierz platformę</h3>
             <p>
-              Z sekcji <a href="#platformy">Wybierz platformę</a> pobierz paczkę
-              dla swojego sprzętu i rozpakuj ją w dowolnym folderze.
+              Najszybciej
+              <a href="{{ (site.GetPage "/platformy/przegladarka").RelPermalink }}"
+                >w przeglądarce</a
+              >, bez instalacji. Możesz też pobrać
+              <a href="#platformy">paczkę dla swojego sprzętu</a> i rozpakować ją
+              w dowolnym folderze.
             </p>
           </div>
         </li>
@@ -223,9 +225,10 @@
           <div>
             <h3>Dorzuć pliki gry</h3>
             <p>
-              Skopiuj pliki <code>Dane_*.dta</code> z oryginalnej płyty tam,
-              gdzie wskazuje instrukcja Twojej platformy (zwykle podkatalog
-              <code>data/</code>). Wielkość liter w nazwach nie ma znaczenia.
+              W przeglądarce ten krok pomijasz. W pobranej wersji skopiuj pliki
+              <code>Dane_*.dta</code> z oryginalnej płyty tam, gdzie mówi
+              instrukcja Twojej platformy (zwykle podkatalog <code>data/</code>).
+              Wielkość liter w nazwach nie ma znaczenia.
             </p>
           </div>
         </li>
@@ -287,32 +290,33 @@
       <details class="faq">
         <summary>Skąd wziąć pliki <code>Dane_*.dta</code>?</summary>
         <p>
-          Najlepiej z własnej, oryginalnej płyty z grą
-          <em>Wacki: Kosmiczna rozgrywka</em> — pliki leżą w jej głównym
-          katalogu. Port to sam silnik: nie zawiera i nie rozprowadza
-          materiałów z gry.
+          Do gry <strong>w przeglądarce</strong> nie są potrzebne. Wersjom do
+          pobrania musisz je dać, bo to sam silnik: najlepiej z własnej,
+          oryginalnej płyty z grą <em>Wacki: Kosmiczna rozgrywka</em>. Pliki leżą
+          w jej głównym katalogu.
         </p>
         <p>
           Gra ma już ćwierć wieku i dawno zniknęła ze sklepów, więc krąży jako
-          <strong>abandonware</strong>. Pełną, polską wersję znajdziesz między
-          innymi w
+          <strong>abandonware</strong>. Pełną, polską wersję znajdziesz na
           <a
-            href="{{ site.Params.archiveUrl }}"
-            target="_blank"
-            rel="noopener"
-            data-umami-event="dane-archive"
-            >Internet Archive</a
-          >
-          czy na
-          <a
-            href="https://www.myabandonware.com/game/wacki-kosmiczna-rozgrywka-zux"
+            href="{{ site.Params.gameUrl }}"
             target="_blank"
             rel="noopener"
             data-umami-event="dane-abandonware"
             >My Abandonware</a
-          >. Po pobraniu skopiuj z obrazu płyty pliki
-          <code>Dane_*.dta</code> tam, gdzie wskazuje instrukcja Twojej
-          platformy.
+          >
+          jako obraz płyty. Skopiuj z niego pliki <code>Dane_*.dta</code> tam,
+          gdzie mówi instrukcja Twojej platformy.
+        </p>
+      </details>
+
+      <details class="faq">
+        <summary>Ile danych pobiera gra w przeglądarce?</summary>
+        <p>
+          Tyle, ile akurat potrzebuje: do pierwszej lokacji około 20 MB, a cała gra
+          ze wszystkimi filmami ma około 250 MB. Co raz się pobrało,
+          zostaje w przeglądarce, tak samo jak zapisy. Zapis możesz pobrać jako
+          <code>Wacki.sav</code> i przenieść na inną platformę, w obie strony.
         </p>
       </details>
 
@@ -329,7 +333,7 @@
       <details class="faq">
         <summary>Na jakim sprzęcie to działa?</summary>
         <p>
-          Na komputerach (macOS, Linux, Windows), telefonach i tabletach z
+          W przeglądarce, na komputerach (macOS, Linux, Windows), telefonach i tabletach z
           Androidem, dziesiątkach handheldów (Miyoo, Anbernic i całym
           ekosystemie PortMastera) oraz na PlayStation 2. Pełna lista z
           instrukcjami jest na stronie

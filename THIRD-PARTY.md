@@ -75,7 +75,7 @@ Sekcje wycina przy budowaniu `tools/embed-pe-data` z `data/WACKI.EXE`. Ani ten
 plik, ani wygenerowany z niego `src/embedded_wacki_pe.c` nie są w repozytorium.
 Szczegóły techniczne opisuje `docs/pe-loader.md`.
 
-Prawa do tych danych mają twórcy gry i jej wydawca (Seven Stars Multimedia,
-TopWare Interactive Polska). GPL v3 obejmuje kod portu, nie te dane.
+Prawa do tych danych mają twórcy gry i jej wydawca (Seven Stars Multimedia).
+GPL v3 obejmuje kod portu, nie te dane.
 
 Wacki Assets Explorer ich nie zawiera.

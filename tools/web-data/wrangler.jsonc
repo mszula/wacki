@@ -1,0 +1,14 @@
+// The server with the game's data for the browser version: static files on
+// Cloudflare, no code. Make the packs first (BUILDING.md, "Dane dla wersji
+// przeglądarkowej"), then:
+//
+//   cp tools/web-data/_headers dist/web-data/
+//   npx wrangler deploy --config tools/web-data/wrangler.jsonc
+{
+  "name": "wacki-data",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "../../dist/web-data", "not_found_handling": "none" },
+  "routes": [{ "pattern": "wacki-data.dx9.eu", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
