@@ -3,6 +3,8 @@
 {{- $title := .Params.pagetitle | default .Title -}}
 {{- $image := .Params.image | default "assets/cover.png" -}}
 {{- $description := .Description -}}
+{{- /* The home page is /wacki/ everywhere, never /wacki/index.html. */ -}}
+{{- $url := cond .IsHome site.BaseURL .Permalink -}}
 {{- with .Params.on -}}
   {{- $title = printf "Wacki %s: pobierz i zagraj" . -}}
   {{- $description = printf "Jak zagrać w Wacki: Kosmiczna rozgrywka %s. Pobieranie, instalacja krok po kroku, sterowanie i co zrobić, gdy coś nie działa." . -}}
@@ -16,13 +18,13 @@
 <meta name="robots" content="noindex, follow" />
 {{- else }}
 <meta name="description" content="{{ $description }}" />
-<link rel="canonical" href="{{ .Permalink }}" />
+<link rel="canonical" href="{{ $url }}" />
 <meta property="og:type" content="{{ cond .IsPage "article" "website" }}" />
 <meta property="og:site_name" content="{{ site.Title }}" />
 <meta property="og:locale" content="pl_PL" />
 <meta property="og:title" content="{{ $title }}" />
 <meta property="og:description" content="{{ $description }}" />
-<meta property="og:url" content="{{ .Permalink }}" />
+<meta property="og:url" content="{{ $url }}" />
 <meta property="og:image" content="{{ $image | absURL }}" />
 <meta property="og:image:alt" content="{{ cond (eq $image "assets/cover.png") "Okładka gry: Aargh, Franc i Edek" $title }}" />
 <meta name="twitter:card" content="summary_large_image" />

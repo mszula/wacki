@@ -54,7 +54,7 @@
   "operatingSystem" .Title
   "applicationCategory" "GameApplication"
   "inLanguage" "pl"
-  "url" .Permalink
+  "url" (cond .IsHome site.BaseURL .Permalink)
   "image" (absURL "assets/cover.png")
   "softwareLicense" "https://www.gnu.org/licenses/gpl-3.0.html"
   "offers" (dict
@@ -79,7 +79,7 @@
 {{- $up = $up | append . -}}
 {{- $items := slice -}}
 {{- range $i, $p := $up -}}
-  {{- $items = $items | append (dict "@type" "ListItem" "position" (add $i 1) "name" (cond $p.IsHome "Wacki" $p.LinkTitle) "item" $p.Permalink) -}}
+  {{- $items = $items | append (dict "@type" "ListItem" "position" (add $i 1) "name" (cond $p.IsHome "Wacki" $p.LinkTitle) "item" (cond $p.IsHome site.BaseURL $p.Permalink)) -}}
 {{- end -}}
 {{- $crumbs := dict
   "@context" "https://schema.org"
