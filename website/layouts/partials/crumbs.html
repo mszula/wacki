@@ -5,7 +5,7 @@
 {{- with .Params.parent -}}{{- $up = $up | append (site.GetPage .) -}}{{- end -}}
 <nav aria-label="Gdzie jesteś">
   <ol class="okruszki">
-    <li><a href="{{ site.Home.RelPermalink }}">Wacki</a></li>
+    <li><a href="{{ "/" | relURL }}">Wacki</a></li>
     {{- range $up }}
     <li><a href="{{ .RelPermalink }}">{{ .Title }}</a></li>
     {{- end }}
