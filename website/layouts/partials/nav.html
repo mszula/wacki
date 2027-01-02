@@ -16,7 +16,7 @@
 {{- end -}}
 <header class="nav">
   <div class="wnetrze nav__rzad">
-    <a class="nav__logo" href="{{ site.Home.RelPermalink }}">Wacki</a>
+    <a class="nav__logo" href="{{ "/" | relURL }}">Wacki</a>
     <nav class="nav__glowne" aria-label="Główne">
       <ul class="nav__lista">
         {{- template "nav-links" (dict "here" $here "links" $links) }}
