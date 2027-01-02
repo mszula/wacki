@@ -6,7 +6,7 @@
 [![Language](https://img.shields.io/badge/C99-SDL2-555555?style=flat-square&logo=c&logoColor=white)](#)
 [![License](https://img.shields.io/github/license/mszula/wacki?style=flat-square&label=license&color=blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/mszula/wacki?style=flat-square&label=stars&logo=github&logoColor=white)](../../stargazers)
-[![Website](https://img.shields.io/badge/website-mszula.github.io%2Fwacki-0a66c2?style=flat-square&logo=githubpages&logoColor=white)](https://mszula.github.io/wacki/)
+[![Website](https://img.shields.io/badge/website-wacki.dx9.eu-0a66c2?style=flat-square&logo=githubpages&logoColor=white)](https://wacki.dx9.eu/)
 [![News](https://img.shields.io/badge/news-itch.io-fa5c5c?style=flat-square&logo=itchdotio&logoColor=white)](https://mszula.itch.io/wacki/devlog)
 [![Discord](https://img.shields.io/badge/chat-discord.dx9.eu-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.dx9.eu/)
 
@@ -20,7 +20,7 @@ reason the rest of this README is in Polish too.
 
 ![Wacki: Kosmiczna rozgrywka](docs/img/wacki.png)
 
-> **Najszybszy start:** wejdź na **[mszula.github.io/wacki](https://mszula.github.io/wacki/)**
+> **Najszybszy start:** wejdź na **[wacki.dx9.eu](https://wacki.dx9.eu/)**
 > — wybierz swój sprzęt i przejdź ilustrowaną instrukcję krok po kroku.
 > Ten README to skrócona wersja tego samego.
 >
@@ -79,14 +79,14 @@ ich nie zawiera.
 
 | Platforma | Paczka z Releases | Przewodnik krok po kroku |
 |---|---|---|
-| 🌐 **Przeglądarka** (komputer i telefon) | bez pobierania | [**graj**](https://mszula.github.io/wacki/graj/) |
-| 🪟 **Windows** 10/11 (64-bit) | `wacki-windows-x86_64.zip` | [strona — Windows](https://mszula.github.io/wacki/platformy/windows.html) |
-| 🍎 **macOS** (Apple Silicon) | `wacki-macos-arm64.tar.gz` | [strona — macOS](https://mszula.github.io/wacki/platformy/macos.html) |
-| 🐧 **Linux** x86_64 | `wacki-linux-x86_64.tar.gz` | [strona — Linux](https://mszula.github.io/wacki/platformy/linux.html) |
-| 🤖 **Android** 7.0+ | `wacki-android.apk` | [strona — Android](https://mszula.github.io/wacki/platformy/android.html) |
-| 🕹️ **Miyoo** (OnionOS) | `wacki-miyoo.zip` | [strona — Miyoo](https://mszula.github.io/wacki/platformy/miyoo.html) |
-| 🎮 **Anbernic / PortMaster** | `wacki-portmaster.zip` | [strona — PortMaster](https://mszula.github.io/wacki/platformy/portmaster.html) |
-| 📀 **PlayStation 2** | `wacki-ps2.zip` | [strona — PS2](https://mszula.github.io/wacki/platformy/ps2.html) |
+| 🌐 **Przeglądarka** (komputer i telefon) | bez pobierania | [**graj**](https://wacki.dx9.eu/graj/) |
+| 🪟 **Windows** 10/11 (64-bit) | `wacki-windows-x86_64.zip` | [strona — Windows](https://wacki.dx9.eu/platformy/windows.html) |
+| 🍎 **macOS** (Apple Silicon) | `wacki-macos-arm64.tar.gz` | [strona — macOS](https://wacki.dx9.eu/platformy/macos.html) |
+| 🐧 **Linux** x86_64 | `wacki-linux-x86_64.tar.gz` | [strona — Linux](https://wacki.dx9.eu/platformy/linux.html) |
+| 🤖 **Android** 7.0+ | `wacki-android.apk` | [strona — Android](https://wacki.dx9.eu/platformy/android.html) |
+| 🕹️ **Miyoo** (OnionOS) | `wacki-miyoo.zip` | [strona — Miyoo](https://wacki.dx9.eu/platformy/miyoo.html) |
+| 🎮 **Anbernic / PortMaster** | `wacki-portmaster.zip` | [strona — PortMaster](https://wacki.dx9.eu/platformy/portmaster.html) |
+| 📀 **PlayStation 2** | `wacki-ps2.zip` | [strona — PS2](https://wacki.dx9.eu/platformy/ps2.html) |
 
 <details>
 <summary><b>🖥️ PC — macOS / Linux / Windows</b></summary>
@@ -137,7 +137,7 @@ może sprawdzić…"*. To jednorazowe — najprościej:
   ```
 
 Pełny przewodnik (3 sposoby, w tym uwaga o macOS 15 Sequoia):
-[strona — macOS](https://mszula.github.io/wacki/platformy/macos.html).
+[strona — macOS](https://wacki.dx9.eu/platformy/macos.html).
 
 ### Sterowanie
 
@@ -282,7 +282,7 @@ handheldów Anbernic — a przy okazji na całym ekosystemie PortMastera
 Jedna paczka, dwie binarki: **aarch64** (Allwinner H700, Rockchip
 RK3566/RK3399) i **armhf** (seria RG351 / RK3326 oraz oryginalny RG35XX
 przez Koriki/Batocera). Pełna lista urządzeń:
-[strona — PortMaster](https://mszula.github.io/wacki/platformy/portmaster.html).
+[strona — PortMaster](https://wacki.dx9.eu/platformy/portmaster.html).
 
 ### Instalacja
 
@@ -480,7 +480,7 @@ i macOS.
 | 🪟 **Windows** x86_64 | [`wacki-assets-explorer-windows-x86_64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.1.1/wacki-assets-explorer-windows-x86_64.zip) |
 | 🍎 **macOS** (Apple Silicon) | [`wacki-assets-explorer-macos-arm64.zip`](https://github.com/mszula/wacki/releases/download/assets-explorer-v1.1.1/wacki-assets-explorer-macos-arm64.zip) |
 
-- 🌐 Strona: **[mszula.github.io/wacki/eksplorer.html](https://mszula.github.io/wacki/eksplorer.html)**
+- 🌐 Strona: **[wacki.dx9.eu/eksplorer.html](https://wacki.dx9.eu/eksplorer.html)**
 - 📂 Kod, instrukcja budowania i szczegóły: **[`assets-explorer/`](assets-explorer/README.md)**
 
 ---

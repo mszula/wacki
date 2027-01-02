@@ -1,6 +1,6 @@
 # Only the page with the game may read the packs.
 /*
-  Access-Control-Allow-Origin: https://mszula.github.io
+  Access-Control-Allow-Origin: https://wacki.dx9.eu
   X-Robots-Tag: noindex
 
 # The name of a pack is its checksum, so a pack never changes.

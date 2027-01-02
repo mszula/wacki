@@ -1,4 +1,4 @@
-baseURL = "https://mszula.github.io/wacki/"
+baseURL = "https://wacki.dx9.eu/"
 title = "Wacki: Kosmiczna rozgrywka"
 
 # Keep the historical flat URLs: _index.md -> /index.html, stats.md -> /stats.html

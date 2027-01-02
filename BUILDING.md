@@ -174,12 +174,12 @@ którego adres stoi w `game.json` (pole `data`). Ten serwer odpowiada tylko jej,
 więc strona uruchomiona u Ciebie poprosi o pliki z płyty albo jej obraz (`.bin`,
 `.iso`). Zostają one na Twoim komputerze.
 
-Ta sama gra jest podstroną strony projektu, [`/graj/`](https://mszula.github.io/wacki/graj/).
+Ta sama gra jest podstroną strony projektu, [`/graj/`](https://wacki.dx9.eu/graj/).
 Hugo bierze ją z `dist/web`, więc najpierw buduj grę, potem stronę:
 
 ```bash
 ./tools/pack-web.sh
-hugo server -s website                 # http://localhost:1313/wacki/graj/
+hugo server -s website                 # http://localhost:1313/graj/
 ```
 
 Bez `dist/web` strona też się zbuduje, tylko gra się na niej nie wczyta. Na
